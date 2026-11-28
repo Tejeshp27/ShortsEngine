@@ -237,6 +237,90 @@ def similar_face(face, reference):
     return distance <= SAME_FACE_DISTANCE * reference["w"] and 0.6 <= size_ratio <= 1.6
 
 
+def same_size_face(face, reference):
+    """
+    Check whether a face is about the same size as the streamer's usual face.
+
+    Args:
+        face (dict): A detected face.
+        reference (dict): The streamer's median face.
+
+    Returns:
+        bool: True when its height is 0.6 to 1.6 times the usual height.
+    """
+    size_ratio = face["h"] / max(reference["h"], 1e-6)
+    return 0.6 <= size_ratio <= 1.6
+
+
+def has_camera_sized_face(faces, full_camera_face_height):
+    """
+    Check whether a frame shows a face as big as in a camera-only (IRL) shot.
+
+    Args:
+        faces (list[dict]): Faces in one frame.
+        full_camera_face_height (float or None): Faces at least this tall are
+            camera-only shots (None = never).
+
+    Returns:
+        bool: True when one of the faces is that tall.
+    """
+    if full_camera_face_height is None:
+        return False
+    for face in faces:
+        if face["h"] >= full_camera_face_height:
+            return True
+    return False
+
+
+def faces_inside_box(samples, box, full_camera_face_height):
+    """
+    Collect the webcam-sized faces seen inside a box (at most one per frame).
+
+    Frames that also show a camera-sized face are skipped: in IRL footage people
+    walk through every part of the picture, including where the webcam box is.
+
+    Args:
+        samples (list[dict]): From read_samples().
+        box (dict): {"left", "top", "right", "bottom"} fractions.
+        full_camera_face_height (float): Faces at least this tall are camera-only shots.
+
+    Returns:
+        list[dict]: The faces, in frame order.
+    """
+    found = []
+    for sample in samples:
+        if has_camera_sized_face(sample["faces"], full_camera_face_height):
+            continue
+        for face in sample["faces"]:
+            if face["h"] < full_camera_face_height and face_inside(face, box):
+                found.append(face)
+                break
+    return found
+
+
+def median_face(faces):
+    """
+    Make one face box from the middle value of each side of several faces.
+
+    Args:
+        faces (list[dict]): Faces {"x", "y", "w", "h"} (at least one).
+
+    Returns:
+        dict: The median face {"x", "y", "w", "h", "score"}.
+    """
+    median = {}
+    for key in ("x", "y", "w", "h"):
+        values = []
+        for face in faces:
+            values.append(face[key])
+        median[key] = float(np.median(values))
+    scores = []
+    for face in faces:
+        scores.append(face.get("score", 0.0))
+    median["score"] = float(np.median(scores))
+    return median
+
+
 def face_box(face):
     """
     Turn a detected face {"x", "y", "w", "h"} into a {"left", "top", "right", "bottom"} box.
@@ -346,6 +430,8 @@ def find_streamer_face(samples, full_camera_face_height, saved_box=None):
             steady face inside it wins over steadier faces elsewhere — e.g. a
             face in another stream the streamer is watching (regression: Jason
             watching Kai Cenat's stream re-detected his webcam on Kai's face).
+            A streamer who moves too much to hold one steady place still counts
+            when a webcam-sized face is inside the box in enough frames.
             Without one, a face in the middle of the picture is never chosen.
 
     Returns:
@@ -359,6 +445,16 @@ def find_streamer_face(samples, full_camera_face_height, saved_box=None):
         for face in faces:
             if face_inside(face, box):
                 return face
+    for box in saved_boxes:
+        if box is None:
+            continue
+        # A streamer who moves a lot (leaning, standing up) has no single steady
+        # place, but a webcam-sized face keeps showing up inside the saved box.
+        # (Regression, draft 156: Jason's face was in his approved box in 16 of 17
+        # frames, yet the tiny steady webcams of other people on his screen won.)
+        seen = faces_inside_box(samples, box, full_camera_face_height)
+        if samples and len(seen) >= MIN_FACE_SHARE * len(samples):
+            return median_face(seen)
     for face in faces:
         # A steady face in the middle of the picture is a toy, a poster or a face in
         # a video, never a webcam overlay (regression: Lacy's box was saved on a plush
@@ -447,13 +543,17 @@ def companion_faces(samples, face, full_camera_face_height):
     return companions
 
 
-def face_area(samples, faces):
+def face_area(samples, faces, webcam_box=None, full_camera_face_height=None):
     """
     Find the area the given people's faces cover across the clip (where the head moves).
 
     Args:
         samples (list[dict]): From read_samples().
         faces (list[dict]): Median faces to follow (the streamer, and any companions).
+        webcam_box (dict or None): The clip's webcam box ({"left", "top", "right", "bottom"}
+            fractions). When given, every webcam-sized face inside it counts too.
+        full_camera_face_height (float or None): Faces at least this tall are
+            camera-only shots and never count as a webcam face.
 
     Returns:
         dict or None: {"left", "top", "right", "bottom"} fractions, or None
@@ -463,6 +563,16 @@ def face_area(samples, faces):
     for reference in faces:
         for seen in matching_faces(samples, reference):
             boxes.append(face_box(seen))
+    if webcam_box is not None and full_camera_face_height is not None:
+        # Inside the webcam, a webcam-sized face is the streamer (or a friend next
+        # to them), even far from the usual place. Regression (draft 144): when
+        # StableRonaldo leaned towards his screen his face dropped ~80 px; those
+        # sightings were dropped as "not his usual face", the panel was planned
+        # without them and his chin was cut off.
+        for sample in samples:
+            for seen in sample["faces"]:
+                if seen["h"] < full_camera_face_height and face_inside(seen, webcam_box, tolerance=0.0):
+                    boxes.append(face_box(seen))
     if not boxes:
         boxes = []
         for reference in faces:
@@ -578,7 +688,7 @@ def correlation(first, second):
     return float((first * second).sum() / spread)
 
 
-def webcam_reference(samples, box, face):
+def webcam_reference(samples, box, face, full_camera_face_height=None):
     """
     Make the webcam region's usual look from the frames where the face was seen.
 
@@ -586,13 +696,14 @@ def webcam_reference(samples, box, face):
         samples (list[dict]): From read_samples().
         box (dict): The webcam box (fractions).
         face (dict or None): The streamer's median face.
+        full_camera_face_height (float or None): See any_similar_face().
 
     Returns:
         numpy array or None: The average small picture of the region.
     """
     pictures = []
     for sample in samples:
-        if face is not None and not any_similar_face(sample["faces"], face, box):
+        if face is not None and not any_similar_face(sample["faces"], face, box, full_camera_face_height):
             continue
         picture = region_picture(sample["gray"], box)
         if picture is not None:
@@ -602,7 +713,7 @@ def webcam_reference(samples, box, face):
     return np.mean(np.stack(pictures), axis=0)
 
 
-def any_similar_face(faces, reference, box):
+def any_similar_face(faces, reference, box, full_camera_face_height=None):
     """
     Check whether any face in a frame is the streamer's webcam face.
 
@@ -610,14 +721,25 @@ def any_similar_face(faces, reference, box):
         faces (list[dict]): Faces in one frame.
         reference (dict or None): The streamer's median face (None = any face in the box).
         box (dict): The webcam box.
+        full_camera_face_height (float or None): Faces this tall mean a camera-only
+            (IRL) shot; then only a face at the streamer's usual place counts.
 
     Returns:
-        bool: True when one of the faces is the streamer inside the box.
+        bool: True when one of the faces is inside the box and about the size of
+              the streamer's usual face (anywhere in the box, or at the usual
+              place when a camera-sized face is on screen).
     """
+    camera_shot = has_camera_sized_face(faces, full_camera_face_height)
     for face in faces:
         if not face_inside(face, box):
             continue
         if reference is None or similar_face(face, reference):
+            return True
+        # Inside the webcam box the place does not matter (the streamer leans and
+        # moves around: draft 156); the size does. In an IRL shot people walk
+        # through the box too, so there only the usual place counts (golden set
+        # 2026-11-28: crowd faces in Jason's GTA box turned an IRL part into split).
+        if not camera_shot and same_size_face(face, reference):
             return True
     return False
 
@@ -637,7 +759,7 @@ def label_sample(sample, box, face, reference, full_camera_face_height):
         str: "split" (webcam on screen), "fit" (camera-only shot) or "full" (no webcam).
     """
     if box is not None:
-        if any_similar_face(sample["faces"], face, box):
+        if any_similar_face(sample["faces"], face, box, full_camera_face_height):
             return SPLIT
         if reference is not None:
             picture = region_picture(sample["gray"], box)
@@ -1670,7 +1792,7 @@ def plan_clip_layout(source, start, end, source_width, source_height, username, 
     for sample in samples:
         times.append(sample["time"])
     if box is not None:
-        reference = webcam_reference(samples, box, choice["face"])
+        reference = webcam_reference(samples, box, choice["face"], threshold)
     else:
         reference = None
     for sample in samples:
@@ -1681,7 +1803,7 @@ def plan_clip_layout(source, start, end, source_width, source_height, username, 
     companions = []
     if choice["face"] is not None and samples:
         companions = companion_faces(samples, choice["face"], threshold)
-        area = face_area(samples, [choice["face"]] + companions)
+        area = face_area(samples, [choice["face"]] + companions, choice["box"], threshold)
         if area is not None:
             face_pixels = box_to_pixels(area, source_width, source_height)
 

@@ -159,6 +159,64 @@ def test_face_area_covers_where_the_head_moves():
     assert area["left"] == pytest.approx(0.88, abs=0.001) and area["right"] == pytest.approx(0.95, abs=0.001)
 
 
+def test_a_moving_streamer_is_found_in_the_approved_box():
+    """Regression (draft 156): Jason moved around his webcam so no spot was steady, while the tiny
+    webcams of other people on his screen were; his approved box must still be used, and every
+    frame with his face anywhere in the box (at his usual size) is labelled split."""
+    box = {"left": 0.0, "top": 0.0, "right": 0.277, "bottom": 0.274}
+    other_webcam = webcam_face(x=0.068, y=0.556, w=0.017, h=0.037)
+    samples = []
+    for number in range(10):
+        jason = webcam_face(x=0.08 + 0.01 * number, y=0.02 + 0.015 * (number % 4), w=0.06, h=0.09 + 0.005 * (number % 3))
+        samples.append(sample(number * 2.0, [jason, other_webcam]))
+    face = facecam.find_streamer_face(samples, 0.2, [{"left": 0.8, "top": 0.3, "right": 1.0, "bottom": 0.7}, box])
+    assert face is not None and facecam.face_inside(face, box)
+    far_in_box = webcam_face(x=0.17, y=0.0, w=0.06, h=0.1)
+    assert not facecam.similar_face(far_in_box, face)
+    assert facecam.label_sample(sample(0.0, [far_in_box]), box, face, None, 0.2) == "split"
+    big_irl_face = {"x": 0.05, "y": 0.0, "w": 0.2, "h": 0.25, "score": 0.9}
+    assert facecam.label_sample(sample(0.0, [big_irl_face]), box, face, None, 0.2) != "split"
+
+
+def test_crowd_faces_in_the_webcam_box_do_not_count_in_an_irl_shot():
+    """Regression (golden set, switch_gameplay_to_irl): after the cut to IRL footage, people in a
+    crowd walked through Jason's webcam box at his usual face size, 2-3 face widths from his usual
+    place. With a camera-sized face on screen only the usual place counts, so the part is fit."""
+    box = {"left": 0.881, "top": 0.407, "right": 1.0, "bottom": 0.669}
+    jason = webcam_face(x=0.929, y=0.48, w=0.044, h=0.095)
+    crowd_face_in_box = webcam_face(x=0.95, y=0.39, w=0.05, h=0.11)
+    camera_face = {"x": 0.53, "y": 0.13, "w": 0.12, "h": 0.28, "score": 0.9}
+    irl_frame = sample(15.0, [camera_face, crowd_face_in_box])
+    assert facecam.label_sample(irl_frame, box, jason, None, 0.2) == "fit"
+    # Without the camera-sized face (a webcam frame), a face anywhere in the box still counts.
+    assert facecam.label_sample(sample(15.0, [crowd_face_in_box]), box, jason, None, 0.2) == "split"
+    # The streamer at his usual place still counts next to a big face (huge game faces, GTA).
+    assert facecam.label_sample(sample(15.0, [camera_face, jason]), box, jason, None, 0.2) == "split"
+    # IRL frames are not sightings of a streamer who moves inside a saved box either.
+    samples = []
+    for number in range(10):
+        samples.append(sample(number * 2.0, [camera_face, crowd_face_in_box]))
+    assert facecam.faces_inside_box(samples, box, 0.2) == []
+
+
+def test_face_area_keeps_a_lean_inside_the_webcam():
+    """Regression (draft 144): StableRonaldo leaned towards his screen and his face dropped far from
+    its usual place; inside the webcam box it still counts, so the panel is planned to hold his chin."""
+    usual = webcam_face(x=0.10, y=0.53, w=0.05, h=0.11)
+    leaning = webcam_face(x=0.11, y=0.60, w=0.055, h=0.125)
+    game_face = webcam_face(x=0.6, y=0.7)
+    samples = []
+    for number in range(6):
+        samples.append(sample(number * 2.0, [usual, game_face]))
+    samples.append(sample(12.0, [leaning, game_face]))
+    box = {"left": 0.02, "top": 0.45, "right": 0.25, "bottom": 0.89}
+    assert not facecam.similar_face(leaning, usual)
+    without_box = facecam.face_area(samples, [usual])
+    area = facecam.face_area(samples, [usual], box, 0.2)
+    assert without_box["bottom"] == pytest.approx(0.64, abs=0.001)
+    assert area["bottom"] == pytest.approx(0.725, abs=0.001) and area["right"] < 0.25
+
+
 # ---------------------------------------------------------------------------
 # Profiles (Phase 3)
 # ---------------------------------------------------------------------------
