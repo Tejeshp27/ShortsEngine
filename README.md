@@ -219,8 +219,22 @@ python -m src.clips.demo                        # original sample + real Whisper
 python -m src.dashboard.app                     # open http://localhost:8000/clips/twitch_clips
 python -m src.clips --channel twitch_clips decisions          # why moments were kept or skipped
 python -m src.clips --channel twitch_clips feedback           # performance by length/layout/title style
+python -m src.clips --channel twitch_clips layout-preview jasontheween   # picture of a streamer's layout (detects their webcam box)
+python -m src.clips --channel twitch_clips layout-approve jasontheween   # approve that webcam box after checking the picture
 python -m src.clips.research --channel twitch_clips           # refresh the YouTube Shorts research data
 ```
+
+**Layouts never crop the stream.** Every clip shows the complete stream picture
+with its shape kept: `split` puts the streamer's webcam (found automatically, saved
+per streamer in `streamers/<username>.yaml`) enlarged on top and the full gameplay
+(1080x608 for 16:9) below, with the hook and captions in the band between; `fit`
+(camera only) and `full` (gameplay without a webcam) show the whole frame on a
+blurred copy. A clip can switch layout part-way through. After every render,
+`src/clips/layout_check.py` compares the finished frames with the source (whole
+picture shown, shape kept, face fully visible, text off the pictures) and saves a
+contact sheet next to the video (`<video>.layout.png`, also on the video page);
+any failure marks the clip "needs review". Details:
+[layouts](docs/stream-clips.md#layouts--the-whole-stream-is-never-cropped-2026-11-27).
 
 Editing rules (ranking weights, framing, trimming, caption style, titles, QA) are
 in the `ranking`, `framing`, `trimming`, `titles`, `qa` and `captions` sections of
@@ -291,8 +305,13 @@ approved or uploaded; only platform confirmations and public URLs count.
 The local pipeline fingerprints footage, caches Whisper word timings, ranks
 multiple moments from speech/audio/frame-change signals, preserves context,
 suppresses overlapping/similar clips, renders 1080×1920 H.264/AAC with highlighted
-captions and attribution, and checks the export before review. fit-blur, split
-(gameplay + facecam) and center-crop layouts are available, with profanity bleeping. Optional true-silence removal
+captions and attribution, and checks the export before review. The whole stream
+picture is never cropped: `split` (webcam enlarged on top, the complete gameplay
+below), `fit`/`full` (whole picture on a blurred copy), chosen per part of each clip
+by free local webcam detection with per-streamer profiles (`streamers/<name>.yaml`,
+`layout-preview` / `layout-approve` commands). After every render a layout check
+compares output frames with the source and saves a contact sheet; any failure marks
+the clip "needs review". Profanity is bleeped. Optional true-silence removal
 remaps caption times. Optional cached Claude calls assess speech and generate
 metadata; the default is free. Scores are estimates, not virality guarantees.
 Corrupt files and unreadable inboxes are reported on the cycle's job page while
@@ -389,6 +408,7 @@ The login rules are in `src/dashboard/auth.py`, with tests in `tests/test_dashbo
 ```
 shortsengine/
   channels/             # one YAML config per channel (news.yaml, twitch_clips.yaml)
+  streamers/            # per-streamer layout profiles (webcam box, default layout, approved)
   config/               # shared settings (model price list)
   src/
     sources/            # RSS, web news search and the official Twitch API

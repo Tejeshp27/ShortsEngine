@@ -600,6 +600,26 @@ def video_file(path: str):
     return FileResponse(video, media_type="video/mp4")
 
 
+@router.get("/media/layout-sheet/{path:path}")
+def layout_sheet_image(path: str):
+    """
+    Send a clip's layout contact sheet (source frames next to finished frames).
+
+    Inputs:
+        path: the video's location inside output/ (paths outside output/ are refused).
+
+    Returns:
+        The PNG, or a "not found" error (404).
+    """
+    video = media.requested_video(path)
+    if video is None:
+        raise HTTPException(404, "Video not found")
+    sheet = media.layout_sheet(video)
+    if sheet is None:
+        raise HTTPException(404, "No layout check for this video")
+    return FileResponse(sheet, media_type="image/png")
+
+
 @router.get("/media/thumbnail/{path:path}")
 def video_thumbnail(path: str):
     """Send the small preview picture for a video.

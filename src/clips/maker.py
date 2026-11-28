@@ -225,9 +225,9 @@ def write_notes(notes_path, clip, moment, words, caption, settings):
         file.write("\n".join(lines))
 
 
-def facecam_for(clip, settings):
+def recheck_permission(clip, settings):
     """
-    Get the webcam position to use for a clip, checking permission again.
+    Check again that a clip's streamer is still approved, just before rendering.
 
     A streamer removed from the approved list must not be rendered,
     even if their clip was downloaded earlier.
@@ -237,12 +237,12 @@ def facecam_for(clip, settings):
         settings (ClipChannelSettings): The channel's clip settings.
 
     Returns:
-        FacecamBox or None: The webcam position (None keeps the entire source visible).
+        ApprovedStreamer: The streamer's settings.
 
     Raises:
         StreamerNotApproved: If the clip's streamer is no longer approved.
     """
-    return find_approved_streamer(settings, clip["streamer"], platform=clip["platform"]).facecam
+    return find_approved_streamer(settings, clip["streamer"], platform=clip["platform"])
 
 
 def words_for(clip, settings):
@@ -406,8 +406,10 @@ def render_and_save(config, settings, clip, moment, words, video_path, notes_pat
         return
     # Imported here so finding clips never loads the video code.
     from src.clips.editing import remove_long_silence, trim_quiet_end, trim_quiet_start
+    from src.clips.facecam import plan_clip_layout
+    from src.clips.production import check_rendered_layout, contact_sheet_path, remove_if_present
     from src.clips.quality import check_export
-    from src.video.clip_render import render_clip_video
+    from src.video.clip_render import probe_video, render_clip_video
 
     streamer = find_approved_streamer(settings, clip["streamer"], platform=clip["platform"])
     temporary_path = os.path.splitext(video_path)[0] + ".rendering.mp4"
@@ -438,14 +440,20 @@ def render_and_save(config, settings, clip, moment, words, video_path, notes_pat
     captions, spans = prepare_bleeps(captions, start, end, settings.bleep, source, settings.transcription)
     caption_words, voice_note = streamer_caption_words(captions, source, start, end, clip, settings)
     try:
+        details = probe_video(source)
+        layout = plan_clip_layout(source, start, end, details["width"], details["height"], streamer.username, settings)
         render_info = render_clip_video(source, start, end, caption_words, moment["hook_title"], clip["credit_text"],
-                                        streamer.facecam, settings, temporary_path,
-                                        layout_mode=streamer.layout or None, bleep_spans=spans)
+                                        settings, temporary_path, layout=layout, bleep_spans=spans)
+        # Every render gets the layout check and its contact sheet (layout_check.py).
+        temporary_sheet = os.path.splitext(temporary_path)[0] + ".layout.png"
+        layout_report = check_rendered_layout(temporary_path, source, start, layout, details, end - start,
+                                              settings, temporary_sheet)
     finally:
         if cleanup and os.path.exists(cleanup):
             os.remove(cleanup)
 
     report = check_export(temporary_path, end - start)
+    report["needs_review"] = list(layout["needs_review"]) + list(layout_report["problems"])
     if editing_note:
         report["editing_note"] = editing_note
     if moment_start != moment["start"]:
@@ -456,13 +464,18 @@ def render_and_save(config, settings, clip, moment, words, video_path, notes_pat
         render_info["path"] = video_path   # where the file ends up (it renders to a temporary name)
         report["render"] = render_info
         report["warnings"] = report.get("warnings", []) + render_info.get("warnings", [])
+    for reason in report["needs_review"]:
+        report.setdefault("warnings", []).append("Needs review: " + reason)
     report["bleeps"] = len(spans)
     if voice_note:
         report["voice_check"] = voice_note
     update_clip(clip["id"], quality_json=json.dumps(report))
     if not report["passed"]:
+        remove_if_present(temporary_sheet)
         raise ValueError("Clip failed quality checks: " + " ".join(report["errors"]))
     os.replace(temporary_path, video_path)
+    if os.path.exists(temporary_sheet):
+        os.replace(temporary_sheet, contact_sheet_path(video_path))
     save_review_files(video_path, captions, start, end, spans, settings, render_info)
     hashtags = config.get("publishing", {}).get("hashtags", [])
     from src.clips.metadata import publishing_caption
@@ -499,7 +512,7 @@ def make_clip_video(channel_key, config, settings, clip, llm, dry_run=False):
     Returns:
         int or None: The new video's ID, or None in a dry run.
     """
-    facecam_for(clip, settings)
+    recheck_permission(clip, settings)
     words = words_for(clip, settings)
 
     tracker = None

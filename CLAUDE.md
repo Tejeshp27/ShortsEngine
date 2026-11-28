@@ -5,7 +5,24 @@
 Read this file at the start of every session before reviewing or changing code.
 Update this file whenever significant behavior or architecture changes.
 
-### Latest: clip quality overhaul (2026-11-20)
+### Latest: layout redesign — the stream is never cropped (2026-11-27)
+
+**Owner rule: nothing from the original stream may ever be cut off.** Layouts are
+`split` (webcam box enlarged on top, uncropped; the complete stream 1080 wide below,
+16:9 → 1080x608; hook + captions in the band between), `fit` (camera only) and
+`full` (gameplay, no webcam) = whole frame on a blurred copy; `face_crop` is opt-in
+only. The old center-crop, fixed facecam crop, face/square crops and payoff zoom are
+gone (zoom only works in face_crop; `effects.payoff_zoom: 1.0`). Modules:
+`src/video/clip_layout.py` (maths + FFmpeg graph, multi-layout clips),
+`src/clips/facecam.py` (YuNet every 2 s, webcam box, split/fit/full per part,
+smoothing, profiles `streamers/<username>.yaml`), `src/clips/layout_check.py`
+(required after every render: output vs source frames, contact sheet
+`<video>.layout.png`, failures → "Needs review: …" warning), `src/clips/layout_preview.py`
+(`layout-preview` / `layout-approve` CLI). `framing.py` now only holds the face tools.
+Profiles for jasontheween and adinross exist with `approved: false` — only the owner
+approves them. See docs/stream-clips.md "Layouts".
+
+### Earlier: clip quality overhaul (2026-11-20)
 
 The owner's "current to do" brief (13 phases: research → framing → selection →
 trimming → captions → titles → streamer culture → QA → improvement loop) was
@@ -193,6 +210,7 @@ shortsengine/
   requirements.txt
   .env.example          # lists required keys, no real values
   channels/             # one YAML config per channel
+  streamers/            # per-streamer layout profiles (webcam box, default layout, approved)
   config/               # shared settings, e.g. pricing.yaml (model prices)
   src/
     sources/            # fetching news / clips (rss.py, twitch.py later)
@@ -231,6 +249,13 @@ shortsengine/
   Meta apps in Development mode may post to accounts with a role on the app (the
   user's own); other people's accounts need App Review. TikTok stays inbox-only
   until its audit passes.
+
+## Clip layout rule (owner, 2026-11-27)
+
+Nothing from the original stream may ever be cut off: every clip shows the whole
+stream picture with its shape kept (split / fit / full). Cropping layouts and zooms
+are allowed only when the owner opts in (`face_crop`). Every render runs the layout
+check and saves its contact sheet; a failed check marks the clip "needs review".
 
 ## Content permissions
 
@@ -278,6 +303,31 @@ original agreement dates were not supplied):
    permission. Always tell me after you do, and briefly explain what changed and why.
 
 ## Current phase
+
+**Layout redesign (2026-11-27, Claude Code):** the owner reported Jason's face cut off
+at the side and the gameplay cropped and asked for a redesign under the rule above.
+- *Causes found:* (1) Jason's fixed facecam box was measured on the 2026-11-18 pilot
+  (x 0.777, y 0.56); his camera has since moved up the right edge, so `split` showed
+  his chest and cut his face, and the gameplay panel was a centre slice of the stream.
+  (2) His latest clip (video 128, IRL, fit-blur) was cut by the 1.1x payoff zoom: the
+  last 1.5 s lost the man at the left edge and the viewer counter.
+- *Built:* layouts split/fit/full/face_crop (`clip_layout.py`), webcam detection +
+  per-part labels + smoothing + profiles (`facecam.py`), required after-render check
+  with contact sheets (`layout_check.py`), `layout-preview`/`layout-approve` commands,
+  video page shows the contact sheet and a "Needs review" notice, the sheet is deleted
+  with its video. QA's old face/framing checks and the fit-blur repair loop were
+  replaced by the layout check results (non-critical: review, not rejection).
+  `qa.max_repairs` removed; streamer `facecam`/`layout` YAML keys removed (profiles
+  replace them).
+- *Real-footage test (no paid calls):* Jason gameplay (clip 8798) split, Jason's latest
+  IRL clip (12784) fit, a gameplay-only CC BY-SA 4.0 video (0 A.D., Wikimedia Commons,
+  scratch only, never published) full, Adin (bordered webcam) split, and a joined
+  Jason→gameplay source that switches split→full at 12.0 s: all checks passed (picture
+  match 0.95–1.00 vs 0.51–0.86 for a 5%-cropped copy). Samples: `output/layout_test/`.
+  Video 128 was re-rendered in place with the new pipeline (old files in
+  `output/backups/layout-redesign-2026-11-27/`); its status (failed) was not changed.
+- Supervisor and dashboard restarted. **860 tests pass** (24 new in
+  `tests/test_layout_system.py`, layout maths rewritten in `tests/test_clip_layout.py`).
 
 **Editor fix + credits alert (2026-11-25 evening, Claude Code):** the owner asked to finish the model switch, then fix the editor and add an out-of-credits warning. The owner said never use Opus again (cost, no gain).
 - *Editor model:* Haiku 4.5 stays (Sonnet/Opus test, numbers in the entry below).

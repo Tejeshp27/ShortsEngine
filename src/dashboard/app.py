@@ -633,7 +633,7 @@ def video_detail(request: Request, video_id: int):
     Returns:
         The rendered video page, or a "not found" error (404).
     """
-    from src.dashboard.media import relative_video
+    from src.dashboard.media import layout_sheet, relative_video
 
     video = get_video_by_id(video_id)
     if not video:
@@ -653,6 +653,7 @@ def video_detail(request: Request, video_id: int):
         "script_text": read_text_file(video["script_path"]),
         "has_video_file": bool(relative),
         "relative": relative,
+        "has_layout_sheet": bool(relative) and layout_sheet(video["video_path"]) is not None,
         "public_posts": public_posts,
         "deliveries": deliveries,
         "submission_id": secrets.token_urlsafe(24),

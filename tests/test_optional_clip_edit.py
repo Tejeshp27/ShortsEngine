@@ -6,7 +6,7 @@
 from pathlib import Path
 from unittest.mock import Mock
 
-from src.clips import editing, maker, quality
+from src.clips import editing, facecam, maker, production, quality
 from src.clips.demo import demo_config
 from src.clips.settings import load_clip_settings
 from src.video import clip_render
@@ -26,9 +26,12 @@ def test_failed_silence_edit_uses_original_audio_and_caption_times(tmp_path, mon
         """Receive the renderer's arguments; create a fake output and return nothing."""
         assert arguments[0] == "original.mp4"
         assert arguments[3] == words
-        Path(arguments[-1]).write_bytes(b"checked export")
+        Path(arguments[7]).write_bytes(b"checked export")
 
     monkeypatch.setattr(clip_render,"render_clip_video",render_source)
+    monkeypatch.setattr(clip_render,"probe_video",Mock(return_value={"width":1920,"height":1080}))
+    monkeypatch.setattr(facecam,"plan_clip_layout",Mock(return_value={"segments":[],"needs_review":[]}))
+    monkeypatch.setattr(production,"check_rendered_layout",Mock(return_value={"passed":True,"problems":[]}))
     monkeypatch.setattr(quality,"check_export",Mock(return_value={"passed":True,"warnings":[]}))
     save=Mock()
     monkeypatch.setattr(maker,"update_clip",save)

@@ -13,6 +13,8 @@
 #   discover           save public clip/VOD metadata only, never download media
 #   cut FILE           make a free exact-timestamp draft from an authorized recording
 #   export IDS         package checked clips and text for official manual uploads
+#   layout-preview NAME  picture of a streamer's layout (detects their webcam box if needed)
+#   layout-approve NAME  mark that streamer's webcam box as checked
 #
 # Every command needs --channel, e.g.:
 #   python -m src.clips --channel twitch_clips run --dry-run
@@ -99,6 +101,15 @@ def parse_arguments():
     feedback = commands.add_parser("feedback", help="Compare published clips' performance and suggest ranking changes")
     feedback.add_argument("--write", action="store_true", help="Save a suggested profile file (never activated automatically)")
     add_dry_run_option(feedback)
+    preview = commands.add_parser("layout-preview", help="Make a picture of a streamer's layout to approve or adjust")
+    preview.add_argument("streamer", help="The streamer's login, e.g. jasontheween")
+    preview.add_argument("--video", help="Use this video instead of the streamer's newest saved one")
+    preview.add_argument("--at", type=float, help="Show this moment (seconds into the video)")
+    preview.add_argument("--redetect", action="store_true", help="Detect the webcam box again (replaces the saved one)")
+    add_dry_run_option(preview)
+    approve = commands.add_parser("layout-approve", help="Mark a streamer's webcam box as checked by you")
+    approve.add_argument("streamer", help="The streamer's login")
+    add_dry_run_option(approve)
     return parser.parse_args()
 
 
@@ -262,11 +273,40 @@ def main():
             run_decisions(args)
         elif args.command == "feedback":
             run_feedback(args, config)
+        elif args.command in ("layout-preview", "layout-approve"):
+            run_layout_command(args, config)
         else:
             run_list(args)
     except (StreamerNotApproved, TwitchError, ValueError) as error:
         print(f"ERROR: {error}")
         raise SystemExit(1)
+
+
+def run_layout_command(args, config):
+    """
+    Make a streamer's layout preview picture, or approve their webcam box.
+
+    Args:
+        args (argparse.Namespace): Command options (streamer, --video, --at, --redetect).
+        config (dict): The channel's YAML.
+    """
+    from src.clips.facecam import approve_profile
+    from src.clips.layout_preview import make_layout_preview
+
+    settings = load_clip_settings(config)
+    if args.command == "layout-approve":
+        streamer = find_approved_streamer(settings, args.streamer)
+        path = approve_profile(settings.framing.profiles_directory, streamer.username)
+        print(f"Approved: {path}. New clips of {streamer.username} use this webcam box without a review flag.")
+        return
+    result = make_layout_preview(args.streamer, settings, video=args.video, at_seconds=args.at,
+                                 redetect=args.redetect)
+    print(result["message"])
+    print(f"Preview: {result['preview']}")
+    if not result["approved"]:
+        print("If the red box covers the whole webcam (head never cut off), approve it with:")
+        print(f"  python -m src.clips --channel {args.channel} layout-approve {args.streamer}")
+        print("To adjust it, edit facecam x/y/width/height in the profile and run layout-preview again.")
 
 
 def run_decisions(args):

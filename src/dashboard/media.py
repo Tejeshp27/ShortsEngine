@@ -345,8 +345,25 @@ def delete_video_file(path):
         companion = output_file(video.with_name(video.stem + ending), ".json")
         if companion is not None:
             companion.unlink()
+    sheet = layout_sheet(video)
+    if sheet is not None:
+        sheet.unlink()
     video.unlink()
     return True
+
+
+def layout_sheet(video_path):
+    """
+    Find a clip's layout contact sheet (<video>.layout.png, made by src/clips/layout_check.py).
+
+    Args:
+        video_path (str or Path): The video's path inside output/.
+
+    Returns:
+        Path or None: The checked PNG path, or None when there is none.
+    """
+    video = Path(video_path)
+    return output_file(video.with_name(video.stem + ".layout.png"), ".png")
 
 
 def delete_script_files(script_path):

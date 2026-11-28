@@ -31,9 +31,10 @@ from pydantic import BaseModel, Field, ValidationError, field_validator
 STREAM_PLATFORM_ADDRESSES = {"twitch": "twitch.tv", "kick": "kick.com", "youtube": "youtube.com"}
 
 
-# The three ways a wide stream picture can be fitted to a tall phone screen
-# (drawn in src/video/clip_layout.py).
-LAYOUT_MODE_PATTERN = r"^(fit-blur|split|center-crop)$"
+# The ways a wide stream picture can be placed on a tall phone screen
+# (drawn in src/video/clip_layout.py). "auto" lets src/clips/facecam.py
+# choose split / fit / full for each part of every clip.
+LAYOUT_MODE_PATTERN = r"^(auto|split|fit|full|face_crop)$"
 
 
 class StreamerNotApproved(Exception):
@@ -44,9 +45,11 @@ class FacecamBox(BaseModel):
     """
     Where a streamer's webcam sits in their 16:9 stream picture.
 
-    All four numbers are fractions of the picture (0.0 to 1.0), so the
-    same settings work for 720p and 1080p streams. For example
-    x=0.75, y=0.0, width=0.25, height=0.3 is a webcam in the top-right corner.
+    Saved in each streamer's layout profile (streamers/<username>.yaml,
+    see src/clips/facecam.py). All four numbers are fractions of the
+    picture (0.0 to 1.0), so the same box works for 720p and 1080p streams.
+    For example x=0.75, y=0.0, width=0.25, height=0.3 is a webcam in the
+    top-right corner.
     """
     x: float = Field(ge=0, le=1)
     y: float = Field(ge=0, le=1)
@@ -64,9 +67,6 @@ class ApprovedStreamer(BaseModel):
         permission_note: How and where they agreed, e.g. "Said yes in a Twitch DM".
         permission_date: The day they agreed.
         permission_proof: Optional path to your screenshot of the agreement.
-        facecam: Optional webcam position, needed for the "split" layout.
-        layout: Optional layout for just this streamer ("fit-blur", "split"
-                or "center-crop"); empty uses the channel's layout.mode.
         display_name: The name viewers know them by, used in every hook title
                       (e.g. "Kai Cenat"); empty uses the username.
     """
@@ -76,10 +76,8 @@ class ApprovedStreamer(BaseModel):
     permission_note: str = Field(min_length=5, max_length=500)
     permission_date: date
     permission_proof: str = ""
-    facecam: FacecamBox | None = None
     enabled: bool = True
     recording_directory: str = ""
-    layout: str = Field(default="", pattern=LAYOUT_MODE_PATTERN + "|^$")
     display_name: str = Field(default="", max_length=40)
 
 
@@ -117,27 +115,39 @@ class TranscriptionSettings(BaseModel):
 
 class LayoutSettings(BaseModel):
     """
-    How the wide stream picture is fitted to the tall phone screen.
+    How the wide stream picture is placed on the tall phone screen.
+    The rule: the whole stream picture is always shown, never cropped
+    (only the opt-in "face_crop" style cuts off the sides).
 
-    mode: "fit-blur" (the whole picture, on a blurred copy of itself),
-          "split" (gameplay on top, the streamer's facecam below) or
-          "center-crop" (a tall slice from the middle; cuts off the sides).
-    split_gameplay_share: How much of the screen height the gameplay gets in "split".
-    split_facecam_position: "top" puts the facecam above the gameplay in "split";
-                            "bottom" puts it below.
-    foreground_center: Where the middle of the picture sits in "fit-blur",
+    mode: "auto" (each part of a clip is checked: split when the streamer's
+          facecam is on screen, fit otherwise), or one fixed layout:
+          "split", "fit", "full" or "face_crop".
+    camera_only_style: How camera-only parts (IRL, Just Chatting) are shown:
+          "fit" (whole picture) or "face_crop" (a tall crop around the face;
+          this cuts off the sides, so it is never the default).
+    foreground_center: Where the middle of the picture sits in "fit",
                        as a fraction of the screen height (0.5 = exact middle).
-    gameplay_focus_x: Which part of a cropped picture to keep (0 left, 1 right).
-    background_blur: How strongly the "fit-blur" background is blurred.
+    background_blur: How strongly the background copy is blurred.
     background_darken: How much darker the background is (0 = not at all).
+    split_top_margin: Pixels kept free above the facecam (the apps' tabs).
+    split_text_band: Height of the band between facecam and gameplay where
+                     the hook and captions go.
+    split_bottom_limit: The gameplay ends above this height (the apps' buttons
+                        cover the screen below it).
+    max_facecam_zoom: Never enlarge the facecam more than this many times.
+    hide_facecam_in_gameplay: Cover the small facecam inside the gameplay
+                              picture with a blurred patch (False = leave it).
     """
-    mode: str = Field(default="fit-blur", pattern=LAYOUT_MODE_PATTERN)
-    split_gameplay_share: float = Field(default=0.6, ge=0.4, le=0.8)
-    split_facecam_position: str = Field(default="bottom", pattern=r"^(top|bottom)$")
+    mode: str = Field(default="auto", pattern=LAYOUT_MODE_PATTERN)
+    camera_only_style: str = Field(default="fit", pattern=r"^(fit|face_crop)$")
     foreground_center: float = Field(default=0.45, ge=0.3, le=0.6)
-    gameplay_focus_x: float = Field(default=0.5, ge=0, le=1)
     background_blur: int = Field(default=20, ge=2, le=40)
     background_darken: float = Field(default=0.12, ge=0, le=0.5)
+    split_top_margin: int = Field(default=100, ge=0, le=400)
+    split_text_band: int = Field(default=330, ge=120, le=700)
+    split_bottom_limit: int = Field(default=1540, ge=1100, le=1920)
+    max_facecam_zoom: float = Field(default=4.0, ge=1.0, le=8.0)
+    hide_facecam_in_gameplay: bool = False
 
 
 class ClipEncodingSettings(BaseModel):
@@ -378,25 +388,25 @@ class EffectSettings(BaseModel):
 
 class FramingSettings(BaseModel):
     """
-    Face-aware framing (src/clips/framing.py): find the streamer's face in
-    every clip and choose a layout that keeps the whole head visible.
+    Facecam detection (src/clips/facecam.py): finds the streamer's webcam in
+    every clip and decides which parts are split / fit / full.
 
-    enabled: Detect faces per clip (False = the fixed layout settings above).
-    sample_frames: How many frames of the moment are checked for faces.
+    enabled: Detect per clip (False = always the fixed layout.mode; "auto" then means fit).
+    sample_every_seconds: Look at one frame this often (about 1 every 2 seconds).
     full_camera_face_height: A face at least this tall (share of the picture
-        height) means a full-camera/IRL shot, cropped tall around the person.
-    gameplay_share: Gameplay's share of the screen in the stacked layout.
-    reaction_gameplay_share: Same, for reaction/conversation moments (bigger face).
-    face_share: How much of the facecam panel's height the face fills.
-    max_zoom: Largest allowed enlargement of the facecam (beyond it: fall back).
+        height) means a camera-only shot (IRL / Just Chatting).
+    min_segment_seconds: A layout must last at least this long; shorter
+        switches are smoothed away so the video does not flicker.
+    facecam_padding: Extra room added around the detected webcam box on every
+        side, as a share of its size, so the head is never cut off.
+    profiles_directory: Folder of per-streamer layout profiles (<username>.yaml).
     """
     enabled: bool = True
-    sample_frames: int = Field(default=12, ge=4, le=40)
+    sample_every_seconds: float = Field(default=2.0, ge=0.5, le=10)
     full_camera_face_height: float = Field(default=0.2, ge=0.08, le=0.6)
-    gameplay_share: float = Field(default=0.55, ge=0.4, le=0.75)
-    reaction_gameplay_share: float = Field(default=0.5, ge=0.35, le=0.75)
-    face_share: float = Field(default=0.3, ge=0.15, le=0.6)
-    max_zoom: float = Field(default=4.0, ge=1.5, le=8)
+    min_segment_seconds: float = Field(default=4.0, ge=0, le=30)
+    facecam_padding: float = Field(default=0.06, ge=0, le=0.5)
+    profiles_directory: str = "streamers"
 
 
 class RankingSettings(BaseModel):
@@ -483,12 +493,10 @@ class QASettings(BaseModel):
 
     minimum_score: Clips scoring below this (0–100) are rejected.
     flag_below: Clips below this are kept but flagged for the owner.
-    max_repairs: Automatic re-renders for fixable problems (no endless loops).
     min_caption_confidence: Captions below this confidence fail the caption check.
     """
     minimum_score: float = Field(default=60, ge=0, le=100)
     flag_below: float = Field(default=75, ge=0, le=100)
-    max_repairs: int = Field(default=1, ge=0, le=3)
     min_caption_confidence: float = Field(default=0.6, ge=0, le=1)
 
 
@@ -579,26 +587,6 @@ def describe_validation_error(error):
     return f"{place}: {first_problem['msg']}"
 
 
-def check_facecam_fits(streamer):
-    """
-    Make sure a streamer's webcam box lies inside the stream picture.
-
-    Args:
-        streamer (ApprovedStreamer): The streamer to check.
-
-    Raises:
-        ValueError: If the box reaches past the right or bottom edge.
-    """
-    box = streamer.facecam
-    if box is None:
-        return
-    # A small tolerance allows values like 0.75 + 0.25 that add up to
-    # 1.0000000001 because of how computers store decimals.
-    if box.x + box.width > 1.001 or box.y + box.height > 1.001:
-        raise ValueError(f"The facecam box for '{streamer.username}' reaches past the edge "
-                         "of the picture (x + width and y + height must be at most 1).")
-
-
 def check_permission_dates(streamers):
     """
     Refuse permission dates in the future (they would mean "not agreed yet").
@@ -673,8 +661,6 @@ def load_clip_settings(config):
 
     if settings.clips.moment_min_seconds >= settings.clips.moment_max_seconds:
         raise ValueError("clips.moment_min_seconds must be smaller than clips.moment_max_seconds.")
-    for streamer in settings.streamers:
-        check_facecam_fits(streamer)
     check_permission_dates(settings.streamers)
     check_no_repeats(settings.streamers)
     expected_weights = {"entertainment", "hook", "audience", "clarity", "audio", "visual"}

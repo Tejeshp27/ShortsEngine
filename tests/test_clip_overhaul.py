@@ -13,7 +13,7 @@ import pytest
 
 from src.clips import caption_check, decisions, editor, feedback, framing, ranking, titles, trimming
 from src.clips.demo import demo_config
-from src.clips.settings import FacecamBox, FramingSettings, TitleSettings, TrimSettings, load_clip_settings
+from src.clips.settings import TitleSettings, TrimSettings, load_clip_settings
 from src.video import clip_render
 
 
@@ -79,74 +79,6 @@ def test_steady_webcam_face_is_chosen_over_moving_game_characters():
     steady = framing.pick_streamer_faces(framing.group_steady_faces(frames))
     assert len(steady) == 1
     assert abs(steady[0]["face"]["x"] - 0.85) < 0.01 and steady[0]["share"] == 1.0
-
-
-def test_no_steady_face_keeps_the_whole_picture():
-    """Without a steady face the layout is fit-blur (nothing can be cut off)."""
-    decision = framing.choose_framing([], 1920, 1080, FramingSettings())
-    assert decision["mode"] == "fit-blur"
-
-
-def test_webcam_crop_always_contains_the_whole_head():
-    """Regression for cut-off foreheads: the crop holds hair-to-chin with room, even at the picture edge."""
-    for face in (webcam_face(), webcam_face(x=0.0, y=0.62, w=0.076, h=0.17), webcam_face(x=0.9, y=0.02)):
-        crop = framing.camera_crop(face, 1080 / 864, 1920, 1080, None, 0.3)
-        box = framing.crop_to_box(crop, 1920, 1080)
-        head = framing.head_box(face)
-        visible = {"left": max(0, head["left"]), "top": max(0, head["top"]),
-                   "right": min(1, head["right"]), "bottom": min(1, head["bottom"])}
-        assert framing.box_contains(box, visible, tolerance=0.004)
-        assert abs(crop["width"] / crop["height"] - 1080 / 864) < 0.02
-
-
-def test_moved_webcam_ignores_the_old_saved_box():
-    """Regression: Jason's saved box no longer matched his camera; the detected face wins."""
-    old_box = FacecamBox(x=0.777, y=0.56, width=0.222, height=0.265)
-    face = webcam_face(x=0.9, y=0.3, w=0.07, h=0.14)   # camera moved up the right edge
-    decision = framing.choose_framing([{"face": face, "share": 1.0, "spread": 0.0}], 1920, 1080,
-                                      FramingSettings(), "reaction", old_box, None)
-    assert decision["mode"] == "split" and "configured box" not in decision["reason"]
-    crop_box = framing.crop_to_box(decision["camera_crop"], 1920, 1080)
-    assert framing.box_contains(crop_box, framing.head_box(face), tolerance=0.004)
-
-
-def test_large_face_means_full_camera_crop():
-    """IRL / full-camera shots get a tall crop centred on the person."""
-    face = {"x": 0.45, "y": 0.2, "w": 0.12, "h": 0.25, "score": 0.9}
-    decision = framing.choose_framing([{"face": face, "share": 1.0, "spread": 0.1}], 1920, 1080, FramingSettings())
-    assert decision["mode"] == "face-crop" and 0.45 < decision["focus_x"] < 0.6
-
-
-def test_two_people_too_far_apart_fall_back_to_the_whole_picture():
-    """Two people at opposite sides cannot share one tall crop."""
-    left = {"face": {"x": 0.05, "y": 0.2, "w": 0.1, "h": 0.25, "score": 0.9}, "share": 1.0, "spread": 0.1}
-    right = {"face": {"x": 0.8, "y": 0.2, "w": 0.1, "h": 0.25, "score": 0.9}, "share": 1.0, "spread": 0.1}
-    assert framing.choose_framing([left, right], 1920, 1080, FramingSettings())["mode"] == "fit-blur"
-
-
-def test_unsafe_crop_falls_back_to_fit_blur():
-    """A crop that would cut the head is never rendered: the plan falls back to the whole picture."""
-    settings = overhaul_settings()
-    face = webcam_face()
-    decision = {"mode": "split", "camera_crop": {"x": 1600, "y": 700, "width": 300, "height": 240},
-                "gameplay_share": 0.55, "reason": "test", "steady": [{"face": face, "share": 1, "spread": 0}]}
-    result = framing.framed_layout(decision, 1920, 1080, settings)
-    assert result["fallback"] and result["mode"] == "fit-blur"
-    assert "cut off" in result["reason"]
-
-
-def test_good_split_keeps_text_off_the_face():
-    """Captions sit on the seam below the chin; the plan passes every framing check."""
-    settings = overhaul_settings()
-    face = webcam_face()
-    choice = framing.choose_framing([{"face": face, "share": 1.0, "spread": 0.0}], 1920, 1080,
-                                    settings.framing, "gameplay")
-    choice["steady"] = [{"face": face, "share": 1.0, "spread": 0.0}]
-    result = framing.framed_layout(choice, 1920, 1080, settings)
-    assert result["mode"] == "split" and not result["problems"]
-    head = framing.head_on_screen(result["plan"], choice["steady"], 1920, 1080)
-    caption_top = result["positions"]["caption_y"] - settings.captions.font_size * 1.3 / 2
-    assert caption_top >= head["bottom"] - 1
 
 
 def test_camera_border_is_found_on_a_drawn_overlay():
@@ -526,13 +458,12 @@ def test_feedback_suggestion_is_small_bounded_and_never_activated(tmp_path):
 # Quality control
 # ---------------------------------------------------------------------------
 
-def run_qa(monkeypatch, measured, components, caption_confidence=0.9, framing_result=None):
+def run_qa(monkeypatch, measured, components, caption_confidence=0.9, layout_report=None):
     """Run qa.evaluate with stubbed measurements."""
     from src.clips import qa
     monkeypatch.setattr(qa, "measure_output", lambda path: measured)
-    monkeypatch.setattr(qa, "face_visible_in_output", lambda path, framing, duration: {"expected": False})
     profile = ranking.load_profile("config/clip_ranking/v1.yaml")
-    return qa.evaluate("x.mp4", {"passed": True}, {}, framing_result or {"mode": "split", "problems": []},
+    return qa.evaluate("x.mp4", {"passed": True}, {}, layout_report or {"checks": [], "problems": []},
                        {"components": components, "category": "reaction"}, {"confidence": caption_confidence},
                        make_words("he really quit his job"), {"dead_air_left": 0, "tail_after_speech": 1},
                        {"youtube_title": "t", "title_candidates": {"youtube": [{"text": "t", "score": 80}]}},
@@ -558,11 +489,17 @@ def test_qa_rejects_no_payoff_and_desync(monkeypatch):
     assert "in_sync" in run_qa(monkeypatch, drifting, GOOD_CONTENT)["critical_failures"]
 
 
-def test_qa_marks_text_over_face_as_repairable(monkeypatch):
-    """A caption on the face is a fixable problem (re-render with the whole picture)."""
-    report = run_qa(monkeypatch, GOOD_AUDIO, GOOD_CONTENT,
-                    framing_result={"mode": "split", "problems": ["Text would cover the streamer's face."]})
-    assert "off_face" in report["repairable"]
+def test_qa_records_failed_layout_checks_without_rejecting(monkeypatch):
+    """A cropped picture fails the layout check in QA, but is not critical: the clip goes to review."""
+    checks = [{"name": "whole_picture", "passed": False, "detail": "middle (5.0 s): shown picture vs whole 0.42"},
+              {"name": "whole_picture", "passed": True, "detail": "start ok"},
+              {"name": "text_clear", "passed": True, "detail": "split: text stays off the pictures"}]
+    report = run_qa(monkeypatch, GOOD_AUDIO, GOOD_CONTENT, layout_report={"checks": checks, "problems": []})
+    found = {}
+    for check in report["checks"]:
+        found[check["name"]] = check
+    assert not found["whole_picture"]["passed"] and "1/2 passed" in found["whole_picture"]["value"]
+    assert found["text_clear"]["passed"] and "whole_picture" not in report["critical_failures"]
 
 
 # ---------------------------------------------------------------------------
@@ -600,24 +537,6 @@ def test_whisper_joining_dashes_are_removed_from_captions():
              {"word": "well-known", "start": 0.8, "end": 1.1}]
     kept, _ = caption_check.check_captions(words, [])
     assert [word["word"] for word in kept] == ["party.", "this?", "well-known"]
-
-
-def test_wide_close_up_uses_a_square_around_the_head():
-    """An IRL close-up too wide for a tall crop is shown large in a square, not tiny in fit-blur."""
-    from src.video.clip_layout import build_video_filter
-    settings = overhaul_settings()
-    face = {"x": 0.41, "y": 0.1, "w": 0.31, "h": 0.73, "score": 0.9}
-    steady = [{"face": face, "share": 0.6, "spread": 0.2}]
-    choice = framing.choose_framing(steady, 1920, 1080, settings.framing)
-    assert choice["mode"] == "face-square"
-    choice["steady"] = steady
-    result = framing.framed_layout(choice, 1920, 1080, settings)
-    crop = result["plan"]["foreground"]["crop"]
-    assert crop["width"] == crop["height"] == 1080
-    head = framing.head_box(face)
-    assert crop["x"] / 1920 <= max(0, head["left"]) and (crop["x"] + 1080) / 1920 >= min(1, head["right"])
-    assert "crop=1080:1080:" in build_video_filter(result["plan"], 30)
-    assert result["mode"] == "face-square" and not result["fallback"]
 
 
 def test_guessed_pronouns_are_penalised():
@@ -693,22 +612,24 @@ def test_sound_labels_only_where_nobody_speaks_and_follow_cuts():
     assert labels[0]["text"] == "*LAUGHING*" and labels[0]["start"] == to_render_time(15.0, 0.0, ranges) == 12.0
 
 
-def test_payoff_zoom_targets_the_face_panel_and_eases_in():
-    """The push-in starts at the payoff, covers only the face panel, and grows smoothly."""
+def test_payoff_zoom_never_crops_the_whole_picture_layouts():
+    """The push-in starts at the payoff, but only face_crop may zoom; split/fit stay uncropped."""
     from PIL import Image
     from src.clips.production import punch_settings
     from src.clips.settings import EffectSettings
-    plan = {"mode": "split", "panels": [{"role": "facecam", "height": 864}, {"role": "gameplay", "height": 1056}]}
-    punch = punch_settings({"plan": plan}, 8.0, 0.0, [(0.0, 12.0)], 12.0, EffectSettings(payoff_zoom=1.1))
-    assert punch["start"] == 8.0 and (punch["top"], punch["bottom"]) == (0, 864)
-    assert punch_settings({"plan": plan}, 8.0, 0.0, [(0.0, 12.0)], 12.0, EffectSettings()) is None
+    punch = punch_settings(8.0, 0.0, [(0.0, 12.0)], 12.0, EffectSettings(payoff_zoom=1.1))
+    assert punch["start"] == 8.0
+    assert punch_settings(8.0, 0.0, [(0.0, 12.0)], 12.0, EffectSettings()) is None
     frame = Image.new("RGB", (1080, 1920), (10, 10, 10))
-    frame.paste((200, 0, 0), (0, 0, 1080, 40))          # a red strip at the top edge of the face panel
+    frame.paste((200, 0, 0), (0, 0, 1080, 40))          # a red strip at the top edge
     before = frame.copy()
-    clip_render.punch_in(frame, punch, 7.0)
+    clip_render.punch_in(frame, punch, 7.0, "face_crop")
     assert frame.tobytes() == before.tobytes()        # nothing before the payoff
-    clip_render.punch_in(frame, punch, 9.0)
-    assert frame.getpixel((540, 1500)) == (10, 10, 10)  # gameplay untouched
+    for mode in ("split", "fit", "full"):
+        clip_render.punch_in(frame, punch, 9.0, mode)
+        assert frame.tobytes() == before.tobytes()    # nothing cut off in these layouts
+    clip_render.punch_in(frame, punch, 9.0, "face_crop")
+    assert frame.getpixel((540, 2)) != (200, 0, 0)    # face_crop zooms (the edge strip is pushed out)
 
 
 # ---------------------------------------------------------------------------

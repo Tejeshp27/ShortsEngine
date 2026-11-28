@@ -45,10 +45,14 @@ from src.video.animation.drawing import (
     wrap_text,
 )
 from src.video.clip_layout import (
+    FACE_CROP,
     OUTPUT_HEIGHT,
     OUTPUT_WIDTH,
     build_video_filter,
-    plan_layout,
+    distinct_plans,
+    plan_at,
+    plan_for_mode,
+    single_layout,
     text_positions,
 )
 
@@ -498,23 +502,29 @@ def draw_sound_label(layer, text, center_y, settings):
               stroke_width=settings.outline_width, stroke_fill=hex_to_rgb(settings.outline_color))
 
 
-def punch_in(frame, punch, now):
+def punch_in(frame, punch, now, mode=FACE_CROP):
     """
     Zoom slowly into part of the frame after the payoff (and optionally go black-and-white).
 
     The zoom grows over 0.4 seconds to its full size, then holds, so it reads
-    as one deliberate push-in on the reaction, not a shaky effect.
+    as one deliberate push-in on the reaction, not a shaky effect. A zoom
+    cuts off the picture's edges, so it only happens in the opt-in
+    "face_crop" layout; every other layout must show the whole stream
+    (black-and-white still works everywhere).
 
     Args:
         frame (PIL.Image): The video frame (changed in place).
         punch (dict or None): {"start": seconds, "zoom": 1.12, "top": px, "bottom": px,
                                "black_white": bool}.
         now (float): Seconds since the clip started.
+        mode (str): The layout in use at this moment.
     """
     if not punch or now < punch["start"]:
         return
     progress = min(1.0, (now - punch["start"]) / 0.4)
     zoom = 1.0 + (punch["zoom"] - 1.0) * progress
+    if mode != FACE_CROP:
+        zoom = 1.0
     top = punch["top"]
     bottom = punch["bottom"]
     region = frame.crop((0, top, OUTPUT_WIDTH, bottom))
@@ -807,55 +817,111 @@ def check_source_resolution(source, quality_settings):
     return message
 
 
-def layout_for_source(source, facecam, settings, layout_mode=None, framing=None):
+def layout_for_source(source, settings, layout=None):
     """
-    Plan the picture layout for one source and build its FFmpeg filter.
+    Get the picture layout for one source and build its FFmpeg filter.
 
     Args:
         source (dict): From probe_video() (width, height, fps).
-        facecam (FacecamBox or None): The streamer's webcam position.
         settings (ClipChannelSettings): Layout and encoding settings.
-        layout_mode (str or None): A per-streamer layout; None uses layout.mode.
-        framing (dict or None): A checked face-aware plan from
-                                src/clips/framing.framed_layout(); it replaces
-                                the fixed layout when given.
+        layout (dict or None): The per-part layout from src/clips/facecam.py
+                               ({"segments": [...]}). None = one layout for the
+                               whole clip from layout.mode ("auto" and "split"
+                               without a webcam box become "fit").
 
     Returns:
-        tuple: (plan, video filter text, output frame rate).
+        tuple: (layout, video filter text, output frame rate).
     """
-    layout = settings.layout
-    mode = layout_mode or layout.mode
-    if framing is not None and framing.get("plan") is not None:
-        plan = framing["plan"]
-    else:
-        plan = plan_layout(source["width"], source["height"], mode, facecam,
-                           layout.split_gameplay_share, layout.gameplay_focus_x, layout.foreground_center,
-                           layout.split_facecam_position == "top")
     frame_rate = output_frame_rate(source.get("fps", 0), settings.encoding)
-    video_filter = build_video_filter(plan, frame_rate, layout.background_blur, layout.background_darken)
-    return plan, video_filter, frame_rate
+    if layout is None:
+        mode = settings.layout.mode
+        if mode == "auto":
+            mode = "fit"
+        plan = plan_for_mode(mode, source["width"], source["height"], settings.layout)
+        layout = single_layout(plan, 0)
+        if plan.get("note"):
+            layout["notes"] = [plan["note"]]
+    video_filter = build_video_filter(layout, frame_rate, settings.layout.background_blur,
+                                      settings.layout.background_darken)
+    return layout, video_filter, frame_rate
 
 
-def is_upscaled(plan):
+def is_upscaled(layout):
     """
     Check whether any part of the picture is enlarged beyond its real size.
 
     Args:
-        plan (dict): From plan_layout().
+        layout (dict): {"segments": [...]}.
 
     Returns:
         bool: True when at least one panel is enlarged (and so sharpened).
     """
-    if plan["mode"] == "fit-blur":
-        return plan["foreground"]["enlarged"]
-    for panel in plan["panels"]:
-        if panel["enlarged"]:
-            return True
+    for plan in distinct_plans(layout):
+        for panel in plan["panels"]:
+            if panel["enlarged"]:
+                return True
     return False
 
 
+def text_heights(settings):
+    """
+    Estimate how tall the caption line and the hook block are drawn.
+
+    Args:
+        settings (ClipChannelSettings): Caption and hook settings.
+
+    Returns:
+        tuple: (caption height, hook height) in pixels.
+    """
+    caption_size = settings.captions.font_size
+    if getattr(settings.captions, "style", "") == "punch":
+        caption_size = caption_size * 1.15
+    caption_height = caption_size * 1.25 + settings.captions.outline_width * 2
+    if getattr(settings.hook_title, "style", "box") == "outline":
+        # Two lines of the context line (72% size, 1.2 line spacing).
+        hook_height = settings.hook_title.font_size * 0.72 * 1.2 * 2 + 12
+    else:
+        hook_height = settings.hook_title.font_size * 1.15 * 2 + 50
+    return caption_height, hook_height
+
+
+def positions_for(plan, settings, caption_height, hook_height):
+    """
+    Get the text positions for one plan, with the owner's fixed caption height if set.
+
+    Args:
+        plan (dict): A layout plan.
+        settings (ClipChannelSettings): Caption settings.
+        caption_height (float): From text_heights().
+        hook_height (float): From text_heights().
+
+    Returns:
+        dict: {"hook_y", "caption_y"}.
+    """
+    positions = text_positions(plan, caption_height, hook_height)
+    if settings.captions.center_y is not None:
+        positions["caption_y"] = settings.captions.center_y
+    return positions
+
+
+def layout_summary(layout):
+    """
+    Describe a layout's time ranges for the quality report.
+
+    Args:
+        layout (dict): {"segments": [...]}.
+
+    Returns:
+        list[dict]: [{"start", "end", "mode"}, ...].
+    """
+    summary = []
+    for segment in layout["segments"]:
+        summary.append({"start": segment["start"], "end": segment["end"], "mode": segment["plan"]["mode"]})
+    return summary
+
+
 def render_clip_video(clip_path, start, end, words, hook_title, credit_text,
-                      facecam, settings, output_path, layout_mode=None, bleep_spans=None, framing=None,
+                      settings, output_path, layout=None, bleep_spans=None,
                       sound_labels=None, punch=None):
     """
     Make the finished vertical video for one clip.
@@ -868,19 +934,20 @@ def render_clip_video(clip_path, start, end, words, hook_title, credit_text,
                             already masked where profanity is bleeped.
         hook_title (str): Shown during the first seconds.
         credit_text (str): For example "twitch.tv/streamer".
-        facecam (FacecamBox or None): The streamer's webcam position.
         settings (ClipChannelSettings): Layout, caption, title, credit, audio settings.
         output_path (str): Where to save the MP4.
-        layout_mode (str or None): A per-streamer layout; None uses layout.mode.
+        layout (dict or None): Which layout each part of the clip uses, from
+                               src/clips/facecam.plan_clip_layout(); None uses
+                               one layout from layout.mode for the whole clip.
         bleep_spans (list[dict] or None): Time ranges (from the moment's start) to bleep.
-        framing (dict or None): Face-aware plan and text positions (src/clips/framing.py).
         sound_labels (list[dict] or None): {"start", "end", "text"} shown where captions go
                                            while nobody is speaking.
         punch (dict or None): Payoff zoom settings for punch_in().
 
     Returns:
         dict: What was done, for the quality report: {"path", "frame_rate",
-              "layout", "source", "upscaled", "loudness", "beep_levels_db", "warnings"}.
+              "layout", "segments", "positions", "source", "upscaled", "loudness",
+              "beep_levels_db", "warnings"}.
 
     Raises:
         RuntimeError: If FFmpeg fails (the reason is in <output>_ffmpeg.log).
@@ -893,9 +960,12 @@ def render_clip_video(clip_path, start, end, words, hook_title, credit_text,
     if resolution_warning:
         warnings.append(resolution_warning)
     duration = round(end - start, 3)
-    plan, video_filter, frame_rate = layout_for_source(source, facecam, settings, layout_mode, framing)
-    if plan.get("note"):
-        warnings.append(plan["note"])
+    layout, video_filter, frame_rate = layout_for_source(source, settings, layout)
+    if len(layout["segments"]) == 1 and layout["segments"][0]["end"] <= 0:
+        layout["segments"][0]["end"] = duration
+    for note in layout.get("notes", []):
+        if "whole picture" in note:
+            warnings.append(note)
 
     folder = os.path.dirname(output_path)
     if folder:
@@ -907,16 +977,11 @@ def render_clip_video(clip_path, start, end, words, hook_title, credit_text,
                               settings.bleep, bleep_spans or [])
     warnings += audio["warnings"]
 
-    # Layers that never change are drawn once.
-    positions = text_positions(plan)
-    if framing is not None and framing.get("positions"):
-        positions = framing["positions"]
-    caption_y = positions["caption_y"]
-    if settings.captions.center_y is not None:
-        caption_y = settings.captions.center_y
-    hook_layer = None
-    if hook_title:
-        hook_layer = make_layer(draw_hook_title, hook_title, positions["hook_y"], settings.hook_title)
+    # Text positions depend on the layout, which may change part-way through.
+    caption_height, hook_height = text_heights(settings)
+    first_positions = positions_for(layout["segments"][0]["plan"], settings, caption_height, hook_height)
+    # Layers that never change are drawn once (one hook layer per hook height used).
+    hook_layers = {}
     credit_layer = make_layer(draw_credit, credit_text, settings.credit)
     credit_seconds = settings.credit.seconds
     if credit_seconds <= 0:
@@ -925,10 +990,7 @@ def render_clip_video(clip_path, start, end, words, hook_title, credit_text,
     hook_seconds = settings.hook_title.seconds
     if hook_seconds <= 0:
         hook_seconds = duration   # 0 = keep the context line up the whole clip
-    label_layers = []
-    for label in sound_labels or []:
-        label_layers.append((label["start"], label["end"],
-                             make_layer(draw_sound_label, label["text"], caption_y, settings.captions)))
+    label_layers = {}
     if getattr(settings.captions, "style", "") == "quote":
         # "quote" style: the hook line stays up the whole clip and there are no word captions.
         groups = []
@@ -959,9 +1021,12 @@ def render_clip_video(clip_path, start, end, words, hook_title, credit_text,
                 break
             now = frame_number / frame_rate
             frame = Image.frombytes("RGB", (OUTPUT_WIDTH, OUTPUT_HEIGHT), raw)
+            plan = plan_at(layout, now)
+            positions = positions_for(plan, settings, caption_height, hook_height)
+            caption_y = positions["caption_y"]
 
             group_number, word_number = caption_at(groups, now)
-            caption_key = (group_number, word_number)
+            caption_key = (group_number, word_number, caption_y)
             if caption_key != last_caption_key:
                 caption_layer = None
                 if group_number is not None:
@@ -969,17 +1034,24 @@ def render_clip_video(clip_path, start, end, words, hook_title, credit_text,
                                                settings.captions, caption_y)
                 last_caption_key = caption_key
 
-            punch_in(frame, punch, now)
+            punch_in(frame, punch, now, plan["mode"])
             paste_layer(frame, caption_layer)
             if caption_layer is None:
-                for label_start, label_end, label_layer in label_layers:
-                    if label_start <= now < label_end:
-                        paste_layer(frame, label_layer)
+                for label in sound_labels or []:
+                    if label["start"] <= now < label["end"]:
+                        key = (label["text"], caption_y)
+                        if key not in label_layers:
+                            label_layers[key] = make_layer(draw_sound_label, label["text"], caption_y,
+                                                           settings.captions)
+                        paste_layer(frame, label_layers[key])
                         break
             if now < credit_seconds:
                 paste_layer(frame, credit_layer)
             if now < hook_seconds and hook_title:
-                paste_layer(frame, hook_layer)
+                hook_y = positions["hook_y"]
+                if hook_y not in hook_layers:
+                    hook_layers[hook_y] = make_layer(draw_hook_title, hook_title, hook_y, settings.hook_title)
+                paste_layer(frame, hook_layers[hook_y])
 
             encoder.stdin.write(frame.tobytes())
             frame_number += 1
@@ -1012,8 +1084,40 @@ def render_clip_video(clip_path, start, end, words, hook_title, credit_text,
     if frame_number == 0 or encoder.returncode != 0 or decoder_failed:
         raise RuntimeError(f"FFmpeg could not render the clip. See {log_path}")
     os.remove(log_path)
-    return {"path": output_path, "frame_rate": frame_rate, "layout": plan["mode"],
-            "positions": positions, "caption_groups": len(groups),
+    modes = []
+    for plan in distinct_plans(layout):
+        modes.append(plan["mode"])
+    return {"path": output_path, "frame_rate": frame_rate, "layout": "+".join(modes),
+            "segments": layout_summary(layout), "positions": first_positions, "caption_groups": len(groups),
             "source": f"{source['width']}x{source['height']} @ {source['fps']:.2f} fps",
-            "upscaled": is_upscaled(plan), "loudness": audio["loudness"],
+            "source_size": [source["width"], source["height"]],
+            "upscaled": is_upscaled(layout), "loudness": audio["loudness"],
             "beep_levels_db": audio["beep_levels_db"], "warnings": warnings}
+
+
+def render_layout_frame(source_path, seconds, plan, settings):
+    """
+    Draw ONE output frame of a layout (no text), for previews.
+
+    Args:
+        source_path (str): The source video.
+        seconds (float): Which moment of the source to draw.
+        plan (dict): A layout plan from clip_layout.
+        settings (ClipChannelSettings): Background blur/darken settings.
+
+    Returns:
+        PIL.Image: The 1080x1920 frame.
+
+    Raises:
+        RuntimeError: When FFmpeg cannot draw it.
+    """
+    video_filter = build_video_filter(plan, DEFAULT_FRAMES_PER_SECOND, settings.layout.background_blur,
+                                      settings.layout.background_darken)
+    command = ["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{max(0.0, seconds):.3f}", "-i", str(source_path),
+               "-filter_complex", video_filter, "-map", "[out]", "-frames:v", "1",
+               "-f", "rawvideo", "-pix_fmt", "rgb24", "-"]
+    result = subprocess.run(command, capture_output=True)
+    frame_bytes = OUTPUT_WIDTH * OUTPUT_HEIGHT * 3
+    if result.returncode != 0 or len(result.stdout) < frame_bytes:
+        raise RuntimeError("FFmpeg could not draw the preview frame: " + result.stderr.decode(errors="replace")[-300:])
+    return Image.frombytes("RGB", (OUTPUT_WIDTH, OUTPUT_HEIGHT), result.stdout[:frame_bytes])

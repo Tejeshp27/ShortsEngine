@@ -14,35 +14,34 @@ import yaml
 
 from src.clips import editing, maker, metadata, quality, store
 from src.clips.demo import demo_config
-from src.clips.settings import ClipEncodingSettings, CreditSettings, FacecamBox, load_clip_settings
+from src.clips import facecam, production
+from src.clips.settings import ClipEncodingSettings, CreditSettings, LayoutSettings, load_clip_settings
+from src.video.clip_layout import plan_for_mode, single_layout
 from src.dashboard import jobs
 from src.video import clip_render
 from tests.test_clips import workspace
 from tests.test_control_center import portal
 
 
-def test_split_layout_keeps_the_measured_facecam():
-    """Build the split layout with Jason's measured camera box; assert the facecam crop fills most of it without leaving it."""
-    config = demo_config()
-    config["layout"] = {"mode": "split"}
-    settings = load_clip_settings(config)
-    facecam = FacecamBox(x=0.77734375, y=0.55972222, width=0.22265625, height=0.26527778)
-    plan, video_filter, _ = clip_render.layout_for_source({"width": 1280, "height": 720, "fps": 60}, facecam, settings)
-    camera = plan["panels"][1]["crop"]
-    assert plan["mode"] == "split" and "vstack=inputs=2" in video_filter
-    assert camera["x"] >= 995 and camera["y"] >= 402
-    assert camera["x"] + camera["width"] <= 1280 and camera["y"] + camera["height"] <= 594
-    assert camera["width"] >= 0.85 * 285 or camera["height"] >= 0.85 * 191
+def test_split_layout_for_source_uses_the_detected_box_uncropped():
+    """Render a split layout from a webcam box; assert the facecam panel uses the whole box and the gameplay the whole frame."""
+    settings = load_clip_settings(demo_config())
+    box = {"x": 994, "y": 402, "width": 286, "height": 192}
+    layout = single_layout(plan_for_mode("split", 1280, 720, LayoutSettings(), box), 20)
+    layout, video_filter, _ = clip_render.layout_for_source({"width": 1280, "height": 720, "fps": 60}, settings, layout)
+    camera, gameplay = layout["segments"][0]["plan"]["panels"]
+    assert camera["crop"] == box and "split=3" in video_filter
+    assert gameplay["crop"] == {"x": 0, "y": 0, "width": 1280, "height": 720}
 
 
-def test_split_without_facecam_falls_back_to_fit_blur():
-    """Ask for split for a streamer without a camera box; assert the whole picture is kept and the reason is noted."""
+def test_split_without_facecam_falls_back_to_the_whole_picture():
+    """Ask for split with no webcam box; assert the whole picture is kept and the reason is noted."""
     config = demo_config()
     config["layout"] = {"mode": "split"}
-    plan, video_filter, _ = clip_render.layout_for_source({"width": 1280, "height": 720, "fps": 30}, None,
-                                                          load_clip_settings(config))
-    assert plan["mode"] == "fit-blur" and "facecam" in plan["note"]
-    assert "[back][front]overlay" in video_filter
+    layout, video_filter, _ = clip_render.layout_for_source({"width": 1280, "height": 720, "fps": 30},
+                                                            load_clip_settings(config))
+    assert layout["segments"][0]["plan"]["mode"] == "fit" and "facecam" in layout["notes"][0]
+    assert "[aback][ap0]overlay" in video_filter
 
 
 def test_disabled_credit_leaves_overlay_empty(monkeypatch):
@@ -92,44 +91,53 @@ def test_contextual_hooks_reserve_existing_job_budget(portal):
     assert jobs.estimate_job(config, "clip_pipeline", {}) > 0
 
 
-def test_streamer_facecam_and_layout_reach_the_renderer(tmp_path, monkeypatch):
-    """Render with a fake renderer; assert the saved camera box and per-streamer layout reach it intact."""
+def test_older_render_path_plans_the_layout_and_checks_it(tmp_path, monkeypatch):
+    """Render with fake steps; assert the planned layout reaches the renderer and the layout check runs."""
     config = demo_config()
-    config["streamers"][0]["facecam"] = {"x": 0.75, "y": 0.5, "width": 0.25, "height": 0.25}
-    config["streamers"][0]["layout"] = "split"
     clip = {"id": 1, "streamer": "shortsengine_demo", "platform": "kick", "file_path": "original.mp4",
             "credit_text": "kick.com/shortsengine_demo"}
     moment = {"start": 0, "end": 20, "hook_title": "The reaction"}
+    planned = {"segments": [], "needs_review": ["New facecam box (not approved yet)"]}
     monkeypatch.setattr(editing, "remove_long_silence", Mock(return_value=("original.mp4", 0, 20, [], None)))
+    monkeypatch.setattr(clip_render, "probe_video", Mock(return_value={"width": 1920, "height": 1080}))
+    monkeypatch.setattr(facecam, "plan_clip_layout", Mock(return_value=planned))
+    checked = Mock(return_value={"passed": True, "problems": []})
+    monkeypatch.setattr(production, "check_rendered_layout", checked)
 
     def render(*arguments, **options):
-        """Check renderer arguments preserve the facecam and layout; write a temporary output."""
-        assert arguments[6] == load_clip_settings(config).streamers[0].facecam
-        assert options["layout_mode"] == "split"
-        Path(arguments[-1]).write_bytes(b"checked output")
+        """Check the renderer gets the planned layout; write a temporary output."""
+        assert options["layout"] is planned
+        Path(arguments[7]).write_bytes(b"checked output")
 
     monkeypatch.setattr(clip_render, "render_clip_video", render)
     monkeypatch.setattr(quality, "check_export", Mock(return_value={"passed": True, "warnings": []}))
-    monkeypatch.setattr(maker, "update_clip", Mock())
+    saved = Mock()
+    monkeypatch.setattr(maker, "update_clip", saved)
     monkeypatch.setattr(maker, "write_notes", Mock())
     maker.render_and_save(config, load_clip_settings(config), clip, moment, [],
                           str(tmp_path / "result.mp4"), str(tmp_path / "notes.md"))
+    assert checked.called
+    report = json.loads(saved.call_args.kwargs["quality_json"])
+    assert report["needs_review"] == ["New facecam box (not approved yet)"]
+    assert "Needs review: New facecam box (not approved yet)" in report["warnings"]
     assert (tmp_path / "result.transcript.json").is_file()
     assert (tmp_path / "result.bleeps.json").is_file()
 
 
 def test_configured_channel_uses_new_quality_defaults():
-    """Read the actual channel YAML; assert fit-blur, source frame rate, bleeping and the corner credit tag."""
+    """Read the actual channel YAML; assert automatic layouts, source frame rate, bleeping and no on-screen credit."""
     path = Path(__file__).resolve().parents[1] / "channels/twitch_clips.yaml"
     settings = load_clip_settings(yaml.safe_load(path.read_text()))
     jason = None
     for streamer in settings.streamers:
         if streamer.username.lower() == "jasontheween":
             jason = streamer
-    assert jason is not None and jason.facecam is not None
-    assert settings.layout.mode == "fit-blur"
+    assert jason is not None
+    assert settings.layout.mode == "auto" and settings.layout.camera_only_style == "fit"
+    assert settings.framing.enabled and settings.framing.profiles_directory == "streamers"
+    # A zoom would crop the picture; the owner's rule is that nothing is ever cut off.
+    assert settings.effects.payoff_zoom == 1.0
     assert settings.encoding.frame_rate == "source" and settings.encoding.crf == 16
-    assert settings.layout.split_facecam_position == "top"
     assert settings.encoding.preset == "slow" and settings.encoding.profile == "high"
     assert settings.bleep.enabled and settings.bleep.precise_timing and settings.bleep.volume < 0.8
     # The on-screen credit tag is off by owner choice; the post caption always credits the streamer.
@@ -140,7 +148,7 @@ def test_source_frame_rate_is_kept_and_matches_the_encoder():
     """A 60 fps source gives a 60 fps decoder filter and encoder; a 29.97 fps source gives 30."""
     settings = load_clip_settings(demo_config())
     _, video_filter, frame_rate = clip_render.layout_for_source({"width": 1920, "height": 1080, "fps": 60.0},
-                                                                None, settings)
+                                                                settings)
     command = clip_render.encoder_command("audio.wav", 10, "result.mp4", frame_rate, settings.encoding)
     assert frame_rate == 60 and "fps=60" in video_filter
     assert command[command.index("-framerate") + 1] == "60"

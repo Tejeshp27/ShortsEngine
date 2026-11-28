@@ -8,7 +8,7 @@
 #               the editor model's reading, the moments it beat;
 #   edit      — trimming notes, cuts, final start/end and length;
 #   captions  — caption checks and confidence, which voices were kept;
-#   framing   — faces found, layout chosen and why, any fallback;
+#   framing   — layout of each part, webcam box used, layout check result;
 #   titles    — every title idea with its score and problems, final texts;
 #   qa        — the quality report and score;
 #   output    — file path, render time, AI cost when known.

@@ -8,11 +8,13 @@
 #                  (caption_check.py + speaker_filter.py)
 #   3. Cut       — join the kept parts into one temporary video (editing.py)
 #   4. Bleeps    — find swear words on the final timeline (profanity.py)
-#   5. Framing   — find the face, choose and check the layout (framing.py)
+#   5. Layout    — find the facecam, choose split / fit / full for each part
+#                  of the clip; the whole stream is never cropped (facecam.py)
 #   6. Render    — the existing FFmpeg + Pillow renderer (clip_render.py)
-#   7. QA        — measure everything; one automatic repair (whole-picture
-#                  layout) for a framing problem; reject if it still fails (qa.py)
-#   8. Record    — decision log + review files next to the video (decisions.py)
+#   7. Check     — compare finished frames with the source, save a contact
+#                  sheet; any failure marks the clip "needs review" (layout_check.py)
+#   8. QA        — measure everything; reject if it fails (qa.py)
+#   9. Record    — decision log + review files next to the video (decisions.py)
 #
 # Used by maker.render_and_save() when the channel YAML turns on
 # framing/trimming; older channels keep the previous path unchanged.
@@ -212,12 +214,11 @@ def sound_label_spans(sounds, start, end, ranges, words):
     return labels
 
 
-def punch_settings(framing, payoff_time, start, ranges, final_seconds, effects):
+def punch_settings(payoff_time, start, ranges, final_seconds, effects):
     """
     Decide the payoff zoom: when it starts and which part of the screen it zooms.
 
     Args:
-        framing (dict): From framing.framed_layout() (may be empty).
         payoff_time (float or None): Payoff in source time.
         start (float): Moment start in the source.
         ranges (list[tuple]): Kept parts.
@@ -236,18 +237,8 @@ def punch_settings(framing, payoff_time, start, ranges, final_seconds, effects):
         return None
     top = 0
     bottom = 1920
-    plan = (framing or {}).get("plan")
-    if plan and plan.get("panels"):
-        panel_top = 0
-        for panel in plan["panels"]:
-            if panel["role"] in ("facecam", "picture"):
-                top = panel_top
-                bottom = panel_top + panel["height"]
-                break
-            panel_top += panel["height"]
-    elif plan and plan.get("foreground"):
-        top = plan["foreground"]["top"]
-        bottom = top + plan["foreground"]["height"]
+    # The zoom itself only happens in the opt-in face_crop layout (clip_render.punch_in);
+    # every other layout must show the whole stream, so there it is black-and-white only.
     return {"start": begin, "zoom": effects.payoff_zoom, "top": int(top), "bottom": int(bottom),
             "black_white": effects.payoff_black_white}
 
@@ -288,6 +279,84 @@ def choose_caption_words(checked, source, start, end, clip, settings, sounds, ot
     return kept, note.strip()
 
 
+def contact_sheet_path(video_path):
+    """
+    Where a video's layout contact sheet is saved (next to the video).
+
+    Args:
+        video_path (str): The MP4 path.
+
+    Returns:
+        str: e.g. "output/videos/x/clip.layout.png".
+    """
+    return os.path.splitext(video_path)[0] + ".layout.png"
+
+
+def remove_if_present(*paths):
+    """
+    Delete files that may or may not exist (temporary render leftovers).
+
+    Args:
+        *paths (str): File paths.
+    """
+    for path in paths:
+        if path and os.path.exists(path):
+            os.remove(path)
+
+
+def check_rendered_layout(output_path, source, source_start, layout, details, duration, settings, sheet_path):
+    """
+    Run the after-render layout checks and save the contact sheet (layout_check.py).
+
+    Args:
+        output_path (str): The rendered MP4.
+        source (str): The video it was rendered from.
+        source_start (float): Where the clip starts in that video.
+        layout (dict): From facecam.plan_clip_layout().
+        details (dict): From probe_video(source) (width, height).
+        duration (float): The finished clip's length.
+        settings (ClipChannelSettings): Caption and hook settings (for text positions).
+        sheet_path (str): Where to save the contact sheet.
+
+    Returns:
+        dict: From layout_check.check_layout().
+    """
+    from src.clips.layout_check import check_layout
+    from src.video.clip_render import positions_for, text_heights
+
+    caption_height, hook_height = text_heights(settings)
+
+    def positions_for_plan(plan):
+        """Give the renderer's own text positions for one plan (used by the text check)."""
+        return positions_for(plan, settings, caption_height, hook_height)
+
+    return check_layout(output_path, source, source_start, layout, details["width"], details["height"],
+                        duration, positions_for_plan, sheet_path)
+
+
+def layout_record(layout, layout_report, video_path):
+    """
+    Build the decision-log entry about the layout ("Why this clip" panel, decisions CLI).
+
+    Args:
+        layout (dict): From facecam.plan_clip_layout().
+        layout_report (dict): From layout_check.check_layout().
+        video_path (str): The final MP4 path (for the contact sheet's name).
+
+    Returns:
+        dict: {"mode", "reason", "segments", "facecam_box", "notes", "needs_review",
+               "check_passed", "check_problems", "contact_sheet"}.
+    """
+    segments = []
+    for segment in layout["segments"]:
+        segments.append({"start": segment["start"], "end": segment["end"], "mode": segment["plan"]["mode"]})
+    return {"mode": layout["mode"], "reason": layout["reason"], "segments": segments,
+            "facecam_box": layout["facecam_box"], "found_by": layout.get("found_by", ""),
+            "notes": layout["notes"], "needs_review": layout["needs_review"],
+            "check_passed": layout_report["passed"], "check_problems": layout_report["problems"],
+            "contact_sheet": contact_sheet_path(video_path)}
+
+
 def produce_clip(config, settings, clip, moment, words, video_path, notes_path):
     """
     Make one finished clip with the new editing path; save it and its records.
@@ -308,7 +377,7 @@ def produce_clip(config, settings, clip, moment, words, video_path, notes_path):
         QARejected: When the finished clip fails quality control.
         ValueError: When the technical gate fails (as before).
     """
-    from src.clips import framing as framing_module
+    from src.clips import facecam as facecam_module
     from src.clips.caption_check import check_captions
     from src.clips.decisions import save_part, write_decision_file
     from src.clips.editing import cut_and_join, remap_words
@@ -381,62 +450,52 @@ def produce_clip(config, settings, clip, moment, words, video_path, notes_path):
         caption_words = mark_profanity(caption_words, load_word_list(word_list_path(settings.bleep)),
                                        settings.bleep.mask_captions)
 
-    # 5. Framing.
+    # 5. Layout: find the facecam and decide split / fit / full for each part (facecam.py).
     details = probe_video(render_source)
-    framing = {}
-    if settings.framing.enabled:
-        choice = framing_module.decide_framing(render_source, render_start, render_end, details["width"],
-                                               details["height"], settings.framing, category, streamer.facecam)
-        framing = framing_module.framed_layout(choice, details["width"], details["height"], settings)
+    layout = facecam_module.plan_clip_layout(render_source, render_start, render_end, details["width"],
+                                             details["height"], clip["streamer"], settings)
 
-    # 6. Render (to a temporary name), with at most qa.max_repairs repairs.
+    # 6. Render (to a temporary name), then check the layout on the finished frames.
     hook_text = metadata.get("hook_text") or moment["hook_title"]
     temporary_path = os.path.splitext(video_path)[0] + ".rendering.mp4"
+    temporary_sheet = os.path.splitext(temporary_path)[0] + ".layout.png"
     os.makedirs(os.path.dirname(video_path) or ".", exist_ok=True)
     titles = decision.get("titles", {})
-    repairs = []
     try:
-        while True:
-            labels = []
-            if settings.captions.sound_labels:
-                labels = sound_label_spans(sounds, start, end, trim["ranges"], words)
-            punch = punch_settings(framing, payoff, start, trim["ranges"], render_end - render_start,
-                                   settings.effects)
-            render_info = render_clip_video(render_source, render_start, render_end, caption_words, hook_text,
-                                            clip["credit_text"], streamer.facecam, settings, temporary_path,
-                                            layout_mode=streamer.layout or None, bleep_spans=spans,
-                                            framing=framing or None, sound_labels=labels, punch=punch)
-            final_seconds = render_end - render_start
-            export_report = check_export(temporary_path, final_seconds)
-            pacing = pacing_after_edit(all_words, render_start, render_end)
-            trim_for_qa = dict(trim)
-            trim_for_qa.update(pacing)
-            shown_words = words_in(caption_words, render_start, render_end)
-            qa = evaluate(temporary_path, export_report, render_info, framing, signals, caption_report,
-                          shown_words, trim_for_qa, titles, final_seconds, profile, settings.qa)
-            if qa["repairable"] and len(repairs) < settings.qa.max_repairs and framing.get("mode") != "fit-blur":
-                repairs.append("Re-rendered with the whole picture because: " + ", ".join(qa["repairable"]))
-                from src.video.clip_layout import plan_layout, text_positions
-                plan = plan_layout(details["width"], details["height"], "fit-blur", None,
-                                   foreground_center=settings.layout.foreground_center)
-                framing = dict(framing)
-                framing.update({"plan": plan, "positions": text_positions(plan), "mode": "fit-blur",
-                                "fallback": True, "reason": repairs[-1]})
-                continue
-            break
+        labels = []
+        if settings.captions.sound_labels:
+            labels = sound_label_spans(sounds, start, end, trim["ranges"], words)
+        punch = punch_settings(payoff, start, trim["ranges"], render_end - render_start, settings.effects)
+        render_info = render_clip_video(render_source, render_start, render_end, caption_words, hook_text,
+                                        clip["credit_text"], settings, temporary_path, layout=layout,
+                                        bleep_spans=spans, sound_labels=labels, punch=punch)
+        final_seconds = render_end - render_start
+        layout_report = check_rendered_layout(temporary_path, render_source, render_start, layout, details,
+                                              final_seconds, settings, temporary_sheet)
+        export_report = check_export(temporary_path, final_seconds)
+        pacing = pacing_after_edit(all_words, render_start, render_end)
+        trim_for_qa = dict(trim)
+        trim_for_qa.update(pacing)
+        shown_words = words_in(caption_words, render_start, render_end)
+        qa = evaluate(temporary_path, export_report, render_info, layout_report, signals, caption_report,
+                      shown_words, trim_for_qa, titles, final_seconds, profile, settings.qa)
     finally:
         if cleanup and os.path.exists(cleanup):
             os.remove(cleanup)
 
     # 7. Record everything, whatever the result.
-    qa["repairs"] = repairs
+    needs_review = list(layout["needs_review"]) + list(layout_report["problems"])
     report = dict(export_report)
     report["render"] = render_info
     report["render"]["path"] = video_path
     report["warnings"] = report.get("warnings", []) + render_info.get("warnings", [])
     report["bleeps"] = len(spans)
     report["qa"] = {"score": qa["score"], "passed": qa["passed"], "flagged": qa["flagged"],
-                    "critical_failures": qa["critical_failures"], "repairs": repairs}
+                    "critical_failures": qa["critical_failures"]}
+    report["needs_review"] = needs_review
+    for reason in needs_review:
+        # A warning also stops automatic approval (automation.py approves only warning-free clips).
+        report["warnings"].append("Needs review: " + reason)
     if voice_note:
         report["voice_check"] = voice_note
     if qa["flagged"]:
@@ -451,24 +510,23 @@ def produce_clip(config, settings, clip, moment, words, video_path, notes_path):
                                            style=settings.captions.style,
                                            other_voices=settings.captions.other_voices,
                                            captioned_words=len(caption_words)))
-    framing_record = {"mode": framing.get("mode", render_info.get("layout")), "reason": framing.get("reason", ""),
-                      "fallback": framing.get("fallback", False), "problems": framing.get("problems", []),
-                      "faces": framing.get("faces", {})}
-    save_part(clip["id"], "framing", framing_record)
+    save_part(clip["id"], "framing", layout_record(layout, layout_report, video_path))
     qa_record = {}
-    for key in ("score", "passed", "flagged", "group_scores", "checks", "critical_failures", "repairs"):
+    for key in ("score", "passed", "flagged", "group_scores", "checks", "critical_failures"):
         qa_record[key] = qa[key]
     save_part(clip["id"], "qa", qa_record)
     record = save_part(clip["id"], "output", {"path": video_path, "render_seconds": round(time.time() - began, 1),
                                               "hook_text": hook_text, "title": moment["hook_title"]})
     if not export_report["passed"]:
-        os.remove(temporary_path)
+        remove_if_present(temporary_path, temporary_sheet)
         raise ValueError("Clip failed quality checks: " + " ".join(export_report["errors"]))
     if not qa["passed"]:
-        os.remove(temporary_path)
+        remove_if_present(temporary_path, temporary_sheet)
         reasons = qa["critical_failures"] or [f"QA score {qa['score']} below {settings.qa.minimum_score}"]
         raise QARejected("Rejected by quality control: " + ", ".join(reasons))
     os.replace(temporary_path, video_path)
+    if os.path.exists(temporary_sheet):
+        os.replace(temporary_sheet, contact_sheet_path(video_path))
     save_review_files(video_path, all_marked, render_start, render_end, spans, settings, render_info)
     write_decision_file(video_path, record)
     from src.clips.metadata import publishing_caption

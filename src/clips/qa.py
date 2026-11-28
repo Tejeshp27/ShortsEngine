@@ -6,11 +6,11 @@
 # measured value so the owner can see why:
 #
 #   video (30)    1080x1920 H.264, fully decodable, no black or frozen
-#                 stretches, the streamer's face really visible (and not
-#                 touching a crop edge) in the finished frames
+#                 stretches, the whole stream picture shown with its shape
+#                 kept, the streamer's face fully visible (layout_check.py)
 #   audio (20)    loudness near -14 LUFS, no clipping, not mostly silent,
 #                 sound and picture the same length (no drift)
-#   captions (20) caption confidence, reading speed, captions kept off the face
+#   captions (20) caption confidence, reading speed, text kept off the pictures
 #   content (30)  strong opening, a real payoff, not padded, clean ending,
 #                 title grounded in what was said, length fits the moment type
 #
@@ -23,8 +23,6 @@
 import json
 import re
 import subprocess
-
-import numpy as np
 
 GROUP_WEIGHTS = {"video": 30, "audio": 20, "captions": 20, "content": 30}
 
@@ -102,59 +100,37 @@ def measure_output(path):
             "decoded": result.returncode == 0}
 
 
-def face_visible_in_output(path, framing, duration, samples=4):
+def add_layout_check(checks, group, name, layout_report):
     """
-    Check the finished frames: is the streamer's face where the layout put it?
+    Add one combined result for a kind of layout check (all its frames together).
 
     Args:
-        path (str): The finished MP4.
-        framing (dict): From framing.framed_layout() (its plan and mode).
-        duration (float): Video length.
-        samples (int): Frames to check.
-
-    Returns:
-        dict: {"expected": bool, "frames": n, "seen": n, "touching_edge": n}.
+        checks (list): The list to add to.
+        group (str): QA group ("video" or "captions").
+        name (str): "whole_picture", "shape_kept", "face_visible" or "text_clear".
+        layout_report (dict): From layout_check.check_layout() (may be empty).
     """
-    from src.clips import framing as framing_module
-
-    plan = framing.get("plan") or {}
-    if plan.get("mode") not in ("split", "face-crop"):
-        return {"expected": False, "frames": 0, "seen": 0, "touching_edge": 0}
-    detector = framing_module.face_detector()
-    if detector is None:
-        return {"expected": True, "frames": 0, "seen": 0, "touching_edge": 0}
-    panel_top = 0
-    panel_height = 1920
-    for panel in plan["panels"]:
-        if panel["role"] in ("facecam", "picture"):
-            panel_height = panel["height"]
-            break
-        panel_top += panel["height"]
-    seen = 0
-    touching = 0
-    frames = 0
-    for time_seconds in framing_module.sample_times(0, duration, samples):
-        command = ["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{time_seconds:.2f}", "-i", str(path),
-                   "-frames:v", "1", "-vf", "scale=540:960", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
-        raw = subprocess.run(command, capture_output=True).stdout
-        if len(raw) < 540 * 960 * 3:
-            continue
-        frame = np.frombuffer(raw[:540 * 960 * 3], dtype=np.uint8).reshape(960, 540, 3)
-        frames += 1
-        for face in framing_module.faces_in_frame(detector, frame):
-            top = face["y"] * 1920
-            bottom = (face["y"] + face["h"]) * 1920
-            if top >= panel_top - 5 and bottom <= panel_top + panel_height + 5:
-                seen += 1
-                head = framing_module.head_box(face)
-                head_top = head["top"] * 1920
-                if head_top < panel_top - 10 or face["x"] < 0.005 or face["x"] + face["w"] > 0.995:
-                    touching += 1
-                break
-    return {"expected": True, "frames": frames, "seen": seen, "touching_edge": touching}
+    details = {"whole_picture": "The whole stream picture is on screen (nothing cropped).",
+               "shape_kept": "The picture keeps the source's shape (no stretching).",
+               "face_visible": "The streamer's face is fully visible in the facecam panel.",
+               "text_clear": "The hook and captions do not cover the facecam or the stream."}
+    found = []
+    for check in (layout_report or {}).get("checks", []):
+        if check["name"] == name:
+            found.append(check)
+    if not found:
+        return
+    failed = []
+    for check in found:
+        if not check["passed"]:
+            failed.append(check["detail"])
+    value = f"{len(found) - len(failed)}/{len(found)} passed"
+    if failed:
+        value += ": " + "; ".join(failed)
+    add_check(checks, group, name, not failed, value, details[name])
 
 
-def evaluate(video_path, export_report, render_info, framing, candidate, caption_report, caption_words,
+def evaluate(video_path, export_report, render_info, layout_report, candidate, caption_report, caption_words,
              trim, titles, final_seconds, profile, qa_settings):
     """
     Run every quality check on a finished clip and score it.
@@ -163,7 +139,7 @@ def evaluate(video_path, export_report, render_info, framing, candidate, caption
         video_path (str): The finished MP4.
         export_report (dict): From quality.check_export() (technical gate).
         render_info (dict): From render_clip_video().
-        framing (dict): From framing.framed_layout().
+        layout_report (dict): From layout_check.check_layout() (empty = not checked).
         candidate (dict): The ranked moment (components, category, review).
         caption_report (dict): From caption_check.check_captions().
         caption_words (list[dict]): The words actually captioned (moment timeline).
@@ -174,7 +150,7 @@ def evaluate(video_path, export_report, render_info, framing, candidate, caption
         qa_settings (QASettings): Pass/flag thresholds.
 
     Returns:
-        dict: {"score", "passed", "flagged", "checks", "critical_failures", "repairable"}.
+        dict: {"score", "passed", "flagged", "checks", "critical_failures"}.
     """
     from src.clips.caption_check import caption_words_per_second
 
@@ -189,16 +165,10 @@ def evaluate(video_path, export_report, render_info, framing, candidate, caption
               "Seconds of mostly black picture.")
     add_check(checks, "video", "frozen_picture", measured["frozen_seconds"] < 3.0, measured["frozen_seconds"],
               "Seconds where the picture did not change (frozen/corrupt).")
-    face = face_visible_in_output(video_path, framing, final_seconds)
-    if face["expected"] and face["frames"]:
-        visible = face["seen"] >= max(1, face["frames"] // 2)
-        add_check(checks, "video", "face_visible", visible, f"{face['seen']}/{face['frames']} frames",
-                  "The streamer's face is visible where the layout puts it.", critical=False)
-        add_check(checks, "video", "head_not_cut", face["touching_edge"] <= face["frames"] // 4,
-                  f"{face['touching_edge']}/{face['frames']} frames",
-                  "The head does not touch the edge of its panel.")
-    add_check(checks, "video", "layout_safe", not framing.get("fallback", False),
-              framing.get("mode", ""), framing.get("reason", ""))
+    # Layout checks (src/clips/layout_check.py). Not critical: a failure marks
+    # the clip "needs review" for the owner instead of throwing it away.
+    for name in ("whole_picture", "shape_kept", "face_visible"):
+        add_layout_check(checks, "video", name, layout_report)
 
     # --- audio -----------------------------------------------------------
     loudness = measured["loudness"]
@@ -222,11 +192,7 @@ def evaluate(video_path, export_report, render_info, framing, candidate, caption
     speed = caption_words_per_second(caption_words) if caption_words else 0.0
     add_check(checks, "captions", "reading_speed", speed <= 7.0, round(speed, 1),
               "Peak caption words per second (TikTok guidance: at most ~5-10).")
-    off_face = True
-    for problem in framing.get("problems", []):
-        if "Text" in problem:
-            off_face = False
-    add_check(checks, "captions", "off_face", off_face, off_face, "Captions and hook do not cover the face.")
+    add_layout_check(checks, "captions", "text_clear", layout_report)
 
     # --- content ---------------------------------------------------------
     components = candidate.get("components", {})
@@ -278,11 +244,7 @@ def evaluate(video_path, export_report, render_info, framing, candidate, caption
     for check in checks:
         if check["critical"] and not check["passed"]:
             critical.append(check["name"])
-    repairable = []
-    for check in checks:
-        if not check["passed"] and check["name"] in ("face_visible", "head_not_cut", "off_face"):
-            repairable.append(check["name"])
     passed_all = not critical and score >= qa_settings.minimum_score
     return {"score": score, "passed": passed_all, "flagged": passed_all and score < qa_settings.flag_below,
             "group_scores": group_scores, "checks": checks, "critical_failures": critical,
-            "repairable": repairable, "measured": measured}
+            "measured": measured}

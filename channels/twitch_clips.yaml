@@ -63,12 +63,8 @@ llm:
 #     permission_note: "Said yes in a Twitch DM"  # how and where they agreed
 #     permission_date: "2026-11-17"               # the day they agreed (YYYY-MM-DD)
 #     permission_proof: "permissions/examplestreamer.png"  # optional: your screenshot (permissions/ is git-ignored)
-#     facecam:                                    # optional: where their webcam sits in the 16:9 stream picture
-#       x: 0.0        # left edge, as a fraction of the width (0 = far left, 1 = far right)
-#       y: 0.0        # top edge, as a fraction of the height (0 = top, 1 = bottom)
-#       width: 0.25   # webcam width, as a fraction of the stream width
-#       height: 0.30  # webcam height, as a fraction of the stream height
-#     layout: "split"   # optional: this streamer's own layout (fit-blur, split or center-crop); split needs facecam
+#     (webcam position and layout live in streamers/<username>.yaml, made by the
+#      layout-preview command; see the framing: section below)
 #     display_name: "Example Streamer"  # optional: the name used in every hook title (default: the username)
 # ---------------------------------------------------------------
 # The owner confirmed consent for these eight creators in this conversation.
@@ -124,12 +120,6 @@ streamers:
     enabled: true                          # allow authorized ingestion; automation remains paused below
     recording_directory: "recordings/twitch/jasontheween" # completed recordings from this creator only
     display_name: "Jason"                          # name used in every hook title
-    layout: "split"                       # his clips are about his reactions: large facecam under the gameplay
-    facecam:                              # measured from the 1280x720 local pilot; update if his stream layout changes
-      x: 0.77734375                       # left edge: 995 source pixels / 1280
-      y: 0.55972222                       # top edge: 403 source pixels / 720
-      width: 0.22265625                   # full camera width: 285 source pixels / 1280
-      height: 0.26527778                  # full camera height: 191 source pixels / 720
   - username: "silky"                       # Silky's Twitch login
     platform: "twitch"                     # source platform
     permission_note: "Project owner confirmed creator consent in chat on 2026-11-17; original agreement date and method not supplied." # owner's report
@@ -174,15 +164,19 @@ transcription:
   language: "en"              # language spoken on the streams
   engine: auto                # auto = whisper.cpp if installed (kept shouted speech faster-whisper skipped), else faster-whisper
 
-# How the 1080x1920 vertical video is laid out.
+# How the 1080x1920 vertical video is laid out (src/video/clip_layout.py).
+# Rule: the whole stream picture is ALWAYS shown, never cropped (only face_crop cuts the sides, and only if chosen below).
 layout:
-  mode: fit-blur              # fit-blur = whole uncropped picture on a blurred copy; split = gameplay top + facecam bottom; center-crop = middle slice only
-  split_gameplay_share: 0.6   # split only: share of the screen height for gameplay (the facecam gets the rest)
-  split_facecam_position: top # split only: facecam above the gameplay (top) or below it (bottom); top keeps the face clear of the app's buttons
-  foreground_center: 0.45     # fit-blur only: where the picture's middle sits (0.5 = centre; lower leaves more room for captions below)
-  gameplay_focus_x: 0.5       # split/center-crop: which part of the gameplay to keep (0 = left, 0.5 = middle, 1 = right)
-  background_blur: 20         # fit-blur: blur strength of the background copy
-  background_darken: 0.12     # fit-blur: how much darker the background is (0 = not darker), so the real picture stands out
+  mode: auto                  # auto = each part of a clip is checked: split when the webcam is on screen, fit otherwise; or always split / fit / full / face_crop
+  camera_only_style: fit      # camera-only parts (IRL, Just Chatting): fit = whole picture; face_crop = tall crop that follows the face (cuts the sides)
+  foreground_center: 0.45     # fit: where the picture's middle sits (0.5 = centre; lower leaves more room for captions below)
+  background_blur: 20         # blur strength of the background copy that fills the empty space
+  background_darken: 0.12     # how much darker the background is (0 = not darker), so the real picture stands out
+  split_top_margin: 100       # split: pixels kept free above the facecam (the apps' top tabs)
+  split_text_band: 330        # split: height of the band between facecam and gameplay for the hook and captions
+  split_bottom_limit: 1540    # split: the gameplay ends above this height (the apps' buttons and caption cover the screen below)
+  max_facecam_zoom: 4.0       # split: never enlarge the webcam more than this many times
+  hide_facecam_in_gameplay: false   # split: true = cover the small webcam inside the gameplay with a blurred patch; false = leave it
 
 # Export quality; source-native 1080p should be captured before enlarging camera/game crops.
 encoding:
@@ -339,15 +333,14 @@ ranking:
                               # On real TikTok posts of our own recordings, 65% of their views reached the editor with the scout vs 23% without (moment_benchmark.py).
   local_moments_with_scout: 4 # with scout moments, this many locally ranked moments still go to the editor (so it reads up to 10)
 
-# Face-aware framing (src/clips/framing.py): finds the streamer's face in each clip, never cuts the head.
+# Facecam detection (src/clips/facecam.py): finds the streamer's webcam in every clip, free and local.
 framing:
-  enabled: true               # false = the fixed layout settings above
-  sample_frames: 12           # frames checked for faces per clip
-  full_camera_face_height: 0.2   # a face this tall (share of the picture) = IRL/full camera: tall crop around the person
-  gameplay_share: 0.55        # stacked layout: gameplay's share of the screen (face gets the rest, on top)
-  reaction_gameplay_share: 0.5   # same for reaction/conversation moments (bigger face)
-  face_share: 0.34            # how much of the face panel's height the face fills (0.3 = head and shoulders, like clipping channels)
-  max_zoom: 4.0               # never enlarge the webcam more than this; beyond it the whole picture is used
+  enabled: true               # false = always the fixed layout.mode (auto then means fit)
+  sample_every_seconds: 2.0   # look at one frame this often to find faces
+  full_camera_face_height: 0.2   # a face this tall (share of the picture height) = camera-only shot (IRL / Just Chatting)
+  min_segment_seconds: 4.0    # a layout lasts at least this long; shorter switches are smoothed away (no flicker)
+  facecam_padding: 0.06       # extra room around the detected webcam box on every side (share of its size)
+  profiles_directory: "streamers"   # per-streamer layout profiles (<username>.yaml); check with layout-preview, then layout-approve
 
 # Smart trimming (src/clips/trimming.py): tight start/end, dead air cut, comedic pauses kept.
 trimming:
@@ -372,12 +365,11 @@ titles:
 qa:
   minimum_score: 60           # clips below this QA score (0-100) are rejected (skipped, never regenerated in a loop)
   flag_below: 75              # clips below this are kept but flagged for your review
-  max_repairs: 1              # automatic re-renders with the whole picture for a framing problem
   min_caption_confidence: 0.6 # captions below this confidence fail the caption check
 
 # Small edits seen in top clips (src/clips/production.py).
 effects:
-  payoff_zoom: 1.1            # push in 10% on the reaction after the payoff (1.0 = off)
+  payoff_zoom: 1.0            # push in on the reaction after the payoff (1.0 = off); a zoom crops the picture, so it only works with face_crop
   payoff_black_white: false   # true = reaction turns black-and-white (some top clippers do this)
 
 # Packaging experiments (src/clips/packaging.py): every clip gets a different mix of title

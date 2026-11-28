@@ -108,7 +108,8 @@ def test_new_pages_are_private(portal):
     client, _ = portal
     client.cookies.clear()
     for path in ("/money", "/library", "/new", "/jobs", "/jobs/fake/status", "/channels/news",
-                 "/media/video/videos/news/fake.mp4", "/media/thumbnail/videos/news/fake.mp4", "/oauth/tiktok/callback"):
+                 "/media/video/videos/news/fake.mp4", "/media/thumbnail/videos/news/fake.mp4",
+                 "/media/layout-sheet/videos/news/fake.mp4", "/oauth/tiktok/callback"):
         response = client.get(path, follow_redirects=False)
         assert response.status_code == 303, path
         assert response.headers["location"] == "/login"
