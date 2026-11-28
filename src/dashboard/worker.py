@@ -18,6 +18,8 @@
 # =============================================================
 
 import json
+import os
+import subprocess
 import signal
 import sys
 import threading
@@ -777,15 +779,35 @@ def time_limit_reached(signum, frame):
     raise TimeoutError("This job exceeded the configured time limit. Any saved draft remains in the library.")
 
 
+def run_quietly():
+    """
+    Lower this job's priority so it does not make the computer loud or slow.
+
+    On a Mac, "background" mode (taskpolicy -b) keeps the job on the
+    energy-saving cores; every program it starts (FFmpeg, Whisper) inherits
+    the mode, so one call covers the whole job. Elsewhere it only lowers the
+    priority (nice). Jobs take longer but the fan stays quiet.
+    """
+    try:
+        os.nice(10)
+    except OSError:
+        pass
+    if sys.platform == "darwin":
+        subprocess.run(["taskpolicy", "-b", "-p", str(os.getpid())], capture_output=True)
+
+
 def main():
     """
     Run the job whose ID was given on the command line.
 
     Also starts the heartbeat thread and an alarm that stops the job
-    after `max_job_minutes`.
+    after `max_job_minutes`. Jobs run at low priority (config/dashboard.yaml
+    jobs.quiet) so the computer stays quiet.
     """
     load_dotenv()
     create_tables()
+    if job_settings().quiet:
+        run_quietly()
     job_id = sys.argv[1]
 
     finished = threading.Event()

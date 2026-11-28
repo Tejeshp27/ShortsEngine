@@ -279,7 +279,9 @@ def release_published_videos(channel, config, now=None):
     for row in rows:
         if row["status"] == "posted" and delivered_everywhere(row["video_id"], platforms):
             age = hours_since(row["posted_at"], now)
-        elif row["status"] == "rejected":
+        elif row["status"] in ("rejected", "failed"):
+            # The review page's Reject stores "failed" (storage/queries.reject_video);
+            # checking only "rejected" meant rejected clips were never cleaned up.
             age = hours_since(row["created_at"], now)
         else:
             continue

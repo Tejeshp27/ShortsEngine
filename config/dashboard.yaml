@@ -27,3 +27,4 @@ jobs:
   max_job_minutes: 60        # stop an unresponsive job after this many minutes
   stale_after_seconds: 90    # mark a stopped worker interrupted after its heartbeat disappears
   max_source_chars: 20000    # largest article limit a channel may use from the browser
+  quiet: true                # run every job at low priority on the Mac's efficiency cores: the fan stays quiet, renders take longer

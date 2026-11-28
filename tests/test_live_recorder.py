@@ -448,7 +448,8 @@ def test_posted_videos_lose_their_files_after_the_wait(space, monkeypatch):
     old = "2026-01-01T00:00:00+00:00"
     video_ids = {}
     for name, status, platforms in [("posted", "posted", ["youtube", "tiktok"]),
-                                    ("half", "posted", ["youtube"]), ("draft", "drafted", [])]:
+                                    ("half", "posted", ["youtube"]), ("draft", "drafted", []),
+                                    ("rejected", "failed", [])]:
         path = video_folder / f"{name}.mp4"
         path.write_bytes(b"video")
         connection = get_connection()
@@ -465,8 +466,9 @@ def test_posted_videos_lose_their_files_after_the_wait(space, monkeypatch):
         update_clip(clip_id, recording_id=recording_id, video_id=video_id, status="rendered")
         video_ids[name] = (video_id, path)
     released = retention.release_published_videos("clips", config)
-    assert released == [video_ids["posted"][0]]
-    assert not video_ids["posted"][1].exists()
+    # Regression: "Reject" stores status "failed"; those files were never cleaned up.
+    assert sorted(released) == sorted([video_ids["posted"][0], video_ids["rejected"][0]])
+    assert not video_ids["posted"][1].exists() and not video_ids["rejected"][1].exists()
     assert video_ids["half"][1].exists() and video_ids["draft"][1].exists()
     assert retention.release_published_videos("clips", config) == []
 

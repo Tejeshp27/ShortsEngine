@@ -837,3 +837,16 @@ def test_channel_shows_only_account_boxes_for_its_platforms():
     assert accounts.account_platforms_for(["tiktok", "youtube"], []) == ["tiktok", "youtube"]
     assert accounts.account_platforms_for(["facebook"], []) == ["instagram"]
     assert accounts.account_platforms_for(["youtube"], [{"platform": "instagram"}]) == ["instagram", "youtube"]
+
+
+def test_jobs_run_quietly_by_default(monkeypatch):
+    """Owner (fan too loud): every job lowers its priority; on a Mac it asks for background mode."""
+    from src.dashboard import worker
+    from src.dashboard.settings import job_settings
+    assert job_settings().quiet
+    calls = []
+    monkeypatch.setattr(worker.os, "nice", lambda step: calls.append(("nice", step)))
+    monkeypatch.setattr(worker.subprocess, "run", lambda command, **kw: calls.append(tuple(command[:2])))
+    monkeypatch.setattr(worker.sys, "platform", "darwin")
+    worker.run_quietly()
+    assert ("nice", 10) in calls and ("taskpolicy", "-b") in calls

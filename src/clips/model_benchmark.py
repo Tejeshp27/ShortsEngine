@@ -95,7 +95,7 @@ def found_moments(moments, windows):
     return found
 
 
-def run_model(model, effort, recordings, moments_by_recording, config, names):
+def run_model(model, effort, recordings, moments_by_recording, config, names, count=MOMENTS_ASKED):
     """
     Run the scout with one model on every recording that has proven moments.
 
@@ -127,7 +127,7 @@ def run_model(model, effort, recordings, moments_by_recording, config, names):
         engagement = json.loads(recording.get("engagement_json") or "[]")
         name = names.get(recording["streamer"], recording["streamer"])
         windows = scout_moments(recording["words"], engagement, recording["duration"], name, settings, llm,
-                                count=MOMENTS_ASKED)
+                                count=count)
         hits = found_moments(moments, windows)
         found += len(hits)
         total += len(moments)
@@ -218,7 +218,7 @@ def owner_rejected_moments():
 
 
 def run_editor(model, effort, recordings, moments_by_recording, config, names, split="all", profile_path=None,
-               max_clips=None, details=None):
+               max_clips=None, details=None, scout_count=None, local_count=None):
     """
     Run the editor with one model on the same shortlists; count the proven moments it keeps.
 
@@ -248,6 +248,10 @@ def run_editor(model, effort, recordings, moments_by_recording, config, names, s
     settings = load_clip_settings(config)
     if max_clips is not None:
         settings.analysis.max_clips_per_recording = max_clips
+    if scout_count is not None:
+        settings.ranking.scout_moments = scout_count
+    if local_count is not None:
+        settings.ranking.local_moments_with_scout = local_count
     profile = load_profile(profile_path or settings.ranking.profile)
     owner_rejected = owner_rejected_moments()
     scout_llm = LLMClient(max_calls=200)
@@ -339,6 +343,8 @@ def main(arguments=None):
     parser.add_argument("--profile", help="Editor stage: ranking profile to judge with (default: the channel's).")
     parser.add_argument("--max-clips", type=int, help="Editor stage: clips allowed per recording.")
     parser.add_argument("--details", help="Editor stage: write why each proven/rejected moment was kept or not (JSON).")
+    parser.add_argument("--scout-count", type=int, help="Moments the scout nominates per recording (default 6 / the channel's).")
+    parser.add_argument("--local-count", type=int, help="Editor stage: local moments kept next to the scout's.")
     options = parser.parse_args(arguments)
     from dotenv import load_dotenv
     load_dotenv()   # the API key lives in .env
@@ -355,7 +361,7 @@ def main(arguments=None):
         if options.stage == "editor":
             details = []
             result = run_editor(model, effort, recordings, by_recording, config, names, options.split,
-                                options.profile, options.max_clips, details)
+                                options.profile, options.max_clips, details, options.scout_count, options.local_count)
             print(f"{model} ({effort}) [{options.split}]: kept {result['kept']}/{result['in_shortlist']} proven moments "
                   f"({result['kept_views']} views) · kept {result['rejected_kept']}/{result['rejected_shown']} "
                   f"owner-rejected · {result['finals']} final clips · {result['calls']} paid calls, ${result['cost']}",
@@ -363,7 +369,8 @@ def main(arguments=None):
             if options.details:
                 Path(options.details).write_text(json.dumps(details, indent=1), encoding="utf-8")
             continue
-        result = run_model(model, effort, recordings, by_recording, config, names)
+        result = run_model(model, effort, recordings, by_recording, config, names,
+                           options.scout_count or MOMENTS_ASKED)
         share = result["found_views"] / max(1, result["total_views"])
         print(f"{model} ({effort}): found {result['found']}/{result['total']} proven moments, "
               f"{share:.0%} of their views · {result['calls']} paid calls, ${result['cost']}", flush=True)

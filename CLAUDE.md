@@ -5,7 +5,18 @@
 Read this file at the start of every session before reviewing or changing code.
 Update this file whenever significant behavior or architecture changes.
 
-### Latest: editor tuned for MORE clips (2026-11-27 night)
+### Latest: recording off, quiet jobs, disk clean-up (2026-11-27 late night)
+
+Owner: turn off recording (`live_recording.enabled: false`; tonight's 14 recorded
+pieces still get processed) and the fan is loud. Every job now runs at background
+priority (`config/dashboard.yaml jobs.quiet: true` → `worker.run_quietly`: nice 10 +
+macOS `taskpolicy -b`, inherited by FFmpeg/Whisper, so work stays on the efficiency
+cores; slower but quiet). Bug fixed: `retention.release_published_videos` looked for
+status "rejected" but Reject stores "failed", so rejected clips were never cleaned
+up; 110 released (excerpts 13→3.2 GB, videos 6.1→1.8 GB). Test renders removed
+(golden MP4s regenerate with `pytest -m golden`). ~16 GB freed.
+
+### Earlier: editor tuned for MORE clips (2026-11-27 night)
 
 The owner wants more clips first and will teach taste by rejecting (the editor already
 reads their latest verdicts and notes via `taste.py`). New TikTok collection in the
