@@ -5,7 +5,24 @@
 Read this file at the start of every session before reviewing or changing code.
 Update this file whenever significant behavior or architecture changes.
 
-### Latest: research layouts + model benchmark (2026-11-27 evening)
+### Latest: editor tuned for MORE clips (2026-11-27 night)
+
+The owner wants more clips first and will teach taste by rejecting (the editor already
+reads their latest verdicts and notes via `taste.py`). New TikTok collection in the
+owner's Chrome (read-only, 16 searches, posts from Nov 18+ with auto-transcripts; one
+browser download approved by the owner): `cache/tiktok_moment_watch_all.jsonl` (1,504
+posts) → **68 TikTok-proven moments in 35 recordings** (was 35 in 21). Editor benchmark
+(`model_benchmark --stage editor`, every third recording held back as test, plus the
+owner's 110 rejected clips as the "should reject" side): the editor rejected hot takes,
+story scenes the streamer reacts to, reactions to chat/videos about the week's story,
+and banter as "routine". Fix: editor prompt says the owner wants more candidates (keep
+borderline moments with a modest score) and lists those four kinds with their views;
+profile `config/clip_ranking/v4.yaml` (minimum score 62→55, payoff floor 0.55→0.45);
+`analysis.max_clips_per_recording` 3→5. Train: proven kept 9/31 → 21/31, clips 34→72.
+**Held-out test: proven kept 5/9 → 7/9, clips 15 → 27**, one borderline moment the owner
+had rejected came back (counted 3x: three re-cuts). Roll back: profile → v3, cap → 3.
+
+### Earlier: research layouts + model benchmark (2026-11-27 evening)
 
 **Layouts:** a new study (docs/LAYOUT_RESEARCH.md; `src/clips/layout_research.py`)
 of 10,263 saved YouTube Shorts found the most-viewed clips of all 10 streamers FILL

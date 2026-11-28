@@ -13,8 +13,13 @@
 # transcripts by src/clips/moment_benchmark.py. A model "finds" a proven
 # moment when one of its nominated windows overlaps it by 8+ seconds.
 #
-# Run:  python -m src.clips.model_benchmark --tiktok cache/tiktok_moment_watch.jsonl \
+# Run:  python -m src.clips.model_benchmark --tiktok cache/tiktok_moment_watch_all.jsonl \
 #           --model claude-sonnet-5-5:low --model claude-fable-5-2:low
+#       Editor (which moments become clips), tuned on 2/3 of the recordings and
+#       checked on the held-back third, with a file of why each moment was dropped:
+#       ... --stage editor --split train --profile config/clip_ranking/v4.yaml --details why.json
+# The editor stage also counts the owner's REJECTED clips that come back
+# (the "should reject" side), so "keep more" cannot quietly mean "keep junk".
 # Each model costs real API money (printed at the end); answers are
 # cached in cache/llm/, so re-running the same model is free.
 # =============================================================
@@ -170,7 +175,50 @@ def shortlist_for(recording, config, settings, profile, name, llm):
     return shortlist, media, sounds, engagement
 
 
-def run_editor(model, effort, recordings, moments_by_recording, config, names):
+def in_split(recording_id, split):
+    """
+    Decide whether a recording belongs to a split (every third recording is held back for testing).
+
+    Args:
+        recording_id (int): The recording.
+        split (str): "train", "test" or "all".
+
+    Returns:
+        bool: True when the recording is used in this split.
+    """
+    if split == "all":
+        return True
+    if split == "test":
+        return recording_id % 3 == 0
+    return recording_id % 3 != 0
+
+
+def owner_rejected_moments():
+    """
+    Collect the moments the owner rejected in review (the "should reject" side).
+
+    Returns:
+        dict: recording id → [{"start", "end", "note"}] (recording seconds).
+    """
+    from src.storage.database import get_connection
+
+    connection = get_connection()
+    try:
+        rows = connection.execute(
+            "SELECT c.recording_id, c.start_seconds, c.end_seconds, v.reviewer_notes FROM videos v "
+            "JOIN clips c ON c.video_id = v.id WHERE v.status = 'failed' AND c.recording_id IS NOT NULL "
+            "AND c.start_seconds IS NOT NULL").fetchall()
+    finally:
+        connection.close()
+    rejected = {}
+    for row in rows:
+        rejected.setdefault(row["recording_id"], []).append(
+            {"start": row["start_seconds"], "end": row["end_seconds"], "note": row["reviewer_notes"] or ""})
+    return rejected
+
+
+def run_editor(model, effort, recordings, moments_by_recording, config, names, split="all", profile_path=None,
+               max_clips=None, details=None):
     """
     Run the editor with one model on the same shortlists; count the proven moments it keeps.
 
@@ -182,8 +230,15 @@ def run_editor(model, effort, recordings, moments_by_recording, config, names):
         config (dict): Channel YAML.
         names (dict): login → display name.
 
+        split (str): "train", "test" or "all" (see in_split()).
+        profile_path (str or None): Ranking profile to judge with (None = the channel's).
+        max_clips (int or None): Clips allowed per recording (None = the channel's).
+        details (list or None): When given, one entry per proven / owner-rejected moment
+                                is appended (kept or not, and why) for reading.
+
     Returns:
-        dict: {"model", "effort", "in_shortlist", "kept", "finals", "kept_views", "cost", "calls"}.
+        dict: {"model", "effort", "in_shortlist", "kept", "finals", "kept_views", "rejected_shown",
+               "rejected_kept", "cost", "calls"}.
     """
     from src.clips.editor import review_candidates
     from src.clips.ranking import decide_candidates, load_profile
@@ -191,7 +246,10 @@ def run_editor(model, effort, recordings, moments_by_recording, config, names):
     from src.generation.llm import LLMClient
 
     settings = load_clip_settings(config)
-    profile = load_profile(settings.ranking.profile)
+    if max_clips is not None:
+        settings.analysis.max_clips_per_recording = max_clips
+    profile = load_profile(profile_path or settings.ranking.profile)
+    owner_rejected = owner_rejected_moments()
     scout_llm = LLMClient(max_calls=200)
     editor_config = copy.deepcopy(config)
     editor_config["models"]["clip_editor"] = model
@@ -203,9 +261,11 @@ def run_editor(model, effort, recordings, moments_by_recording, config, names):
     kept = 0
     finals = 0
     kept_views = 0
+    rejected_shown = 0
+    rejected_kept = 0
     for recording in recordings:
         moments = moments_by_recording.get(recording["id"], [])
-        if not moments:
+        if not moments or not in_split(recording["id"], split):
             continue
         name = names.get(recording["streamer"], recording["streamer"])
         shortlist, media, sounds, engagement = shortlist_for(recording, config, settings, profile, name, scout_llm)
@@ -215,11 +275,49 @@ def run_editor(model, effort, recordings, moments_by_recording, config, names):
                                     editor_config, settings, llm, volume=media.get("volume_db", []))
         result = decide_candidates(shortlist, reviews, recording["words"], recording["duration"], settings, profile)
         finals += len(result["selected"])
-        for moment in found_moments(reviewable, result["selected"]):
+        kept_now = found_moments(reviewable, result["selected"])
+        for moment in kept_now:
             kept += 1
             kept_views += moment["views"]
+        bad = found_moments(owner_rejected.get(recording["id"], []), shortlist)
+        bad_kept = found_moments(bad, result["selected"])
+        rejected_shown += len(bad)
+        rejected_kept += len(bad_kept)
+        if details is not None:
+            add_details(details, recording, reviewable, kept_now, bad, bad_kept, result)
     return {"model": model, "effort": effort, "in_shortlist": in_shortlist, "kept": kept, "finals": finals,
-            "kept_views": kept_views, "cost": round(llm.total_cost, 3), "calls": llm.calls_made}
+            "kept_views": kept_views, "rejected_shown": rejected_shown, "rejected_kept": rejected_kept,
+            "cost": round(llm.total_cost, 3), "calls": llm.calls_made}
+
+
+def add_details(details, recording, proven, proven_kept, bad, bad_kept, result):
+    """
+    Record, for reading, what happened to each proven and owner-rejected moment.
+
+    Args:
+        details (list): Where entries are appended.
+        recording (dict): The recording.
+        proven (list[dict]): Proven moments the editor was shown.
+        proven_kept (list[dict]): Those it kept.
+        bad (list[dict]): Owner-rejected moments it was shown.
+        bad_kept (list[dict]): Those it kept.
+        result (dict): From ranking.decide_candidates().
+    """
+    everything = result["selected"] + result["rejected"]
+    for kind, moments, kept_list in (("proven", proven, proven_kept), ("owner_rejected", bad, bad_kept)):
+        for moment in moments:
+            match = None
+            for candidate in everything:
+                if moment_benchmark.overlap_seconds(moment, candidate) >= moment_benchmark.MIN_OVERLAP_SECONDS:
+                    match = candidate
+                    break
+            review = (match or {}).get("review") or {}
+            details.append({"kind": kind, "recording": recording["id"], "streamer": recording["streamer"],
+                            "start": moment["start"], "views": moment.get("views"), "note": moment.get("note", ""),
+                            "kept": moment in kept_list, "why_not": (match or {}).get("rejected", ""),
+                            "editor_keep": review.get("keep"), "editor_reason": review.get("reject_reason", ""),
+                            "event": review.get("event", ""), "score": (match or {}).get("score"),
+                            "desc": moment.get("desc", "")[:100]})
 
 
 def main(arguments=None):
@@ -236,6 +334,11 @@ def main(arguments=None):
     parser.add_argument("--tiktok", required=True, help="Collected TikTok posts (.jsonl).")
     parser.add_argument("--model", action="append", required=True, help="model:effort, e.g. claude-fable-5-2:low")
     parser.add_argument("--stage", choices=["scout", "editor"], default="scout", help="Which job to compare models on.")
+    parser.add_argument("--split", choices=["train", "test", "all"], default="all",
+                        help="Editor stage: every third recording is held back as the test split.")
+    parser.add_argument("--profile", help="Editor stage: ranking profile to judge with (default: the channel's).")
+    parser.add_argument("--max-clips", type=int, help="Editor stage: clips allowed per recording.")
+    parser.add_argument("--details", help="Editor stage: write why each proven/rejected moment was kept or not (JSON).")
     options = parser.parse_args(arguments)
     from dotenv import load_dotenv
     load_dotenv()   # the API key lives in .env
@@ -250,10 +353,15 @@ def main(arguments=None):
     for text in options.model:
         model, effort = model_settings(text)
         if options.stage == "editor":
-            result = run_editor(model, effort, recordings, by_recording, config, names)
-            print(f"{model} ({effort}): kept {result['kept']}/{result['in_shortlist']} proven moments it was shown "
-                  f"({result['kept_views']} views) · {result['finals']} final clips · {result['calls']} paid calls, "
-                  f"${result['cost']}", flush=True)
+            details = []
+            result = run_editor(model, effort, recordings, by_recording, config, names, options.split,
+                                options.profile, options.max_clips, details)
+            print(f"{model} ({effort}) [{options.split}]: kept {result['kept']}/{result['in_shortlist']} proven moments "
+                  f"({result['kept_views']} views) · kept {result['rejected_kept']}/{result['rejected_shown']} "
+                  f"owner-rejected · {result['finals']} final clips · {result['calls']} paid calls, ${result['cost']}",
+                  flush=True)
+            if options.details:
+                Path(options.details).write_text(json.dumps(details, indent=1), encoding="utf-8")
             continue
         result = run_model(model, effort, recordings, by_recording, config, names)
         share = result["found_views"] / max(1, result["total_views"])

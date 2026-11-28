@@ -309,7 +309,7 @@ acquisition:
 
 # Free, explainable local scoring. Scores estimate usefulness, not future views.
 analysis:
-  max_clips_per_recording: 3   # maximum distinct moments from each completed recording
+  max_clips_per_recording: 5   # maximum distinct moments from each completed recording (3 until 2026-11-27; the owner wants more clips)
   minimum_score: 55           # estimated 0–100 score required before rendering
   candidate_seconds: 35       # preferred duration before sentence/context adjustments
   context_seconds: 5          # begin this many seconds before a detected reaction peak
@@ -336,7 +336,7 @@ current_topics:
 # weights; weak, confusing or duplicate moments are rejected, so a dull hour gives fewer or no clips.
 ranking:
   enabled: true               # false = the older analysis.weights scoring below
-  profile: "config/clip_ranking/v3.yaml"  # v3 = v2 + faces in the shortlist + longer lengths (TikTok watching 2026-11-23); point back at v2.yaml to roll back
+  profile: "config/clip_ranking/v4.yaml"  # v4 = v3 with lower thresholds for MORE clips (owner, 2026-11-27; tuned on 68 TikTok-proven moments); point back at v3.yaml to roll back
   ab_profile: ""              # optional A/B test: a second profile file used for every other recording ("" = off)
   use_editor_model: true      # the clip_pick model reads each shortlisted moment and judges the joke (~1-2 cents per recorded hour)
   shortlist_size: 6           # moments per recording the model reviews (more = slightly higher cost)

@@ -115,3 +115,22 @@ def test_within_channel_comparison_counts_wins():
         rows.append({"channel": "a", "layout": "one_on_fill", "relative_views": value})
     result = within_channel_layouts(rows)
     assert result["split_filled vs one_on_fill"] == {"split_filled": 1, "one_on_fill": 0, "channels": 1}
+
+
+def test_benchmark_holds_back_every_third_recording():
+    """The editor is tuned on the train split and judged on recordings it never saw (every third one)."""
+    from src.clips.model_benchmark import in_split
+    test_ids = [number for number in range(1, 13) if in_split(number, "test")]
+    train_ids = [number for number in range(1, 13) if in_split(number, "train")]
+    assert test_ids == [3, 6, 9, 12] and len(train_ids) == 8
+    assert set(test_ids).isdisjoint(train_ids) and in_split(7, "all")
+
+
+def test_profile_v4_is_v3_with_lower_thresholds():
+    """v4 (more clips) only lowers the bars; everything else matches v3, so rolling back is one line."""
+    from src.clips.ranking import load_profile
+    v3 = load_profile("config/clip_ranking/v3.yaml")
+    v4 = load_profile("config/clip_ranking/v4.yaml")
+    assert v4["minimum_score"] < v3["minimum_score"] and v4["payoff_floor"] < v3["payoff_floor"]
+    for key in ("weights", "require_event", "lengths"):
+        assert v4.get(key) == v3.get(key)

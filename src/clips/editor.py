@@ -42,6 +42,15 @@ What the data says (10,263 Shorts from 78 streamer-clip channels, each channel's
 - If you cannot name the unexpected event in a few words, reject the moment. A bold opinion about a story
   viewers are following counts as the event ("says GTA 6 is worse than GTA 5").
 
+The owner reviews every clip and wants MORE candidates (rejecting a weak one takes them seconds; a good moment
+you reject is lost). When a moment is borderline, keep it with a modest score instead of rejecting it.
+These were rejected as "routine" and then went viral on TikTok (68 moments from our own recordings):
+- the streamer's opinion or complaint about the game or a feature (1.2M views), even when calm;
+- a story scene of the week's big game while the streamer reacts at all ("oh my god", "I knew it"), even if
+  game characters do most of the talking (247K-369K views);
+- reacting to chat, a video or a post about the week's story (307K views);
+- banter or an argument with chat or a friend that has a clear back-and-forth and a punchline or a stance.
+
 Right now (the week's big stories; the message may start with a "Right now" list):
 - Your knowledge may be older than that list: trust it. In our own audience check, most moments from our
   recordings that went viral on TikTok were reactions to and opinions about the week's big game, and an editor
