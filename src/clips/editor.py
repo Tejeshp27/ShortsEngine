@@ -429,7 +429,8 @@ def review_candidates(candidates, words, sounds, engagement, duration, name, con
         engagement (list[dict]): Chat samples.
         duration (float): Recording length.
         name (str): The streamer's display name.
-        config (dict): Channel YAML (models.clip_pick, llm limits).
+        config (dict): Channel YAML (models.clip_editor, or clip_pick when unset; llm limits
+                       incl. clip_editor_effort and clip_editor_thinking_tokens).
         settings (ClipChannelSettings): ranking.context_seconds.
         llm (LLMClient): The metered, cached AI client.
         taste (str): The owner's taste notes and latest verdicts (src/clips/taste.py).
@@ -449,12 +450,17 @@ def review_candidates(candidates, words, sounds, engagement, duration, name, con
                                  settings.ranking.context_seconds, duration, volume=volume, faces=faces)
     # About 450 tokens per reviewed moment (titles included) plus the wrapper.
     max_tokens = min(4500, 450 * len(candidates) + 300)
+    limits = config.get("llm", {})
+    # Models that think before answering (Sonnet/Opus 5.5, Fable) count the
+    # thinking towards the answer limit, so they get extra room.
+    max_tokens += int(limits.get("clip_editor_thinking_tokens", 0))
+    model = config["models"].get("clip_editor") or config["models"]["clip_pick"]
     topics = current_topics_text(config)
     try:
-        answer_text = llm.ask(model=config["models"]["clip_pick"],
+        answer_text = llm.ask(model=model,
                               system_prompt=SYSTEM_PROMPT.format(name=name),
                               user_message=topics + (taste + "\n\n" if taste else "") + f"Streamer: {name}\n\n{message}",
-                              max_tokens=max_tokens, purpose="clip_editor")
+                              max_tokens=max_tokens, purpose="clip_editor", effort=limits.get("clip_editor_effort"))
     except (CallLimitReached, LLMError):
         return []
     if getattr(llm, "dry_run", False):

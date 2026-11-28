@@ -142,6 +142,10 @@ class LayoutSettings(BaseModel):
     focus_width: Only for streamers whose profile opts in to
                  gameplay_mode: focus — the share of the gameplay width kept
                  (the sides are cut off to make the game bigger).
+    stack_face_share: Only for gameplay_mode: stack (opt-in) — the share of the
+                      screen height the facecam fills (the gameplay fills the rest).
+    stack_max_zoom: The most the webcam may be enlarged in the stack layout
+                    (small webcams are enlarged a lot, as in top clips).
     safe_top, safe_bottom, safe_left, safe_right: The edges of the screen the
         TikTok/Reels/Shorts buttons and text cover, in pixels. Captions,
         hook text and faces must stay inside them (checked after every render).
@@ -157,6 +161,8 @@ class LayoutSettings(BaseModel):
     max_facecam_zoom: float = Field(default=4.0, ge=1.0, le=8.0)
     hide_facecam_in_gameplay: bool = True
     focus_width: float = Field(default=0.75, ge=0.5, le=0.95)
+    stack_face_share: float = Field(default=0.45, ge=0.3, le=0.6)
+    stack_max_zoom: float = Field(default=6.0, ge=1.0, le=10.0)
     safe_top: int = Field(default=120, ge=0, le=500)
     safe_bottom: int = Field(default=420, ge=0, le=800)
     safe_left: int = Field(default=40, ge=0, le=300)

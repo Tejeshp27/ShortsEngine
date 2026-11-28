@@ -298,6 +298,17 @@ real scene cut within 2 s when there is one. The share of frames that agree with
 the chosen layout is the **confidence**; below `framing.min_confidence` (0.75) the
 clip is marked needs review instead of being guessed.
 
+**Research layouts (opt-in per streamer; all streamers since 2026-11-27).**
+docs/LAYOUT_RESEARCH.md found that the most-viewed clips fill the screen. A
+profile's `gameplay_mode: stack` gives gameplay parts the facecam filling the top
+45% (the webcam enlarged up to `stack_max_zoom`, 6x) and the gameplay cut to fill
+the bottom 55%, the caption on the seam and the hook above the face (or under the
+captions when the face sits high). `camera_only_style: face_crop` gives camera-only
+parts a full-screen crop that pans with one main person (faces checked every 0.5 s)
+and cuts when the focus moves to someone else; a crowd (focus changing within 2.5 s)
+or a close-up wider than the slice keeps the whole picture. Both keep the face plus
+15% padding uncut and uncovered (the gate checks the followed face by geometry).
+
 **Facecam push-in** (`effects.facecam_zoom: 1.12`): after the payoff, only the
 facecam panel zooms in over 0.3 s (centred on the face; the zoom is made smaller
 whenever it would cut the face). The gameplay is never zoomed.

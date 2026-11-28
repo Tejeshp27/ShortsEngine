@@ -46,7 +46,8 @@ import numpy as np
 import yaml
 
 from src.clips import framing
-from src.video.clip_layout import FACE_CROP, FIT, FULL, GAMEPLAY_FOCUS, GAMEPLAY_FULL, SPLIT, plan_for_mode
+from src.video.clip_layout import (FACE_CROP, FIT, FULL, GAMEPLAY_FOCUS, GAMEPLAY_FULL, GAMEPLAY_STACK, SPLIT,
+                                   add_follow_track, plan_for_mode)
 
 # Analysis frames fit in 960x540 with the video's shape kept (framing.analysis_size()).
 # A webcam face must be seen in at least this share of frames...
@@ -71,11 +72,18 @@ COMPANION_REACH_X = 3.0
 COMPANION_REACH_Y = 1.0
 # How different two frames must be to count as a scene cut (FFmpeg's scene score, 0 to 1).
 SCENE_CUT_THRESHOLD = 0.3
+# face_crop (IRL): faces are checked this often, and the main face keeps this
+# much room (a share of its width) on each side inside the full-screen slice.
+FOLLOW_STEP = 0.5
+FOLLOW_PADDING = 0.3
+# The followed crop may cut to another person at most once per this many seconds.
+MIN_CUT_GAP = 2.5
 VALID_LAYOUTS = (SPLIT, FIT, FULL, FACE_CROP)
 # Profile choices (see profile_text()).
 FACECAM_TYPES = ("box", "cutout", "none")
 HIDE_CHOICES = ("default", "blur", "keep")
-GAMEPLAY_MODES = (GAMEPLAY_FULL, GAMEPLAY_FOCUS)
+GAMEPLAY_MODES = (GAMEPLAY_FULL, GAMEPLAY_FOCUS, GAMEPLAY_STACK)
+CAMERA_ONLY_STYLES = ("default", FIT, FACE_CROP)
 
 
 # ---------------------------------------------------------------------------
@@ -422,7 +430,9 @@ def face_area(samples, faces):
         boxes = []
         for reference in faces:
             boxes.append(face_box(reference))
-    return steady_envelope(boxes)
+    # Every position the face was seen in (matching_faces() already ignores
+    # faces far from the usual one), so layouts plan for the whole movement.
+    return union_box(boxes)
 
 
 def median_gray(samples):
@@ -947,13 +957,16 @@ def load_profile(directory, username):
     facecam_type = str(data.get("facecam_type") or type_from_found_by(found_by, facecam))
     hide = str(data.get("hide_facecam_in_gameplay") or "default")
     gameplay_mode = str(data.get("gameplay_mode") or GAMEPLAY_FULL)
+    camera_only_style = str(data.get("camera_only_style") or "default")
     for value, allowed, name in ((facecam_type, FACECAM_TYPES, "facecam_type"),
                                  (hide, HIDE_CHOICES, "hide_facecam_in_gameplay"),
-                                 (gameplay_mode, GAMEPLAY_MODES, "gameplay_mode")):
+                                 (gameplay_mode, GAMEPLAY_MODES, "gameplay_mode"),
+                                 (camera_only_style, CAMERA_ONLY_STYLES, "camera_only_style")):
         if value not in allowed:
             raise ValueError(f"{path}: {name} must be one of {', '.join(allowed)}.")
     return {"username": data.get("username", username), "default_layout": layout, "facecam": facecam,
             "facecam_type": facecam_type, "hide_facecam_in_gameplay": hide, "gameplay_mode": gameplay_mode,
+            "camera_only_style": camera_only_style, "layout_reason": str(data.get("layout_reason") or ""),
             "approved": bool(data.get("approved", False)), "approved_at": str(data.get("approved_at") or ""),
             "found_by": found_by,
             "detected_from": data.get("detected_from", ""), "detected_at": str(data.get("detected_at", "")),
@@ -1046,7 +1059,10 @@ def profile_text(profile):
         f"hide_facecam_in_gameplay: {profile.get('hide_facecam_in_gameplay') or 'default'}"
         "   # blur = cover the small webcam in the gameplay (face not shown twice); keep = leave it; default = channel setting",
         f"gameplay_mode: {profile.get('gameplay_mode') or GAMEPLAY_FULL}"
-        "                    # full = the WHOLE stream (default); focus = OPT-IN crop of the gameplay sides to make it bigger (face never cut)",
+        "                    # full = the WHOLE stream (default); focus / stack = OPT-IN crops (stack: face fills the top, game fills the bottom; face never cut)",
+        f"camera_only_style: {profile.get('camera_only_style') or 'default'}"
+        "                # IRL / camera-only parts: fit = whole picture; face_crop = OPT-IN full-screen crop around the people; default = channel setting",
+        f"layout_reason: \"{profile.get('layout_reason', '')}\"   # why this layout was chosen (docs/LAYOUT_RESEARCH.md)",
         f"approved: {yaml_bool(profile.get('approved'))}"
         "                      # true once you checked the preview; until then every clip using it is marked needs review",
         f"approved_at: \"{profile.get('approved_at', '')}\"      # the day the owner approved this layout",
@@ -1151,16 +1167,21 @@ def new_profile(username, detection, source, source_width, source_height, old_pr
     default_layout = SPLIT
     hide = "default"
     gameplay_mode = GAMEPLAY_FULL
+    camera_only_style = "default"
+    layout_reason = ""
     if old_profile is not None:
         # The owner's own choices survive a re-detection; only the box changes.
         default_layout = old_profile["default_layout"]
         hide = old_profile.get("hide_facecam_in_gameplay", "default")
         gameplay_mode = old_profile.get("gameplay_mode", GAMEPLAY_FULL)
+        camera_only_style = old_profile.get("camera_only_style", "default")
+        layout_reason = old_profile.get("layout_reason", "")
         if old_profile["facecam"] is not None:
             previous = box_as_yaml_values(old_profile["facecam"])
     return {"username": username, "default_layout": default_layout, "facecam": detection["box"],
             "facecam_type": type_from_found_by(detection["found_by"], detection["box"]),
             "hide_facecam_in_gameplay": hide, "gameplay_mode": gameplay_mode, "approved_at": "",
+            "camera_only_style": camera_only_style, "layout_reason": layout_reason,
             "found_by": detection["found_by"], "approved": False, "detected_from": str(source),
             "detected_at": datetime.date.today().isoformat(),
             "source_size": f"{source_width}x{source_height}", "previous_facecam": previous}
@@ -1224,7 +1245,7 @@ def choose_box(samples, profile, settings, source, source_width, source_height, 
             "notes": notes, "needs_review": needs_review}
 
 
-def face_focus_x(samples, run, full_camera_face_height):
+def face_focus_x(samples, run, full_camera_face_height, slice_width=None):
     """
     Find where the big face(s) are, left to right, during a range (for face_crop).
 
@@ -1232,20 +1253,192 @@ def face_focus_x(samples, run, full_camera_face_height):
         samples (list[dict]): From read_samples().
         run (dict): {"start", "end"} in clip time.
         full_camera_face_height (float): Only faces this tall count.
+        slice_width (float or None): The face_crop slice's width as a share of the
+            frame. When given, the main person's left-to-right movement (with
+            padding) must fit in it; if it does not, None is returned, so the
+            part is shown whole (fit) instead of cutting that person off.
 
     Returns:
-        float: 0 (left) to 1 (right); 0.5 when no big face was seen.
+        float or None: 0 (left) to 1 (right) — the middle of the faces' spread
+                       (0.5 when no big face was seen); None = do not crop.
     """
-    centers = []
+    lefts = []
+    rights = []
     for sample in samples:
         if not run["start"] <= sample["time"] <= run["end"]:
             continue
+        # The main person = the biggest face in each frame (as top clips crop to
+        # the person in focus; people at the sides may be cut off).
+        main = None
         for face in sample["faces"]:
-            if face["h"] >= full_camera_face_height * 0.5:
-                centers.append(framing.face_center(face)[0])
-    if not centers:
+            if face["h"] >= full_camera_face_height * 0.5 and (main is None or face["h"] > main["h"]):
+                main = face
+        if main is not None:
+            lefts.append(main["x"] - 0.15 * main["w"])
+            rights.append(main["x"] + main["w"] * 1.15)
+    if not lefts:
         return 0.5
-    return float(np.median(centers))
+    # The spread most of the time (ignoring one odd detection at each side).
+    left = float(np.percentile(lefts, 5))
+    right = float(np.percentile(rights, 95))
+    if slice_width is not None and right - left > slice_width:
+        return None
+    return (left + right) / 2
+
+
+def follow_main_person(samples, run, full_camera_face_height, slice_width, min_seconds):
+    """
+    Split a camera-only stretch into pieces that each crop around the main person.
+
+    Top IRL clips "cut to whoever is in focus". Walking through the checked
+    frames, a piece grows while the main person (the biggest face) stays
+    inside one full-screen slice; when they move out of it, a new piece
+    starts. Pieces shorter than min_seconds (too jumpy to crop steadily)
+    show the whole picture instead.
+
+    Args:
+        samples (list[dict]): From read_samples().
+        run (dict): {"start", "end"} — one camera-only range.
+        full_camera_face_height (float): Only faces at least half this tall count.
+        slice_width (float): The full-screen slice's width as a share of the frame.
+        min_seconds (float): Shortest cropped piece.
+
+    Returns:
+        list[dict]: {"start", "end", "focus"} pieces covering the run, in order;
+                    "focus" is the slice centre (0-1) or None for the whole picture.
+    """
+    inside = []
+    for sample in samples:
+        if run["start"] <= sample["time"] <= run["end"]:
+            inside.append(sample)
+    groups = []
+    current = None
+    for sample in inside:
+        main = None
+        for face in sample["faces"]:
+            if face["h"] >= full_camera_face_height * 0.5 and (main is None or face["h"] > main["h"]):
+                main = face
+        if main is None:
+            if current is not None:
+                current["times"].append(sample["time"])
+            continue
+        left = main["x"] - FOLLOW_PADDING * main["w"]
+        right = main["x"] + main["w"] * (1 + FOLLOW_PADDING)
+        if current is not None and max(current["right"], right) - min(current["left"], left) <= slice_width:
+            current["left"] = min(current["left"], left)
+            current["right"] = max(current["right"], right)
+            current["times"].append(sample["time"])
+            continue
+        current = {"left": left, "right": right, "times": [sample["time"]]}
+        groups.append(current)
+    if not groups:
+        return [{"start": run["start"], "end": run["end"], "focus": None}]
+    pieces = []
+    for number, group in enumerate(groups):
+        start = run["start"]
+        if number > 0:
+            start = round((groups[number - 1]["times"][-1] + group["times"][0]) / 2, 3)
+        end = run["end"]
+        if number < len(groups) - 1:
+            end = round((group["times"][-1] + groups[number + 1]["times"][0]) / 2, 3)
+        focus = (group["left"] + group["right"]) / 2
+        if end - start < min_seconds:
+            focus = None
+        if pieces and pieces[-1]["focus"] is None and focus is None:
+            pieces[-1]["end"] = end
+        else:
+            pieces.append({"start": start, "end": end, "focus": focus})
+    return pieces
+
+
+def track_main_person(samples, run, full_camera_face_height, frame_width_share, max_speed=0.6, cut_jump=0.15):
+    """
+    Follow the main person (the biggest face) through a camera-only range, for a moving crop.
+
+    The crop's centre follows the face smoothly, at most max_speed of the
+    frame width per second; a jump bigger than cut_jump (the focus moved to
+    someone else) becomes an instant cut, as editors do.
+
+    Args:
+        samples (list[dict]): Dense samples inside the range (times in clip seconds).
+        run (dict): {"start", "end"}.
+        full_camera_face_height (float): Only faces at least half this tall count.
+        frame_width_share (float): The slice's width as a share of the frame.
+        max_speed (float): Most the centre moves per second (share of the frame width).
+        cut_jump (float): A bigger change is a cut, not a pan.
+
+    Returns:
+        list[tuple] or None: (seconds, centre share) points; None when the main
+                             person is missing too often or too big for the slice.
+    """
+    points = []
+    cut_times = []
+    seen = 0
+    inside = 0
+    for sample in samples:
+        if not run["start"] <= sample["time"] <= run["end"]:
+            continue
+        inside += 1
+        main = None
+        for face in sample["faces"]:
+            if face["h"] >= full_camera_face_height * 0.5 and (main is None or face["h"] > main["h"]):
+                main = face
+        if main is None:
+            continue
+        if main["w"] * (1 + 2 * FOLLOW_PADDING) > frame_width_share:
+            return None   # the face is too wide for a full-screen slice
+        seen += 1
+        center = main["x"] + main["w"] / 2
+        if points:
+            last_time, last_center = points[-1]
+            step = sample["time"] - last_time
+            change = center - last_center
+            if abs(change) > cut_jump:
+                # Someone else is in focus: cut (two points 0.05 s apart). Cuts
+                # closer together than MIN_CUT_GAP mean there is no single main
+                # person (a crowd of similar faces): show the whole picture instead.
+                if cut_times and sample["time"] - cut_times[-1] < MIN_CUT_GAP:
+                    return None
+                if not cut_times and sample["time"] - run["start"] < MIN_CUT_GAP and len(points) > 1:
+                    return None
+                cut_times.append(sample["time"])
+                points.append((round(sample["time"] - 0.05, 3), last_center))
+            else:
+                limit = max_speed * step
+                center = last_center + max(-limit, min(limit, change))
+        points.append((round(sample["time"], 3), center))
+    if inside == 0 or seen < 0.6 * inside or not points:
+        return None
+    return points
+
+
+def main_face_rows(samples, run, full_camera_face_height):
+    """
+    Find how high and low the main person's face goes during a range (shares of the frame height).
+
+    Args:
+        samples (list[dict]): Samples (times in clip seconds).
+        run (dict): {"start", "end"}.
+        full_camera_face_height (float): Only faces at least half this tall count.
+
+    Returns:
+        tuple or None: (top, bottom) — the 5th/95th percentile of the face's edges.
+    """
+    tops = []
+    bottoms = []
+    for sample in samples:
+        if not run["start"] <= sample["time"] <= run["end"]:
+            continue
+        main = None
+        for face in sample["faces"]:
+            if face["h"] >= full_camera_face_height * 0.5 and (main is None or face["h"] > main["h"]):
+                main = face
+        if main is not None:
+            tops.append(main["y"])
+            bottoms.append(main["y"] + main["h"])
+    if not tops:
+        return None
+    return float(np.percentile(tops, 5)), float(np.percentile(bottoms, 95))
 
 
 def profile_layout_choices(profile):
@@ -1288,15 +1481,33 @@ def plan_for_label(label, box_pixels, settings, source_width, source_height, foc
     Returns:
         dict: A plan from clip_layout.plan_for_mode().
     """
+    from src.video.clip_render import text_band_for, text_heights
+
     layout = settings.layout
     mode = label
-    if label == FIT and layout.camera_only_style == FACE_CROP:
+    if label == FIT and camera_style_for(settings, profile) == FACE_CROP and focus_x is not None:
         mode = FACE_CROP
-    from src.video.clip_render import text_band_for
-
+    if focus_x is None:
+        focus_x = 0.5
     gameplay_mode, hide = profile_layout_choices(profile)
     return plan_for_mode(mode, source_width, source_height, layout, box_pixels, focus_x,
-                         face_pixels, gameplay_mode, hide, text_band_for(settings))
+                         face_pixels, gameplay_mode, hide, text_band_for(settings), text_heights(settings))
+
+
+def camera_style_for(settings, profile):
+    """
+    Decide how camera-only (IRL) parts are shown for this streamer.
+
+    Args:
+        settings (ClipChannelSettings): The channel's layout.camera_only_style.
+        profile (dict or None): The streamer's profile (camera_only_style may override).
+
+    Returns:
+        str: "fit" (whole picture) or "face_crop" (opt-in full-screen crop).
+    """
+    if profile is not None and profile.get("camera_only_style") in (FIT, FACE_CROP):
+        return profile["camera_only_style"]
+    return settings.layout.camera_only_style
 
 
 def fixed_mode(settings, profile):
@@ -1403,13 +1614,31 @@ def plan_clip_layout(source, start, end, source_width, source_height, username, 
     needs_review = list(choice["needs_review"])
     if companions:
         notes.append(f"{len(companions)} more person(s) next to the streamer in the webcam; the crop holds everyone.")
+    # face_crop shows a 9:16 slice of the frame; the people must fit in it.
+    slice_width = min(1.0, source_height * 1080 / 1920 / source_width)
     for run in ranges:
-        focus = face_focus_x(samples, run, threshold)
-        plan = plan_for_label(run["label"], box_pixels, settings, source_width, source_height, focus,
-                              face_pixels, profile)
-        if plan.get("note") and plan["note"] not in notes:
-            notes.append(plan["note"])
-        segments.append({"start": run["start"], "end": run["end"], "label": run["label"], "plan": plan})
+        pieces = [{"start": run["start"], "end": run["end"], "focus": face_focus_x(samples, run, threshold)}]
+        if run["label"] == FIT and camera_style_for(settings, profile) == FACE_CROP and samples:
+            # Full-screen crop that cuts to the main person (opt-in). People move
+            # fast in IRL footage, so faces are checked every FOLLOW_STEP seconds here.
+            dense = read_samples(source, start + run["start"], start + run["end"], FOLLOW_STEP)
+            for sample in dense:
+                sample["time"] = round(sample["time"] + run["start"], 3)
+            track = track_main_person(dense or samples, run, threshold, slice_width)
+            if track is None:
+                pieces = [{"start": run["start"], "end": run["end"], "focus": None}]
+                notes.append(f"{run['start']:.1f}-{run['end']:.1f} s shown whole: no single main person to follow.")
+            else:
+                pieces = [{"start": run["start"], "end": run["end"], "focus": track[0][1], "track": track,
+                           "face_rows": main_face_rows(dense or samples, run, threshold)}]
+        for piece in pieces:
+            plan = plan_for_label(run["label"], box_pixels, settings, source_width, source_height, piece["focus"],
+                                  face_pixels, profile)
+            if piece.get("track") and plan["mode"] == FACE_CROP:
+                add_follow_track(plan, piece["track"], source_width, piece.get("face_rows"))
+            if plan.get("note") and plan["note"] not in notes:
+                notes.append(plan["note"])
+            segments.append({"start": piece["start"], "end": piece["end"], "label": run["label"], "plan": plan})
 
     # How sure the detection is. A clip it is unsure about goes to the owner.
     confidence = 1.0

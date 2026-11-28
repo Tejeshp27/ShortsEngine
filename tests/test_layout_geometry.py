@@ -265,3 +265,55 @@ def test_facecam_zoom_changes_only_the_facecam_panel():
     assert frame.crop(box).tobytes() != before.crop(box).tobytes()      # the facecam zoomed
     game_box = (game["left"], game["top"], game["left"] + game["width"], game["top"] + game["height"])
     assert frame.crop(game_box).tobytes() == before.crop(game_box).tobytes()   # gameplay untouched
+
+
+def test_stack_filter_builds_a_full_size_frame():
+    """Golden finding: with no blurred background the first panel must sit on a 1080x1920 canvas."""
+    from src.video.clip_layout import build_video_filter, plan_stack
+    plan = plan_stack(1920, 1080, {"x": 1675, "y": 421, "width": 245, "height": 313}, LayoutSettings(),
+                      {"x": 1700, "y": 470, "width": 95, "height": 110}, text_heights=(133, 150))
+    graph = build_video_filter(plan, 30)
+    assert "pad=1080:1920:0:0:black" in graph and "overlay=0:864" in graph
+    assert plan["panels"][0]["height"] + plan["panels"][1]["height"] == 1920
+
+
+# ---------------------------------------------------------------------------
+# The research "stack" layout (docs/LAYOUT_RESEARCH.md): fills the screen,
+# face never cut or covered.
+# ---------------------------------------------------------------------------
+
+STACK_CASES = {
+    "jason (small frameless webcam, right edge)": ({"x": 1675, "y": 421, "width": 245, "height": 313},
+                                                   {"x": 1700, "y": 470, "width": 95, "height": 110}),
+    "adin (webcam at the very top)": ({"x": 0, "y": 0, "width": 588, "height": 312},
+                                      {"x": 250, "y": 60, "width": 85, "height": 100}),
+    "kai (bordered, mid-left)": ({"x": 0, "y": 420, "width": 400, "height": 235},
+                                 {"x": 140, "y": 540, "width": 56, "height": 72}),
+    "stable (bottom-left)": ({"x": 0, "y": 480, "width": 470, "height": 400},
+                             {"x": 160, "y": 560, "width": 80, "height": 100}),
+}
+
+
+@pytest.mark.parametrize("name", list(STACK_CASES))
+def test_stack_fills_the_screen_and_keeps_the_face_clear(name):
+    """Facecam fills the top 45%, gameplay the rest; the padded face is inside the crop and under no text."""
+    from src.video.clip_layout import plan_stack, text_covering_pictures, text_positions, verify_plan
+    box, face = STACK_CASES[name]
+    plan = plan_stack(1920, 1080, box, LayoutSettings(), face, text_heights=(133, 150))
+    verify_plan(plan, 1920, 1080, face)
+    camera, game = plan["panels"]
+    assert (camera["top"], camera["height"], camera["width"]) == (0, 864, 1080)
+    assert (game["top"], game["height"], game["width"]) == (864, 1056, 1080)
+    assert not plan["background"]                     # no blurred fill anywhere
+    positions = text_positions(plan, 133, 150)
+    assert text_covering_pictures(plan, positions, 133, 150) == []
+    assert contains(camera["crop"], padded_face(face, 1920, 1080))
+
+
+def test_stack_moves_the_hook_when_the_face_sits_high():
+    """A face at the top of its webcam leaves no room for the hook above it: the hook goes under the captions."""
+    from src.video.clip_layout import plan_stack, text_positions
+    box, face = STACK_CASES["adin (webcam at the very top)"]
+    plan = plan_stack(1920, 1080, box, LayoutSettings(), face, text_heights=(133, 150))
+    positions = text_positions(plan, 133, 150)
+    assert positions["hook_y"] > positions["caption_y"] > 0   # hook under the captions, over the game

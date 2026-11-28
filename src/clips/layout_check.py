@@ -241,7 +241,31 @@ def patch_mask(plan, panel):
     return keep
 
 
-def picture_match(output_frame, plan, source_frame):
+def text_mask(plan, panel, text_boxes):
+    """
+    Mark the comparison pixels hidden under text drawn ON the stream picture (stack layout).
+
+    Args:
+        plan (dict): The layout plan.
+        panel (dict): The stream picture's panel.
+        text_boxes (list[dict]): Screen rectangles of the hook and captions.
+
+    Returns:
+        numpy array or None: COMPARE_HEIGHT x COMPARE_WIDTH booleans (False under text),
+                             or None when no text sits on the picture.
+    """
+    if plan.get("gameplay_mode") != "stack" or not text_boxes:
+        return None
+    keep = np.ones((COMPARE_HEIGHT, COMPARE_WIDTH), dtype=bool)
+    for box in text_boxes:
+        top = int((box["top"] - panel["top"]) * COMPARE_HEIGHT / panel["height"])
+        bottom = int((box["bottom"] - panel["top"]) * COMPARE_HEIGHT / panel["height"]) + 1
+        if bottom > 0 and top < COMPARE_HEIGHT:
+            keep[max(0, top):min(COMPARE_HEIGHT, bottom), :] = False
+    return keep
+
+
+def picture_match(output_frame, plan, source_frame, text_boxes=None):
     """
     Compare the stream picture on screen with the whole source frame.
 
@@ -257,6 +281,9 @@ def picture_match(output_frame, plan, source_frame):
     panel = main_picture(plan)
     shown = output_frame[panel["top"]:panel["top"] + panel["height"], panel["left"]:panel["left"] + panel["width"]]
     keep = patch_mask(plan, panel)
+    under_text = text_mask(plan, panel, text_boxes)
+    if under_text is not None:
+        keep = under_text if keep is None else keep & under_text
     shown_small = small_gray(shown)
     # The part of the source the panel should show: the whole frame (or the
     # opted-in focus slice). Its pixels must match better than a zoomed copy.
@@ -565,7 +592,44 @@ def overlaps(first, second):
             and first["top"] < second["bottom"] and second["top"] < first["bottom"])
 
 
-def judge_face_frame(output_frame, source_frame, plan, detector, text_boxes):
+def judge_followed_face(source_faces, panel, seconds, text_boxes):
+    """
+    Judge a moving face_crop moment by geometry: is the followed (biggest) face inside the crop then?
+
+    In a crowd the biggest face ON SCREEN may be a bystander at the edge
+    (allowed to be cut in this opt-in layout), so the followed person is
+    checked from the source frame and the crop's position at that moment.
+
+    Args:
+        source_faces (list[dict]): Faces in the whole source frame (pixels: x, y, w, h).
+        panel (dict): The face_crop panel (with "track").
+        seconds (float): The moment, in clip seconds.
+        text_boxes (list[dict]): Screen rectangles of the text.
+
+    Returns:
+        dict: {"status": "whole" | "cut" | "covered", "faces": [the followed face on screen]}.
+    """
+    from src.video.clip_layout import track_x_at
+
+    main = source_faces[0]
+    for face in source_faces:
+        if face["w"] * face["h"] > main["w"] * main["h"]:
+            main = face
+    left = track_x_at(panel["track"], seconds)
+    width = panel["crop"]["width"]
+    scale = panel["width"] / width
+    shown = {"left": (main["x"] - left) * scale, "top": main["y"] * scale,
+             "right": (main["x"] + main["w"] - left) * scale, "bottom": (main["y"] + main["h"]) * scale}
+    # 8 source pixels of slack: the crop's position is rounded and the detector's box wobbles.
+    if main["x"] < left - 8 or main["x"] + main["w"] > left + width + 8:
+        return {"status": "cut", "faces": [shown]}
+    for box in text_boxes:
+        if overlaps(shown, box):
+            return {"status": "covered", "faces": [shown]}
+    return {"status": "whole", "faces": [shown]}
+
+
+def judge_face_frame(output_frame, source_frame, plan, detector, text_boxes, seconds=None):
     """
     Judge one moment: if the source shows a face, is it whole and uncovered on screen?
 
@@ -585,6 +649,9 @@ def judge_face_frame(output_frame, source_frame, plan, detector, text_boxes):
     if panel is None:
         return {"status": "skipped", "faces": []}
     crop = panel["crop"]
+    if panel.get("track"):
+        # A moving crop: look for the source's faces in the whole frame.
+        crop = {"x": 0, "y": crop["y"], "width": source_frame.shape[1], "height": crop["height"]}
     source_part = source_frame[crop["y"]:crop["y"] + crop["height"], crop["x"]:crop["x"] + crop["width"]]
     scale = panel["width"] / max(1, crop["width"])
     source_faces = []
@@ -593,11 +660,16 @@ def judge_face_frame(output_frame, source_frame, plan, detector, text_boxes):
             source_faces.append(face)
     if not source_faces:
         return {"status": "no_face", "faces": []}
+    if panel.get("track") and seconds is not None:
+        return judge_followed_face(source_faces, panel, seconds, text_boxes)
     faces = faces_on_screen(detector, output_frame, panel)
     if not faces:
         return {"status": "missed", "faces": []}
     main = largest(faces)
     sides = source_edge_sides(panel, source_frame.shape[1], source_frame.shape[0])
+    if panel.get("track"):
+        sides["left"] = False    # the moving crop's sides are ours
+        sides["right"] = False
     if not face_is_whole(main, panel, plan["mode"], sides):
         return {"status": "cut", "faces": faces}
     main = clip_to_panel(main, panel)
@@ -643,7 +715,7 @@ def face_timeline_check(output_path, source_path, source_start, layout, source_w
             seconds = round(frame_number / fps, 2)
             frame_number += 1
             plan = plan_at(layout, seconds)
-            result = judge_face_frame(output_frame, source_frame, plan, detector, text_for_plan(plan))
+            result = judge_face_frame(output_frame, source_frame, plan, detector, text_for_plan(plan), seconds)
             status = result["status"]
             if status in counts:
                 counts[status] += 1
@@ -718,10 +790,11 @@ def plan_problems(layout, source_width, source_height, positions_for_plan, safe_
     checks = []
     for plan in distinct_plans(layout):
         mode = plan["mode"]
-        focus = plan.get("gameplay_mode") == "focus"
+        focus = plan.get("gameplay_mode") in ("focus", "stack")
         if focus:
             checks.append({"name": "whole_picture", "passed": True,
-                           "detail": f"{mode}: focus mode (opted in for this streamer) cuts the gameplay sides"})
+                           "detail": f"{mode}: {plan['gameplay_mode']} mode (opted in for this streamer) "
+                                     "cuts the gameplay sides"})
         elif mode != FACE_CROP:
             whole = shows_whole_frame(plan, source_width, source_height)
             detail = f"{mode}: the complete {source_width}x{source_height} frame is on screen"
@@ -803,7 +876,7 @@ def check_layout(output_path, source_path, source_start, layout, source_width, s
             checks.append({"name": "frames_read", "passed": False, "detail": f"{name}: could not read the frames"})
             continue
         if plan["mode"] != FACE_CROP:
-            match = picture_match(output_frame, plan, source_frame)
+            match = picture_match(output_frame, plan, source_frame, row["text"])
             row["results"].append(f"picture match {match['match']:.2f} (zoomed {match['zoomed']:.2f})")
             checks.append({"name": "whole_picture", "passed": match["passed"],
                            "detail": f"{name} ({seconds:.1f} s): shown picture vs whole source frame "

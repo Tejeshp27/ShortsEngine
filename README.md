@@ -239,7 +239,10 @@ second, text inside the platforms' safe zone) and saves a contact sheet next to 
 video (`<video>.layout.png`, also on the video page) plus `<video>.qa.json`; any
 failure marks the clip "needs review". A golden test set of 14 real clips with
 known correct layouts (`tests/golden/`, `pytest -m golden`) proves it, and a
-deliberately broken render fails it. The plan behind this is
+deliberately broken render fails it. Since 2026-11-27 every streamer uses the
+research layouts ([docs/LAYOUT_RESEARCH.md](docs/LAYOUT_RESEARCH.md)): gameplay
+fills the screen with the facecam big on top ("stack"), and IRL parts follow the
+main person full-screen, as the most-viewed clips do. The face is never cut. The plan behind this is
 [docs/CLIP_MASTER_PLAN.md](docs/CLIP_MASTER_PLAN.md). Details:
 [layouts](docs/stream-clips.md#layouts--the-whole-stream-is-never-cropped-2026-11-27).
 

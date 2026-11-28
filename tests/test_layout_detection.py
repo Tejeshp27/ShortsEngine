@@ -209,3 +209,28 @@ def test_a_layout_chosen_on_the_review_page_wins(tmp_path, monkeypatch):
     assert detected["mode"] == "split"
     forced = facecam.plan_clip_layout("clip.mp4", 0.0, 20.0, 1920, 1080, "kai", settings, "fit")
     assert forced["mode"] == "fit" and "by hand" in forced["reason"] and forced["confidence"] == 1.0
+
+
+def test_follow_crop_tracks_one_person_and_refuses_a_crowd():
+    """Golden finding (Jason in a crowd): when the biggest face changes every half second there is
+    no main person, so the moving crop is refused (whole picture); one steady person is followed."""
+    run = {"start": 0.0, "end": 6.0}
+    walker = []
+    for number in range(12):
+        walker.append(sample(number * 0.5, [webcam_face(x=0.30 + 0.01 * number, w=0.08, h=0.3)]))
+    track = facecam.track_main_person(walker, run, 0.2, 0.3164)
+    assert track is not None and track[0][1] < track[-1][1]          # pans with the person
+    crowd = []
+    for number in range(12):
+        x = 0.1 if number % 2 == 0 else 0.7
+        crowd.append(sample(number * 0.5, [webcam_face(x=x, w=0.08, h=0.3), webcam_face(x=0.8 - x, w=0.07, h=0.28)]))
+    assert facecam.track_main_person(crowd, run, 0.2, 0.3164) is None
+
+
+def test_moving_crop_formula_matches_the_python_rule():
+    """The FFmpeg time formula and the checker's track_x_at give the same left edge."""
+    from src.video.clip_layout import track_expression, track_x_at
+    points = [(0.5, 100), (2.5, 300), (2.55, 900)]
+    formula = track_expression(points)
+    assert formula.startswith("if(lt(t,0.50),100,")
+    assert track_x_at(points, 1.5) == 200 and track_x_at(points, 3.0) == 900 and track_x_at(points, 0.0) == 100

@@ -552,7 +552,7 @@ def run_timeline(tmp_path, monkeypatch, statuses):
     plan, _, _ = split_plan_and_frames()
     remaining = list(statuses)
 
-    def fake_judge(output_frame, source_frame, plan, detector, text_boxes):
+    def fake_judge(output_frame, source_frame, plan, detector, text_boxes, seconds=None):
         """Give the next pretend result (whole once the list runs out)."""
         status = "whole"
         if remaining:

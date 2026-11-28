@@ -43,7 +43,7 @@ GOLDEN_PRESET = "veryfast"
 # Test captions: one word every this many seconds, so caption placement is checked.
 TEST_WORD_SECONDS = 0.5
 TEST_WORDS = ["GOLDEN", "TEST", "CAPTIONS", "STAY", "IN", "THE", "SAFE", "ZONE"]
-REQUIRED_KEYS = ("name", "streamer", "make", "expect")
+REQUIRED_KEYS = ("name", "streamer", "expect")
 
 
 # ---------------------------------------------------------------------------
@@ -70,6 +70,8 @@ def load_cases(path=EXPECTED_FILE):
         for key in REQUIRED_KEYS:
             if key not in case:
                 raise ValueError(f"{path}: case {case.get('name', '?')} needs '{key}'.")
+        if "make" not in case and "source" not in case:
+            raise ValueError(f"{path}: case {case['name']} needs 'make' or 'source'.")
         if case["name"] in names:
             raise ValueError(f"{path}: the case name {case['name']} is used twice.")
         names.append(case["name"])
@@ -82,12 +84,12 @@ def source_path(case):
     Where a case's source video lives.
 
     Args:
-        case (dict): One case.
+        case (dict): One case; "source" names another case whose video it reuses.
 
     Returns:
         Path: tests/golden/sources/<name>.mp4.
     """
-    return SOURCES_FOLDER / f"{case['name']}.mp4"
+    return SOURCES_FOLDER / f"{case.get('source') or case['name']}.mp4"
 
 
 def case_length(case):
@@ -100,6 +102,11 @@ def case_length(case):
     Returns:
         float: Seconds.
     """
+    if case.get("source"):
+        # A case that reuses another case's video has that case's length.
+        for other in load_cases()["cases"]:
+            if other["name"] == case["source"]:
+                return case_length(other)
     make = case["make"]
     if "join" in make:
         total = 0.0
@@ -180,6 +187,8 @@ def make_source(case, overwrite=False):
         dict: {"name", "path", "status": "exists" | "made" | "missing footage", "detail"}.
     """
     output = source_path(case)
+    if case.get("source"):
+        return {"name": case["name"], "path": str(output), "status": "reuses " + case["source"], "detail": ""}
     if output.is_file() and not overwrite:
         return {"name": case["name"], "path": str(output), "status": "exists", "detail": ""}
     make = case["make"]
@@ -322,6 +331,27 @@ def golden_settings(profiles_directory):
     return load_clip_settings(config)
 
 
+def apply_profile_choices(profiles, case):
+    """
+    Give the case's streamer the layout choices the case tests (e.g. gameplay_mode: stack).
+
+    The webcam box is still detected (or taken from the saved profile); only the
+    owner-style choices are set, the way they would be in streamers/<name>.yaml.
+
+    Args:
+        profiles (str): The temporary profiles folder.
+        case (dict): The case; "profile_choices" holds the choices (may be absent).
+    """
+    from src.clips import facecam
+
+    choices = case.get("profile_choices")
+    if not choices:
+        return
+    profile = facecam.load_profile(profiles, case["streamer"]) or {"username": case["streamer"], "facecam": None}
+    profile.update(choices)
+    facecam.save_profile(profiles, profile)
+
+
 def pretend_caption_words(duration):
     """
     Make pretend caption words, one every TEST_WORD_SECONDS, so caption placement is checked.
@@ -392,6 +422,7 @@ def run_case(case, tolerance=1.5, min_segment=2.0, output_folder=OUTPUT_FOLDER):
             saved = Path("streamers") / f"{case['streamer']}.yaml"
             if saved.is_file():
                 shutil.copy(saved, Path(profiles) / saved.name)
+        apply_profile_choices(profiles, case)
         settings = golden_settings(profiles)
         layout = facecam.plan_clip_layout(str(source), 0.0, duration, details["width"], details["height"],
                                           case["streamer"], settings)

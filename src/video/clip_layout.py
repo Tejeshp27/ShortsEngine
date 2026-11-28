@@ -117,6 +117,11 @@ FACE_CROP = "face_crop"
 # cuts the sides off the gameplay to make it bigger (the face is never cut).
 GAMEPLAY_FULL = "full"
 GAMEPLAY_FOCUS = "focus"
+# "stack" (OPT-IN per streamer): the layout the most-viewed gameplay clips use
+# (docs/LAYOUT_RESEARCH.md): the facecam cut around the face and filling the
+# top ~45% of the screen, the gameplay cut to fill the rest (its sides are
+# cut off), the caption on the seam. No blurred fill. The face is never cut.
+GAMEPLAY_STACK = "stack"
 
 
 class LayoutError(ValueError):
@@ -542,6 +547,189 @@ def facecam_patch(box, gameplay):
     return {"x": x, "y": y, "width": max(2, width), "height": max(2, height)}
 
 
+# stack: the hook sits at the very top of the safe zone, so the face has the
+# most room between it and the captions on the seam.
+STACK_HOOK_Y = 200
+
+
+def stack_text_rows(face_height, caption_height=CAPTION_BLOCK_HEIGHT, hook_height=HOOK_BLOCK_HEIGHT,
+                    hook_below=False, captions_below=False):
+    """
+    Where the hook and captions go in the stack layout, and the rows left for the face.
+
+    The captions sit on the seam between the facecam and the gameplay. The
+    hook sits at the top (just under the apps' tabs) — or, when the face is
+    too close to the top of the webcam for that, just under the captions,
+    over the gameplay. The face must fit in the rows between the text.
+
+    Args:
+        face_height (int): Height of the facecam panel (the seam's height).
+        caption_height (float): Caption line height.
+        hook_height (float): Hook block height.
+        hook_below (bool): Put the hook under the captions instead of at the top.
+        captions_below (bool): Put the captions just under the seam (over the game)
+                               instead of on it, when the face reaches the seam.
+
+    Returns:
+        dict: {"hook_y", "caption_y", "window_top", "window_bottom", "hook_below",
+               "captions_below"} in screen pixels.
+
+    Example:
+        stack_text_rows(864) → hook at 200, captions at 864, the face between rows 293 and 780.
+    """
+    caption_y = face_height
+    window_bottom = int(caption_y - caption_height / 2 - TEXT_GAP)
+    if captions_below:
+        caption_y = int(face_height + TEXT_GAP + caption_height / 2)
+        window_bottom = face_height - 2
+    if hook_below:
+        hook_y = int(caption_y + caption_height / 2 + TEXT_GAP + hook_height / 2)
+        window_top = int(TEXT_TOP_LIMIT - hook_height / 2)
+    else:
+        hook_y = STACK_HOOK_Y
+        window_top = int(hook_y + hook_height / 2 + TEXT_GAP)
+    return {"hook_y": hook_y, "caption_y": caption_y, "window_top": window_top,
+            "window_bottom": window_bottom, "hook_below": hook_below, "captions_below": captions_below}
+
+
+def stack_face_crop(box, face, source_width, source_height, panel_width, panel_height, window, max_zoom):
+    """
+    Choose the part of the stream shown in the stack layout's facecam panel.
+
+    The crop has the panel's shape, so the webcam fills the panel (no blur):
+      1. it is the widest piece of the webcam box with that shape (only the
+         webcam is shown, enlarged as top clips do);
+      2. it is made bigger (less zoom) when the face would not fit between
+         the hook and the captions, or the zoom would pass max_zoom — then it
+         reaches a little into the stream around the webcam;
+      3. it is placed so the face sits between the hook and the captions,
+         and it always holds the face plus FACE_PADDING.
+
+    Args:
+        box (dict): Webcam box in stream pixels {"x", "y", "width", "height"}.
+        face (dict or None): The face area in stream pixels (None = upper middle of the box).
+        source_width (int): Stream width.
+        source_height (int): Stream height.
+        panel_width (int): Facecam panel width (1080).
+        panel_height (int): Facecam panel height.
+        window (tuple): (top, bottom) panel rows the face must stay between.
+        max_zoom (float): Never enlarge more than this.
+
+    Returns:
+        dict: The crop {"x", "y", "width", "height"} in stream pixels (even numbers).
+
+    Example:
+        Jason's 245x313 webcam, 1080x864 panel → a 245x196 crop of the webcam, enlarged 4.4x.
+    """
+    shape = panel_width / panel_height
+    if face is None:
+        face = {"x": box["x"] + box["width"] * 0.3, "y": box["y"] + box["height"] * 0.2,
+                "width": box["width"] * 0.4, "height": box["height"] * 0.5}
+    padded = padded_face(face, source_width, source_height)
+    # The padded face fills 90% of the space between the texts: the slack keeps
+    # small movements and rounding from touching the text.
+    window_height = max(40, (window[1] - window[0]) * 0.9)
+    # 1. The widest piece of the webcam with the panel's shape.
+    crop_width = min(box["width"], box["height"] * shape)
+    # 2. Less zoom when the face would not fit the window, or the zoom is too strong.
+    # (The padded face is fitted, so normal head movement stays clear of the text.)
+    crop_width = max(crop_width, padded["height"] * panel_height / window_height * shape,
+                     panel_width / max_zoom, padded["width"] * 1.05)
+    crop_width = min(crop_width, source_width, source_height * shape)
+    crop_height = crop_width / shape
+    # 3. Place the face's centre at the window's centre; stay in the webcam box if it fits.
+    window_center = (window[0] + window[1]) / 2 / panel_height
+    left = padded["x"] + padded["width"] / 2 - crop_width / 2
+    top = padded["y"] + padded["height"] / 2 - crop_height * window_center
+    area = {"x": 0, "y": 0, "width": source_width, "height": source_height}
+    if crop_width <= box["width"] and crop_height <= box["height"]:
+        area = box
+    left = keep_between(left, area["x"], area["x"] + area["width"] - crop_width)
+    top = keep_between(top, area["y"], area["y"] + area["height"] - crop_height)
+    # Moving the crop inside the box/picture must not push the face out of it.
+    left = keep_between(left, padded["x"] + padded["width"] - crop_width, padded["x"])
+    top = keep_between(top, padded["y"] + padded["height"] - crop_height, padded["y"])
+    left = keep_between(left, 0, source_width - crop_width)
+    top = keep_between(top, 0, source_height - crop_height)
+    return clamp_box({"x": left, "y": top, "width": crop_width, "height": crop_height},
+                     source_width, source_height)
+
+
+def plan_stack(source_width, source_height, facecam, layout_settings, face=None, hide_facecam=None,
+               text_heights=None):
+    """
+    Plan the OPT-IN stack layout: facecam filling the top, gameplay filling the bottom.
+
+    What the most-viewed gameplay clips look like (docs/LAYOUT_RESEARCH.md):
+    no blurred fill; the face big on top; the game below with its sides cut
+    off; one or two caption words on the seam. Worked example (1920x1080
+    stream, stack_face_share 0.45): facecam panel 1080x864, gameplay panel
+    1080x1056 cut from the middle 1104x1080 of the stream (57% of its width).
+
+    Args:
+        source_width (int): Stream width.
+        source_height (int): Stream height.
+        facecam (dict): Webcam box in stream pixels.
+        layout_settings (LayoutSettings): stack_face_share, stack_max_zoom, hide_facecam_in_gameplay.
+        face (dict or None): The face area in stream pixels.
+        hide_facecam (bool or None): Blur the webcam if it is inside the gameplay part shown.
+        text_heights (tuple or None): (caption height, hook height) as drawn.
+
+    Returns:
+        dict: {"mode": "split", "gameplay_mode": "stack", "panels": [facecam, gameplay],
+               "face_on_screen", "patch", "hide_facecam", "background": False}.
+    """
+    caption_height, hook_height = text_heights or (CAPTION_BLOCK_HEIGHT, HOOK_BLOCK_HEIGHT)
+    face_height = round_to_even(OUTPUT_HEIGHT * layout_settings.stack_face_share)
+    game_height = OUTPUT_HEIGHT - face_height
+    box = clamp_box(facecam, source_width, source_height)
+    # Try the text arrangements in order: the hook under the captions first (it
+    # gives the face the whole top of the screen, so a streamer sitting up never
+    # runs into the hook — golden case "jason_watching_a_stream"), then the hook
+    # on top, then the captions below the seam too.
+    # Best: the face stays clear of all text AND the crop shows only the webcam;
+    # next best: the face stays clear of the text; otherwise the last one.
+    chosen = None
+    clear = None
+    for hook_below, captions_below in ((True, False), (False, False), (True, True)):
+        rows = stack_text_rows(face_height, caption_height, hook_height, hook_below, captions_below)
+        crop = stack_face_crop(box, face, source_width, source_height, OUTPUT_WIDTH, face_height,
+                               (rows["window_top"], rows["window_bottom"]), layout_settings.stack_max_zoom)
+        option = (rows, crop)
+        if face is None:
+            chosen = option
+            break
+        camera = make_panel("facecam", crop, 0, 0, OUTPUT_WIDTH, face_height)
+        shown = box_on_screen(padded_face(face, source_width, source_height), camera)
+        fits = shown["top"] >= rows["window_top"] - 2 and shown["bottom"] <= rows["window_bottom"] + 2
+        if fits and clear is None:
+            clear = option
+        if fits and overlap_share(crop, box) >= 0.97:
+            chosen = option
+            break
+    if chosen is None:
+        chosen = clear or option
+    rows, crop = chosen
+    camera = make_panel("facecam", crop, 0, 0, OUTPUT_WIDTH, face_height)
+    game_width = round_to_even(min(source_width, source_height * OUTPUT_WIDTH / game_height))
+    game_crop_height = round_to_even(min(source_height, game_width * game_height / OUTPUT_WIDTH))
+    game_crop = {"x": round_to_even((source_width - game_width) / 2),
+                 "y": round_to_even((source_height - game_crop_height) / 2),
+                 "width": game_width, "height": game_crop_height}
+    gameplay = make_panel("gameplay", game_crop, 0, face_height, OUTPUT_WIDTH, game_height)
+    if hide_facecam is None:
+        hide_facecam = layout_settings.hide_facecam_in_gameplay
+    patch = None
+    if hide_facecam:
+        patch = facecam_patch(box, gameplay)
+    face_on_screen = None
+    if face is not None:
+        face_on_screen = box_on_screen(face, camera)
+    return {"mode": SPLIT, "gameplay_mode": GAMEPLAY_STACK, "panels": [camera, gameplay], "background": False,
+            "hide_facecam": patch is not None, "patch": patch, "face_on_screen": face_on_screen,
+            "text_rows": rows}
+
+
 def plan_face_crop(source_width, source_height, focus_x):
     """
     Plan the OPT-IN face_crop layout: a full-height tall slice around the person.
@@ -563,6 +751,94 @@ def plan_face_crop(source_width, source_height, focus_x):
     crop = {"x": left, "y": 0, "width": width, "height": round_to_even(source_height)}
     picture = make_panel("picture", crop, 0, 0, OUTPUT_WIDTH, OUTPUT_HEIGHT)
     return {"mode": FACE_CROP, "panels": [picture], "background": False}
+
+
+def track_x_at(points, seconds):
+    """
+    Find a moving crop's left edge at a moment (the same straight-line rule as track_expression()).
+
+    Args:
+        points (list[tuple]): (seconds, x pixels) in time order.
+        seconds (float): The moment.
+
+    Returns:
+        float: The left edge in stream pixels.
+    """
+    if seconds <= points[0][0]:
+        return points[0][1]
+    for number in range(1, len(points)):
+        start_time, start_x = points[number - 1]
+        end_time, end_x = points[number]
+        if seconds < end_time:
+            span = max(0.01, end_time - start_time)
+            return start_x + (end_x - start_x) * (seconds - start_time) / span
+    return points[-1][1]
+
+
+# face_crop text rows: low (the usual spot, under the face) or high (when the face sits low).
+FACE_CROP_HIGH_HOOK_Y = 200
+FACE_CROP_HIGH_CAPTION_Y = 380
+
+
+def add_follow_track(plan, track, source_width, face_rows=None):
+    """
+    Make a face_crop plan's slice move with the main person (a smooth pan).
+
+    Args:
+        plan (dict): A face_crop plan.
+        track (list[tuple]): (clip seconds, centre as a share of the frame width),
+                             in time order; a jump between two close times is a cut.
+        source_width (int): Stream width.
+        face_rows (tuple or None): (top, bottom) of the main face across the range, as
+            shares of the frame height. When the face reaches the lower text rows,
+            the hook and captions go to the top of the screen instead.
+
+    Returns:
+        dict: The plan with panel["track"] = [(seconds, crop x in pixels), ...].
+    """
+    panel = plan["panels"][0]
+    width = panel["crop"]["width"]
+    points = []
+    for seconds, center in track:
+        left = keep_between(source_width * center - width / 2, 0, source_width - width)
+        points.append((round(seconds, 2), int(left)))
+    if points:
+        panel["crop"]["x"] = round_to_even(points[0][1])
+        panel["track"] = points
+    if face_rows is not None:
+        face_top = face_rows[0] * OUTPUT_HEIGHT
+        face_bottom = face_rows[1] * OUTPUT_HEIGHT
+        low_text_top = FACE_CROP_HOOK_Y - HOOK_BLOCK_HEIGHT / 2
+        high_text_bottom = FACE_CROP_HIGH_CAPTION_Y + CAPTION_BLOCK_HEIGHT / 2 + TEXT_GAP
+        if face_bottom > low_text_top and face_top > high_text_bottom:
+            plan["text_rows"] = {"hook_y": FACE_CROP_HIGH_HOOK_Y, "caption_y": FACE_CROP_HIGH_CAPTION_Y}
+    return plan
+
+
+def track_expression(points):
+    """
+    Write a moving crop's left edge as an FFmpeg formula of the time t.
+
+    Between two points the edge moves in a straight line (a smooth pan);
+    before the first and after the last it stays still.
+
+    Args:
+        points (list[tuple]): (seconds, x pixels) in time order.
+
+    Returns:
+        str: e.g. "if(lt(t,1.00),400,if(lt(t,2.00),400+(520-400)*(t-1.00)/1.00,520))".
+
+    Example:
+        track_expression([(0, 100), (2, 300)]) → "if(lt(t,0.00),100,if(lt(t,2.00),100+(300-100)*(t-0.00)/2.00,300))"
+    """
+    text = str(points[-1][1])
+    for number in range(len(points) - 1, 0, -1):
+        start_time, start_x = points[number - 1]
+        end_time, end_x = points[number]
+        span = max(0.01, end_time - start_time)
+        moving = f"{start_x}+({end_x}-{start_x})*(t-{start_time:.2f})/{span:.2f}"
+        text = f"if(lt(t,{end_time:.2f}),{moving},{text})"
+    return f"if(lt(t,{points[0][0]:.2f}),{points[0][1]},{text})"
 
 
 def clamp_box(box, source_width, source_height):
@@ -587,7 +863,7 @@ def clamp_box(box, source_width, source_height):
 
 
 def plan_for_mode(mode, source_width, source_height, layout_settings, facecam=None, focus_x=0.5,
-                  face=None, gameplay_mode=GAMEPLAY_FULL, hide_facecam=None, text_band=None):
+                  face=None, gameplay_mode=GAMEPLAY_FULL, hide_facecam=None, text_band=None, text_heights=None):
     """
     Build the plan for one layout name, and check it keeps every layout rule.
 
@@ -602,6 +878,7 @@ def plan_for_mode(mode, source_width, source_height, layout_settings, facecam=No
         gameplay_mode (str): "full" or the opt-in "focus" (split only).
         hide_facecam (bool or None): Blur the small webcam in the gameplay (None = channel setting).
         text_band (int or None): Height the split band needs for the text drawn (split only).
+        text_heights (tuple or None): (caption height, hook height) as drawn (stack only).
 
     Returns:
         dict: A plan. "split" without a facecam, or with a source too tall
@@ -612,7 +889,9 @@ def plan_for_mode(mode, source_width, source_height, layout_settings, facecam=No
     """
     plan = None
     note = ""
-    if mode == SPLIT and facecam is not None:
+    if mode == SPLIT and facecam is not None and gameplay_mode == GAMEPLAY_STACK:
+        plan = plan_stack(source_width, source_height, facecam, layout_settings, face, hide_facecam, text_heights)
+    elif mode == SPLIT and facecam is not None:
         plan = plan_split(source_width, source_height, facecam, layout_settings, face, gameplay_mode, hide_facecam,
                           text_band)
         if plan is None:
@@ -663,7 +942,7 @@ def verify_plan(plan, source_width, source_height, face=None):
             problems.append(f"the {panel['role']} panel uses pixels outside the stream picture")
         if aspect_error(panel) > MAX_SHAPE_ERROR:
             problems.append(f"the {panel['role']} panel is stretched or squashed")
-    cropping_allowed = plan["mode"] == FACE_CROP or plan.get("gameplay_mode") == GAMEPLAY_FOCUS
+    cropping_allowed = plan["mode"] == FACE_CROP or plan.get("gameplay_mode") in (GAMEPLAY_FOCUS, GAMEPLAY_STACK)
     if not cropping_allowed and not shows_whole_frame(plan, source_width, source_height):
         problems.append("the stream picture is cropped (part of the frame is not on screen)")
     camera = facecam_panel(plan)
@@ -808,6 +1087,16 @@ def text_covering_pictures(plan, positions, caption_height=CAPTION_BLOCK_HEIGHT,
     problems = []
     if plan["mode"] == FACE_CROP:
         return problems
+    if plan.get("gameplay_mode") == GAMEPLAY_STACK:
+        # In the stack layout text sits on the pictures by design (as in the
+        # most-viewed clips); it must only stay off the streamer's face.
+        face = plan.get("face_on_screen")
+        if face is None:
+            return problems
+        for block in text_blocks(positions, caption_height, hook_height):
+            if min(block["bottom"], face["bottom"]) - max(block["top"], face["top"]) > 0:
+                problems.append(f"{block['name']} cover the face")
+        return problems
     for block in text_blocks(positions, caption_height, hook_height):
         for panel in plan["panels"]:
             overlap = min(block["bottom"], panel["top"] + panel["height"]) - max(block["top"], panel["top"])
@@ -838,6 +1127,11 @@ def text_positions(plan, caption_height=CAPTION_BLOCK_HEIGHT, hook_height=HOOK_B
     Returns:
         dict: {"hook_y": pixels, "caption_y": pixels} (centre heights).
     """
+    if plan.get("gameplay_mode") == GAMEPLAY_STACK:
+        chosen = plan.get("text_rows", {})
+        rows = stack_text_rows(facecam_panel(plan)["height"], caption_height, hook_height,
+                               chosen.get("hook_below", False), chosen.get("captions_below", False))
+        return {"hook_y": rows["hook_y"], "caption_y": rows["caption_y"]}
     if plan["mode"] == SPLIT:
         camera = facecam_panel(plan)
         gameplay = main_picture(plan)
@@ -849,6 +1143,8 @@ def text_positions(plan, caption_height=CAPTION_BLOCK_HEIGHT, hook_height=HOOK_B
             hook_y = gameplay["top"] + gameplay["height"] + TEXT_GAP + hook_height / 2
         return {"hook_y": int(hook_y), "caption_y": int(caption_y)}
     if plan["mode"] == FACE_CROP:
+        if plan.get("text_rows"):
+            return dict(plan["text_rows"])
         return {"hook_y": FACE_CROP_HOOK_Y, "caption_y": FACE_CROP_CAPTION_Y}
     picture = main_picture(plan)
     hook_y = picture["top"] - TEXT_GAP - hook_height / 2
@@ -883,10 +1179,13 @@ def plan_key(plan):
         plan (dict): A layout plan.
 
     Returns:
-        str: "split", "fit" (also for "full") or "face_crop".
+        str: "split", "fit" (also for "full"), or "face_crop@<x>" — face_crop
+             pieces aimed at different places are different pictures.
     """
     if plan["mode"] == FULL:
         return FIT
+    if plan["mode"] == FACE_CROP:
+        return f"{FACE_CROP}@{plan['panels'][0]['crop']['x']}"
     return plan["mode"]
 
 
@@ -962,7 +1261,12 @@ def panel_steps(panel):
     """
     crop = panel["crop"]
     # For the whole-frame panels this "crop" keeps every pixel (it changes nothing).
-    steps = f"crop={crop['width']}:{crop['height']}:{crop['x']}:{crop['y']},"
+    left = crop["x"]
+    if panel.get("track"):
+        # A moving crop (face_crop following the main person): the left edge is a
+        # formula of the time t, in quotes so its commas stay inside it.
+        left = "'" + track_expression(panel["track"]) + "'"
+    steps = f"crop={crop['width']}:{crop['height']}:{left}:{crop['y']},"
     heavy = panel["zoom"] >= HEAVY_ENLARGE
     if heavy:
         steps += CLEANUP_FILTER + ","
@@ -1022,6 +1326,16 @@ def plan_chain(plan, input_label, prefix, blur, darken):
             picture = f"{prefix}patched"
         if current is None:
             current = picture
+            covers_screen = (panel["left"] == 0 and panel["top"] == 0 and panel["width"] == OUTPUT_WIDTH
+                             and panel["height"] == OUTPUT_HEIGHT)
+            if not covers_screen:
+                # No blurred background (stack): place the first panel on a full-size
+                # black canvas, or the frame would be only that panel's size.
+                # pad=W:H:X:Y grows the picture to W x H with it at X,Y.
+                canvas = f"{prefix}canvas"
+                text += (f"[{picture}]pad={OUTPUT_WIDTH}:{OUTPUT_HEIGHT}:{panel['left']}:{panel['top']}:black"
+                         f"[{canvas}];")
+                current = canvas
             continue
         layer = f"{prefix}l{number}"
         # overlay=X:Y puts the panel on top of what is there, its corner at X,Y.

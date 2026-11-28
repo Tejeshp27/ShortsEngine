@@ -19,6 +19,10 @@ def test_expected_yaml_parses_and_every_case_is_complete():
         for want in case["expect"]:
             for layout in str(want["layout"]).split("|"):
                 assert layout in ("split", "fit", "full", "face_crop")
+        if "source" in case:
+            assert golden.source_path(case).name == case["source"] + ".mp4"
+        for key in (case.get("profile_choices") or {}):
+            assert key in ("gameplay_mode", "camera_only_style", "hide_facecam_in_gameplay")
 
 
 def test_repeated_or_incomplete_cases_are_refused(tmp_path):
@@ -76,3 +80,38 @@ def test_pretend_captions_cover_the_clip():
     """One test word every half second, ending before the clip does."""
     words = golden.pretend_caption_words(10.0)
     assert len(words) == 19 and words[0]["start"] == 0.2 and words[-1]["end"] < 10.0
+
+
+def test_model_benchmark_counts_a_moment_found_by_overlap():
+    """A nominated window sharing 8+ seconds with a proven moment finds it."""
+    from src.clips.model_benchmark import found_moments, model_settings
+    moments = [{"start": 100, "end": 130, "views": 5}, {"start": 400, "end": 420, "views": 9}]
+    windows = [{"start": 110, "end": 150}, {"start": 415, "end": 440}]
+    assert found_moments(moments, windows) == [moments[0]]          # 20 s vs 5 s of overlap
+    assert model_settings("claude-fable-5-2:low") == ("claude-fable-5-2", "low")
+    assert model_settings("claude-haiku-4-5") == ("claude-haiku-4-5", None)
+
+
+def test_layout_study_classifies_pieces():
+    """No edges = full frame; a picture between fill = one on fill; two filled pictures = stacked."""
+    from src.clips.layout_research import classify_from_pieces
+    assert classify_from_pieces([{"top": 0.0, "bottom": 1.0, "detail": 1.0, "dark": False}])[0] == "full_frame"
+    on_fill = [{"top": 0.0, "bottom": 0.34, "detail": 0.1, "dark": False},
+               {"top": 0.34, "bottom": 0.66, "detail": 1.0, "dark": False},
+               {"top": 0.66, "bottom": 1.0, "detail": 0.1, "dark": False}]
+    assert classify_from_pieces(on_fill)[0] == "one_on_fill"
+    stacked = [{"top": 0.0, "bottom": 0.45, "detail": 0.8, "dark": False},
+               {"top": 0.45, "bottom": 1.0, "detail": 1.0, "dark": False}]
+    assert classify_from_pieces(stacked)[0] == "split_filled"
+
+
+def test_within_channel_comparison_counts_wins():
+    """Inside each channel, the layout with the higher median relative views wins."""
+    from src.clips.layout_research import within_channel_layouts
+    rows = []
+    for value in (2.0, 2.2, 1.8):
+        rows.append({"channel": "a", "layout": "split_filled", "relative_views": value})
+    for value in (0.8, 1.0, 0.9):
+        rows.append({"channel": "a", "layout": "one_on_fill", "relative_views": value})
+    result = within_channel_layouts(rows)
+    assert result["split_filled vs one_on_fill"] == {"split_filled": 1, "one_on_fill": 0, "channels": 1}

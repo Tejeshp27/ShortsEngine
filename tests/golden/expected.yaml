@@ -165,3 +165,88 @@ cases:
     expect:
       - {layout: full, from: 0, to: 20}
     note: "Gameplay with the webcam covered (as when a streamer hides it): no face, the whole frame."
+
+  # --- Research layouts (docs/LAYOUT_RESEARCH.md): OPT-IN per streamer in streamers/<name>.yaml.
+  # They fill the screen like the most-viewed clips; the face must still never be cut
+  # and no text may cover it.
+  - name: jason_stack
+    covers: "1, 3 (stack)"
+    streamer: jasontheween
+    source: jason_corner_cutout
+    profile: fresh
+    profile_choices: {gameplay_mode: stack}
+    expect:
+      - {layout: split, from: 0, to: 20}
+    facecam: {left_min: 0.6}
+    note: "Stack: Jason's small frameless webcam enlarged to fill the top 45%, gameplay filling the bottom."
+
+  - name: kai_stack
+    covers: "2 (stack)"
+    streamer: kaicenat
+    source: kai_left_border_with_chat
+    profile: fresh
+    profile_choices: {gameplay_mode: stack}
+    expect:
+      - {layout: split, from: 0, to: 20}
+    note: "Stack with a bordered webcam that sits on a chat panel."
+
+  - name: adin_stack
+    covers: "2 (stack)"
+    streamer: adinross
+    source: adin_top_left_border
+    profile: fresh
+    profile_choices: {gameplay_mode: stack}
+    expect:
+      - {layout: split, from: 0, to: 20}
+    note: "Stack with a webcam at the very top of the stream (the hook moves under the captions)."
+
+  - name: stable_stack
+    covers: "1 (stack)"
+    streamer: stableronaldo
+    source: stable_busy_game_faces
+    profile: fresh
+    profile_choices: {gameplay_mode: stack}
+    expect:
+      - {layout: split, from: 0, to: 20}
+    note: "Stack with huge game faces in the gameplay."
+
+  - name: jason_irl_face_crop
+    covers: "4 (face_crop)"
+    streamer: jasontheween
+    source: jason_irl
+    profile: fresh
+    profile_choices: {camera_only_style: face_crop}
+    expect:
+      - {layout: "face_crop|fit", from: 0, to: 20}
+    note: "IRL crowd: full-screen crop around the people, or the whole picture when they are spread too wide."
+
+  - name: lacy_irl_face_crop
+    covers: "4, 7 (face_crop)"
+    streamer: lacy
+    source: lacy_irl_close_up
+    profile: fresh
+    profile_choices: {camera_only_style: face_crop}
+    expect:
+      - {layout: "face_crop|fit", from: 0, to: 20}
+    note: "IRL close-ups filling the screen."
+
+  - name: switch_stack_to_face_crop
+    covers: "6 (stack + face_crop)"
+    streamer: jasontheween
+    source: switch_gameplay_to_irl
+    profile: fresh
+    profile_choices: {gameplay_mode: stack, camera_only_style: face_crop}
+    expect:
+      - {layout: split, from: 0, to: 12}
+      - {layout: "face_crop|fit", from: 12, to: 24}
+    note: "Both research layouts in one clip, switching on the cut."
+
+  - name: lacy_irl_one_person
+    covers: "4 (face_crop follow)"
+    streamer: lacy
+    make: {from: clip_7855.mp4, start: 72, seconds: 16}
+    profile: fresh
+    profile_choices: {camera_only_style: face_crop}
+    expect:
+      - {layout: "face_crop|fit", from: 0, to: 16}
+    note: "One person close to the camera: the full-screen crop follows them (moving crop); the face is never cut."

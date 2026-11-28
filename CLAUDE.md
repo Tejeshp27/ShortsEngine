@@ -5,7 +5,31 @@
 Read this file at the start of every session before reviewing or changing code.
 Update this file whenever significant behavior or architecture changes.
 
-### Latest: clip master plan completed (2026-11-27)
+### Latest: research layouts + model benchmark (2026-11-27 evening)
+
+**Layouts:** a new study (docs/LAYOUT_RESEARCH.md; `src/clips/layout_research.py`)
+of 10,263 saved YouTube Shorts found the most-viewed clips of all 10 streamers FILL
+the screen (by eye, 172 top covers: 65% full-frame, 20% stacked split, 8% whole
+picture on blur); inside the same channel, filled layouts beat a picture on fill
+(stacked 10/12 channels, full-frame 10/16). Bigger faces alone: no signal (30/26).
+**The owner chose the research layouts for all streamers** (AskUserQuestion
+2026-11-27): every `streamers/<name>.yaml` has `gameplay_mode: stack` (facecam
+fills the top 45%, gameplay cut to fill the bottom, caption on the seam, hook above
+the face or under the captions) and `camera_only_style: face_crop` (a crop that
+pans with ONE main person and cuts on focus changes; crowds and close-ups wider
+than the slice keep the whole picture). Face + 15% padding never cut or covered;
+golden cases `*_stack`, `*_face_crop`, `lacy_irl_one_person` pass the gate.
+**Models:** the owner withdrew the "never Opus" rule and asked for the best model
+everywhere. `python -m src.clips.model_benchmark` (TikTok-proven moments): scout —
+Sonnet 5.5 low 21/35 (76% of views) beats Fable 5.2 (19, 45%/37%) and Opus 5.5
+medium (17, 33%); editor (same shortlists) — Haiku 4.5 kept 7/22 proven moments vs
+Fable 5.2 2, Opus 5.5 0, Sonnet 5.5 0. So scout Sonnet 5.5, editor Haiku 4.5
+(`models.clip_editor`). Benchmarks cost ~$16. The Max plan covers Claude Code, not
+the pipeline's API calls.
+**939 tests pass** (+23 golden with `pytest -m golden`, all passing). Supervisor and
+dashboard restarted so new clips use the research layouts.
+
+### Earlier: clip master plan completed (2026-11-27)
 
 The owner's `docs/CLIP_MASTER_PLAN.md` (phases 0-9) was completed in one pass; its
 STATUS section at the end lists what each phase added, the deliberate deviations
@@ -285,7 +309,8 @@ quality gate, phase order).
 Nothing from the original stream may ever be cut off: every clip shows the whole
 stream picture with its shape kept (split / fit / full). Cropping layouts and zooms
 are allowed only when the owner opts in (`face_crop`, a profile's `gameplay_mode:
-focus`). The one exception the owner's master plan asks for: a short push-in on the
+focus` / `stack`). On 2026-11-27 the owner opted ALL streamers in to `stack` +
+`face_crop` (docs/LAYOUT_RESEARCH.md); the face is still never cut or covered. The one exception the owner's master plan asks for: a short push-in on the
 FACECAM PANEL only after the payoff (`effects.facecam_zoom`; the gameplay is never
 zoomed and the zoom shrinks rather than cut the face). Every render runs the layout
 check and saves its contact sheet; a failed check marks the clip "needs review".
@@ -374,7 +399,7 @@ at the side and the gameplay cropped and asked for a redesign under the rule abo
 - Supervisor and dashboard restarted. **860 tests pass** (24 new in
   `tests/test_layout_system.py`, layout maths rewritten in `tests/test_clip_layout.py`).
 
-**Editor fix + credits alert (2026-11-25 evening, Claude Code):** the owner asked to finish the model switch, then fix the editor and add an out-of-credits warning. The owner said never use Opus again (cost, no gain).
+**Editor fix + credits alert (2026-11-25 evening, Claude Code):** the owner asked to finish the model switch, then fix the editor and add an out-of-credits warning. (The owner's 11-25 "never use Opus" rule was withdrawn on 2026-11-27: use whichever model gives the best results, decided by benchmark.)
 - *Editor model:* Haiku 4.5 stays (Sonnet/Opus test, numbers in the entry below).
 - *Why the editor rejected proven moments:* nearly all TikTok-proven moments were about GTA 6, which had just come out. The editor called story-beat reactions "NPC dialogue" and hot takes "just commentary", and Haiku's knowledge predates the game.
 - *Fix:* channel YAML `current_topics` (name, note, `until` date; skipped after that date) is sent as a "Right now" list in front of each editor call (`editor.current_topics_text`). The prompt now says first reactions to big story beats are story moments, a bold opinion counts as the event (surprise = how bold the take is), and a famous person showing up counts. Routine missions/driving with no reaction are still rejected.

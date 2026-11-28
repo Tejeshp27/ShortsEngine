@@ -37,8 +37,13 @@ audience: "Gamers and stream viewers aged 16-30 scrolling TikTok"
 models:
   clip_pick: "claude-haiku-4-5"   # cheap model: picks the moment and writes the hook title
   clip_scout: "claude-sonnet-5-5" # skims each chunk for moments (src/clips/scout.py). Benchmark on 35 TikTok-proven
-                                  # moments (2026-11-25): Sonnet 5.5 found 22 (79% of views), Haiku 4.5 11 (58%),
-                                  # Opus 5.5 19 (43%), Haiku 5.5 14 (31%). ~1.3 cents per 30-min chunk.
+                                  # moments (python -m src.clips.model_benchmark): Sonnet 5.5 low found 21-22 (76-79% of
+                                  # views), Fable 5.2 low 19 (45%), Fable 5.2 medium 19 (37%), Opus 5.5 medium 17 (33%),
+                                  # Opus 5.5 low 19 (43%), Haiku 4.5 11 (58%). ~1.3 cents per 30-min chunk.
+  clip_editor: "claude-haiku-4-5" # judges the shortlisted moments (src/clips/editor.py). 2026-11-27 benchmark, same
+                                  # shortlists, 22 TikTok-proven moments shown: Haiku 4.5 kept 7 (376K views, 32 clips),
+                                  # Fable 5.2 low 2 (11 clips), Fable 5.2 medium 2, Opus 5.5 medium 0, Sonnet 5.5 medium 0.
+                                  # Stronger models were stricter and dropped the moments audiences loved.
 
 # Spending guards for each run.
 llm:
@@ -47,6 +52,8 @@ llm:
   clip_metadata_max_tokens: 400  # hard cap for optional speech assessment/title/description in the new pipeline
   clip_scout_effort: "low"       # how hard the scout model thinks (low was tested; higher costs more)
   clip_scout_max_tokens: 4000    # the scout's answer limit; newer models think first and that counts here
+  clip_editor_effort: null       # editor thinking effort (null = model default; Haiku 4.5 has none)
+  clip_editor_thinking_tokens: 0 # extra answer room for models that think first (16000 was used for Sonnet/Opus/Fable tests)
 
 # ---------------------------------------------------------------
 # Approved streamers. Each one needs written permission FIRST.
@@ -178,6 +185,8 @@ layout:
   max_facecam_zoom: 4.0       # split: never enlarge the webcam more than this many times
   hide_facecam_in_gameplay: true    # split: true = cover the small webcam inside the gameplay with a blurred patch (no face shown twice); false = leave it; a streamer profile can override
   focus_width: 0.75          # only for streamers whose profile opts in to gameplay_mode: focus — share of the gameplay width kept (cuts the sides)
+  stack_face_share: 0.45     # only for gameplay_mode: stack (opt-in) — the facecam fills this share of the screen height, the gameplay the rest
+  stack_max_zoom: 6.0        # stack: the most a small webcam may be enlarged (top clips enlarge 3-5x)
   safe_top: 120              # screen edges the apps' tabs/buttons/caption cover (pixels); text and faces must stay inside
   safe_bottom: 420           # the bottom 420 px: TikTok/Reels caption, username and music line
   safe_left: 40              # a small margin so nothing touches the left edge

@@ -32,3 +32,8 @@ claude-opus-5-5:
   input_per_million: 4.00    # $ per 1M tokens we send
   output_per_million: 20.00  # $ per 1M tokens the model writes (thinking included)
   supports_effort: true       # thinking always on; effort low..max (default medium)
+
+claude-fable-5-2:
+  input_per_million: 8.00    # $ per 1M tokens we send (Anthropic's most capable widely released model)
+  output_per_million: 40.00  # $ per 1M tokens the model writes (thinking included; thinking is always on)
+  supports_effort: true       # effort low..max; never send temperature or a thinking budget

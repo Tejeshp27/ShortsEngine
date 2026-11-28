@@ -500,3 +500,8 @@ saved footage — add one to the golden set when it happens.
 **Owner-only next steps:** look at the golden contact sheets in `output/golden/`
 and the previews in `output/layout_previews/`; approve profiles with
 `layout-approve <name>`; add any clip that looks wrong as a golden case.
+
+**Update (2026-11-27 evening):** after a layout study (docs/LAYOUT_RESEARCH.md: the
+most-viewed clips fill the screen), the owner opted all streamers in to the
+research layouts — `gameplay_mode: stack` and `camera_only_style: face_crop` — per
+rule 1's opt-in. The face is still never cut or covered; 23 golden cases pass.

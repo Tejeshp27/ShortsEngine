@@ -11,7 +11,9 @@ facecam:                             # the webcam box as shares of the stream pi
 found_by: border                       # border = the webcam's frame was found; head = head and shoulders (no frame); hand = typed in
 facecam_type: box                   # box = webcam with a frame; cutout = person with no frame (green screen), cropped with padding; none
 hide_facecam_in_gameplay: default   # blur = cover the small webcam in the gameplay (face not shown twice); keep = leave it; default = channel setting
-gameplay_mode: full                    # full = the WHOLE stream (default); focus = OPT-IN crop of the gameplay sides to make it bigger (face never cut)
+gameplay_mode: stack                    # full = the WHOLE stream (default); focus / stack = OPT-IN crops (stack: face fills the top, game fills the bottom; face never cut)
+camera_only_style: face_crop                # IRL / camera-only parts: fit = whole picture; face_crop = OPT-IN full-screen crop around the people; default = channel setting
+layout_reason: "Owner chose the research layouts on 2026-11-27 (docs/LAYOUT_RESEARCH.md): stack for gameplay, follow-crop for IRL"   # why this layout was chosen (docs/LAYOUT_RESEARCH.md)
 approved: false                      # true once you checked the preview; until then every clip using it is marked needs review
 approved_at: ""      # the day the owner approved this layout
 detected_from: "cache/clips/excerpts/clip_8405.mp4"   # the video the box was measured on
