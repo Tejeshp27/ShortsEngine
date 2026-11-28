@@ -234,9 +234,31 @@ def manage_live_channels():
     return results
 
 
+def autopilot_job_active(channel):
+    """
+    Check whether an autopilot job is already queued or running for a channel.
+
+    Args:
+        channel: The clips channel's configuration key.
+
+    Returns:
+        True while one is active (a second one is not started).
+    """
+    from src.storage.database import get_connection
+
+    connection = get_connection()
+    try:
+        row = connection.execute("""SELECT 1 FROM jobs WHERE channel=? AND kind IN ('autopilot', 'autopilot_weekly')
+            AND status IN ('queued','running') LIMIT 1""", (channel,)).fetchone()
+    finally:
+        connection.close()
+    return row is not None
+
+
 def queue_autopilot_jobs():
     """
-    Start an autopilot job for each clips channel in shadow/on mode that has new clips to judge.
+    Start an autopilot job for each clips channel in shadow/on mode: the weekly report when one is due,
+    otherwise judging when there are new clips.
 
     Returns:
         list[str]: The IDs of jobs started (at most one per channel; a running one is not doubled).
@@ -255,9 +277,17 @@ def queue_autopilot_jobs():
             config = channel_config(channel)
             if config.get("type") != "clips" or autopilot_settings(config)["mode"] == "off":
                 continue
-            if not clips_to_judge(channel):
+            if autopilot_job_active(channel):
                 continue
-            job_id, created = jobs.enqueue_job(channel, "autopilot", {}, False, uuid.uuid4().hex)
+            from src.clips.weekly import due_week
+            kind = ""
+            if due_week(channel):
+                kind = "autopilot_weekly"
+            elif clips_to_judge(channel):
+                kind = "autopilot"
+            if not kind:
+                continue
+            job_id, created = jobs.enqueue_job(channel, kind, {}, False, uuid.uuid4().hex)
             if created:
                 jobs.launch_job(job_id)
                 started.append(job_id)

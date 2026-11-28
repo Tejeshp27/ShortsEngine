@@ -389,6 +389,23 @@ def shadow_pairs(channel):
     return pairs
 
 
+def judge_says_yes(pair, threshold):
+    """
+    Whether the judge wanted to approve a clip (its probability reached the threshold).
+
+    The judge is measured on its own answer: a clip it scored high but a hard
+    rule blocked (e.g. the on-screen credit is off) still counts as its "yes".
+
+    Args:
+        pair (dict): From shadow_pairs() ({"probability", ...}).
+        threshold (float): autopilot.approve_threshold.
+
+    Returns:
+        bool: True for a would-be approval.
+    """
+    return pair["probability"] is not None and pair["probability"] >= threshold
+
+
 def bar_status(channel, config):
     """
     Check the bar for turning autopilot "on" (measured in shadow mode).
@@ -420,7 +437,7 @@ def bar_status(channel, config):
     would_approve = 0
     owner_approved = 0
     for pair in pairs:
-        if pair["action"] in ("approve", "spot_check"):
+        if judge_says_yes(pair, settings["approve_threshold"]):
             would_approve += 1
             owner_approved += int(pair["owner"] == "approved")
     precision = owner_approved / would_approve if would_approve else None
@@ -767,23 +784,24 @@ def run_autopilot(channel, config, llm):
     return summary
 
 
-def agreement_summary(channel):
+def agreement_summary(channel, threshold=DEFAULTS["approve_threshold"]):
     """
     Compare the judge's shadow decisions with the owner's (for the Acceptance page).
 
     Args:
         channel (str): The clips channel.
+        threshold (float): autopilot.approve_threshold (the judge's "yes").
 
     Returns:
-        dict: {"pairs", "agreement", "would_approve", "precision"}; agreement counts
-              "approve/spot_check" vs owner "approved", everything else vs anything else.
+        dict: {"pairs", "agreement", "would_approve", "precision"}; agreement counts the
+              judge's yes (probability ≥ threshold) vs the owner's "approved".
     """
     pairs = shadow_pairs(channel)
     same = 0
     would_approve = 0
     good = 0
     for pair in pairs:
-        judge_yes = pair["action"] in ("approve", "spot_check")
+        judge_yes = judge_says_yes(pair, threshold)
         owner_yes = pair["owner"] == "approved"
         same += int(judge_yes == owner_yes)
         if judge_yes:

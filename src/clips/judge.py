@@ -495,8 +495,15 @@ def honest_test(channel, config, llm):
     pairs = []
     results = []
     cost_before = llm.total_cost
+    from src.generation.llm import CallLimitReached
+
+    partial = False
     for decision in held_back:
-        result = judge_video(decision["video_id"], config, llm, pool, mode="test")
+        try:
+            result = judge_video(decision["video_id"], config, llm, pool, mode="test")
+        except CallLimitReached:
+            partial = True   # the job's spending guard: report what was judged
+            break
         owner_approved = decision["decision"] == "approved"
         pairs.append((result["probability"], owner_approved))
         results.append({"video_id": decision["video_id"], "owner": decision["decision"],
@@ -504,7 +511,8 @@ def honest_test(channel, config, llm):
                         "owner_reasons": decision["reasons"], "explanation": result["explanation"],
                         "had_picture": result["had_picture"]})
     return {"held_back": len(held_back), "pool": len(pool), "pairs": pairs, "agreement": agreement(pairs),
-            "table": precision_table(pairs), "cost": round(llm.total_cost - cost_before, 4), "results": results}
+            "table": precision_table(pairs), "cost": round(llm.total_cost - cost_before, 4), "results": results,
+            "partial": partial}
 
 
 def test_report(test):

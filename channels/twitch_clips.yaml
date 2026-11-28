@@ -55,6 +55,7 @@ llm:
   clip_scout_effort: "low"       # how hard the scout model thinks (low was tested; higher costs more)
   clip_scout_max_tokens: 4000    # the scout's answer limit; newer models think first and that counts here
   clip_judge_max_tokens: 400     # the autopilot judge's answer limit (a short JSON; src/clips/judge.py)
+  taste_guide_max_tokens: 3000   # the weekly proposed taste-guide update (src/clips/weekly.py)
   clip_editor_effort: null       # editor thinking effort (null = model default; Haiku 4.5 has none)
   clip_editor_thinking_tokens: 0 # extra answer room for models that think first (16000 was used for Sonnet/Opus/Fable tests)
 

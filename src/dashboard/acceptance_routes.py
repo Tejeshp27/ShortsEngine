@@ -10,7 +10,7 @@
 from fastapi import APIRouter, Form, Request
 from fastapi.responses import RedirectResponse
 
-from src.clips import autopilot, reviews
+from src.clips import autopilot, reviews, weekly
 from src.dashboard.settings import channel_config, list_channels
 
 router = APIRouter()
@@ -128,7 +128,7 @@ def autopilot_context(channel):
     config = channel_config(channel)
     settings = autopilot.autopilot_settings(config)
     mode, why = autopilot.effective_mode(channel, config)
-    comparison = autopilot.agreement_summary(channel)
+    comparison = autopilot.agreement_summary(channel, settings["approve_threshold"])
     for pair in comparison["pairs"]:
         pair["probability_text"] = "—" if pair["probability"] is None else f"{pair['probability']:.2f}"
     return {"setting": settings["mode"], "mode": mode, "why": why, "bar": autopilot.bar_status(channel, config),
@@ -137,7 +137,8 @@ def autopilot_context(channel):
             "approve_threshold": settings["approve_threshold"], "veto_hours": settings["veto_hours"],
             "agreement_text": percent_text(comparison["agreement"]),
             "precision_text": percent_text(comparison["precision"]),
-            "bar_precision_text": percent_text(autopilot.bar_status(channel, config)["precision"])}
+            "bar_precision_text": percent_text(autopilot.bar_status(channel, config)["precision"]),
+            "weekly_report": weekly.latest_report(channel), "proposal_diff": weekly.proposal_diff()}
 
 
 def percent_text(share):
@@ -182,6 +183,35 @@ def clear_kill_switch(request: Request, channel: str, form_token: str = Form("")
 
     require_form_token(request, form_token)
     autopilot.clear_forced_shadow(channel)
+    return RedirectResponse(url=f"/acceptance?channel={channel}", status_code=303)
+
+
+@router.post("/autopilot/{channel}/taste-guide/{choice}")
+def answer_taste_proposal(request: Request, channel: str, choice: str, form_token: str = Form("")):
+    """
+    The owner's answer to the weekly taste-guide proposal: "apply" or "discard".
+
+    Nothing in docs/TASTE_GUIDE.md changes without this click (docs/AUTOPILOT_PLAN.md step 10.5).
+
+    Inputs:
+        channel: the clips channel (to return to its page).
+        choice: "apply" or "discard".
+        form_token: the secret token that proves the form came from our page.
+
+    Returns:
+        A redirect to the Acceptance page.
+    """
+    from src.dashboard.app import require_form_token
+
+    require_form_token(request, form_token)
+    if choice == "apply":
+        changed = weekly.apply_proposal()
+    elif choice == "discard":
+        changed = weekly.discard_proposal()
+    else:
+        raise ValueError("Choose apply or discard.")
+    if not changed:
+        raise ValueError("There is no taste-guide proposal waiting.")
     return RedirectResponse(url=f"/acceptance?channel={channel}", status_code=303)
 
 

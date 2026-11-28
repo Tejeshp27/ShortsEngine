@@ -302,3 +302,15 @@ def test_a_new_render_is_judged_again(clip_portal):
     assert autopilot.clips_to_judge("twitch_clips") == []
     os.utime(path, None)   # re-rendered just now
     assert autopilot.clips_to_judge("twitch_clips") == [video_id]
+
+
+def test_the_judge_is_measured_on_its_score_even_when_a_hard_rule_blocked(clip_portal):
+    """A clip scored 0.9 but queued by a hard rule still counts as the judge's 'yes' for precision."""
+    _, root, _ = clip_portal
+    ids = more_videos(root, 1)
+    execute("""INSERT INTO autopilot_actions (video_id, channel, mode, action, probability, reason, created_at)
+        VALUES (?, 'twitch_clips', 'shadow', 'queue', 0.9, 'hard rule: credit off', '2026-11-01T00:00:00+00:00')""",
+            (ids[0],))
+    reviews.record_decision(ids[0], "approved", [])
+    assert autopilot.agreement_summary("twitch_clips", 0.8)["precision"] == 1.0
+    assert autopilot.bar_status("twitch_clips", ready_config())["would_approve"] == 1

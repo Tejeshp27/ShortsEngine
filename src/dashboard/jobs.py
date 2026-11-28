@@ -42,14 +42,15 @@ from src.storage.finance import ROUNDING_TOLERANCE, spent_today, utc_now
 
 ACTIVE_STATUSES = ("queued", "running")
 JOB_KINDS = ("discover", "generate", "render", "sync", "publish", "clip_render", "clip_pipeline", "clip_discovery",
-             "autopilot")
+             "autopilot", "autopilot_weekly")
 
 # Heavy jobs use a lot of memory and CPU (rendering peaked at 1.1 GB),
 # so only `max_in_progress` of them may be active at once.
 HEAVY_KINDS = ("generate", "render", "clip_render", "clip_pipeline")
 
 # Clips channels reuse their source-discovery, recording and review jobs.
-CLIP_CHANNEL_KINDS = ("clip_render", "publish", "sync", "clip_pipeline", "clip_discovery", "autopilot")
+CLIP_CHANNEL_KINDS = ("clip_render", "publish", "sync", "clip_pipeline", "clip_discovery", "autopilot",
+                      "autopilot_weekly")
 
 # Worst-case input sizes, in tokens, used for spending allowances.
 RANKING_INPUT_CEILING = 35000
@@ -181,7 +182,10 @@ def paid_ai_steps(config, kind, payload):
             steps.append(("clip_pick", 10000))
     if kind == "clip_pipeline":
         steps.extend(clip_ranking_steps(config))
-    if kind == "autopilot":
+    if kind == "autopilot_weekly":
+        # The taste-guide proposal, then the held-back test (src/clips/weekly.py).
+        steps.append(("taste_guide", 20000))
+    if kind in ("autopilot", "autopilot_weekly"):
         # One judge call per clip (src/clips/judge.py): ~6,000 tokens with the contact sheet.
         calls = int((config.get("autopilot") or {}).get("max_judge_calls", 40))
         for index in range(calls):
@@ -336,6 +340,8 @@ def estimate_job(config, kind, payload):
         model = config["models"].get(purpose) or config["models"].get("writing")
         if purpose == "clip_editor":
             model = config["models"].get("clip_pick")
+        if purpose == "taste_guide":
+            model = config["models"].get("clip_judge") or config["models"].get("clip_pick")
         if purpose == "clip_scout":
             # The scout may use its own (stronger) model; otherwise the clip model.
             model = config["models"].get("clip_scout") or config["models"].get("clip_pick")
@@ -392,7 +398,7 @@ def check_job_request(config, kind, submission_id, settings):
     from src.clips.settings import is_clips_channel
     if is_clips_channel(config) and kind not in CLIP_CHANNEL_KINDS:
         raise ValueError("Clips channels make new videos with: python -m src.clips --channel <name> run")
-    if kind in ("clip_render", "clip_pipeline", "clip_discovery", "autopilot") and not is_clips_channel(config):
+    if kind in ("clip_render", "clip_pipeline", "clip_discovery", "autopilot", "autopilot_weekly") and not is_clips_channel(config):
         raise ValueError("Only videos made from stream clips can be re-cut.")
     if not submission_id or len(submission_id) > 100:
         raise ValueError("Reload the page before submitting this form.")
@@ -463,6 +469,8 @@ def check_not_duplicate(active_jobs, channel, kind, payload):
             raise ValueError("This channel already has source discovery running.")
         if kind == "autopilot":
             raise ValueError("This channel already has an autopilot job running.")
+        if kind == "autopilot_weekly":
+            raise ValueError("This channel's weekly autopilot report is already being written.")
 
 
 def check_capacity(active_jobs, kind, settings):

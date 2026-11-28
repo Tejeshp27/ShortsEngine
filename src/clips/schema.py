@@ -118,6 +118,9 @@ def create_clip_automation_tables(connection):
     # What the autopilot did or would have done (Phase 10.4, src/clips/autopilot.py).
     from src.clips.autopilot import create_autopilot_tables
     create_autopilot_tables(connection)
+    # Which weeks have a learning report (Phase 10.5, src/clips/weekly.py).
+    from src.clips.weekly import create_weekly_tables
+    create_weekly_tables(connection)
 
 
 def create_live_recording_tables(connection):
