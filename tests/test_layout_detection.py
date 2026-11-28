@@ -288,3 +288,34 @@ def test_a_streamer_can_have_several_approved_layouts(tmp_path):
     assert choice["box"] == pytest.approx(valorant) and choice["needs_review"] == []
     right_edge = steady_samples_at(webcam_face(x=0.88, y=0.45))
     assert facecam.choose_box(right_edge, profile, settings, "gta.mp4", 1920, 1080, "jasontheween")["box"] == pytest.approx(gta)
+
+
+def test_a_long_moving_crop_stays_readable_for_ffmpeg():
+    """Regression (draft 135 failed to render): a 62 s follow crop made ~120 nested if() steps,
+    more than FFmpeg's formula reader accepts. The formula is now split in halves, gives the
+    same edge as the Python rule, and FFmpeg accepts it."""
+    import re
+    import subprocess
+    from src.video.clip_layout import track_expression, track_x_at
+    points = []
+    for number in range(200):
+        points.append((round(number * 0.5, 2), 400 + (number * 37) % 120))
+    formula = track_expression(points)
+    depth = 0
+    deepest = 0
+    for letter in formula:
+        if letter == "(":
+            depth += 1
+            deepest = max(deepest, depth)
+        elif letter == ")":
+            depth -= 1
+    assert deepest < 30
+    # Read the formula with Python to compare it with the checker's rule.
+    readable = re.sub(r"\bif\(", "pick(", formula).replace("lt(", "less(")
+    for seconds in (0.0, 0.25, 13.3, 50.0, 99.4, 99.5, 120.0):
+        value = eval(readable, {"pick": lambda test, yes, no: yes if test else no,
+                                "less": lambda a, b: a < b, "t": seconds})
+        assert value == pytest.approx(track_x_at(points, seconds), abs=0.01)
+    command = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=1280x720:rate=10:duration=1",
+               "-vf", f"crop=w=640:h=720:x='{formula}':y=0", "-f", "null", "-"]
+    assert subprocess.run(command, capture_output=True).returncode == 0

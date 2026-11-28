@@ -835,19 +835,44 @@ def track_expression(points):
         points (list[tuple]): (seconds, x pixels) in time order.
 
     Returns:
-        str: e.g. "if(lt(t,1.00),400,if(lt(t,2.00),400+(520-400)*(t-1.00)/1.00,520))".
+        str: An FFmpeg formula built from if(lt(t,...),...) steps.
 
     Example:
         track_expression([(0, 100), (2, 300)]) → "if(lt(t,0.00),100,if(lt(t,2.00),100+(300-100)*(t-0.00)/2.00,300))"
     """
-    text = str(points[-1][1])
-    for number in range(len(points) - 1, 0, -1):
-        start_time, start_x = points[number - 1]
-        end_time, end_x = points[number]
+    if len(points) == 1:
+        return str(points[0][1])
+    first_time, first_x = points[0]
+    last_time, last_x = points[-1]
+    moving = segments_expression(points, 0, len(points) - 1)
+    return f"if(lt(t,{first_time:.2f}),{first_x},if(lt(t,{last_time:.2f}),{moving},{last_x}))"
+
+
+def segments_expression(points, first, last):
+    """
+    Write the straight-line moves between points[first] and points[last] as a formula.
+
+    Args:
+        points (list[tuple]): (seconds, x pixels) in time order.
+        first (int): Index of the first point.
+        last (int): Index of the last point (after first).
+
+    Returns:
+        str: The formula for times between those two points.
+    """
+    if last - first == 1:
+        start_time, start_x = points[first]
+        end_time, end_x = points[last]
         span = max(0.01, end_time - start_time)
-        moving = f"{start_x}+({end_x}-{start_x})*(t-{start_time:.2f})/{span:.2f}"
-        text = f"if(lt(t,{end_time:.2f}),{moving},{text})"
-    return f"if(lt(t,{points[0][0]:.2f}),{points[0][1]},{text})"
+        return f"{start_x}+({end_x}-{start_x})*(t-{start_time:.2f})/{span:.2f}"
+    # Split the time range in half and choose a half with one if(): FFmpeg's formula
+    # reader refuses deeply nested formulas (regression: a 62-second follow crop had
+    # ~120 nested steps and failed to render), and halving keeps 120 steps 7 deep.
+    middle = (first + last) // 2
+    split_time = points[middle][0]
+    earlier = segments_expression(points, first, middle)
+    later = segments_expression(points, middle, last)
+    return f"if(lt(t,{split_time:.2f}),{earlier},{later})"
 
 
 def clamp_box(box, source_width, source_height):
