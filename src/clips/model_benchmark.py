@@ -95,7 +95,7 @@ def found_moments(moments, windows):
     return found
 
 
-def run_model(model, effort, recordings, moments_by_recording, config, names, count=MOMENTS_ASKED):
+def run_model(model, effort, recordings, moments_by_recording, config, names, count=MOMENTS_ASKED, split="all"):
     """
     Run the scout with one model on every recording that has proven moments.
 
@@ -106,6 +106,8 @@ def run_model(model, effort, recordings, moments_by_recording, config, names, co
         moments_by_recording (dict): recording id → proven moments.
         config (dict): Channel YAML (copied and changed to use this model).
         names (dict): login → display name.
+        count (int): Moments the scout is asked for per recording.
+        split (str): "train", "test" or "all" (see in_split()).
 
     Returns:
         dict: {"model", "effort", "found", "total", "found_views", "total_views", "cost", "calls"}.
@@ -122,7 +124,7 @@ def run_model(model, effort, recordings, moments_by_recording, config, names, co
     total_views = 0
     for recording in recordings:
         moments = moments_by_recording.get(recording["id"], [])
-        if not moments:
+        if not moments or not in_split(recording["id"], split):
             continue
         engagement = json.loads(recording.get("engagement_json") or "[]")
         name = names.get(recording["streamer"], recording["streamer"])
@@ -317,7 +319,9 @@ def add_details(details, recording, proven, proven_kept, bad, bad_kept, result):
                     break
             review = (match or {}).get("review") or {}
             details.append({"kind": kind, "recording": recording["id"], "streamer": recording["streamer"],
-                            "start": moment["start"], "views": moment.get("views"), "note": moment.get("note", ""),
+                            "start": moment["start"], "end": moment.get("end"),
+                            "clip_start": (match or {}).get("start"), "clip_end": (match or {}).get("end"),
+                            "views": moment.get("views"), "note": moment.get("note", ""),
                             "kept": moment in kept_list, "why_not": (match or {}).get("rejected", ""),
                             "editor_keep": review.get("keep"), "editor_reason": review.get("reject_reason", ""),
                             "event": review.get("event", ""), "score": (match or {}).get("score"),
@@ -339,7 +343,7 @@ def main(arguments=None):
     parser.add_argument("--model", action="append", required=True, help="model:effort, e.g. claude-fable-5-2:low")
     parser.add_argument("--stage", choices=["scout", "editor"], default="scout", help="Which job to compare models on.")
     parser.add_argument("--split", choices=["train", "test", "all"], default="all",
-                        help="Editor stage: every third recording is held back as the test split.")
+                        help="Every third recording is held back as the test split (scout and editor stages).")
     parser.add_argument("--profile", help="Editor stage: ranking profile to judge with (default: the channel's).")
     parser.add_argument("--max-clips", type=int, help="Editor stage: clips allowed per recording.")
     parser.add_argument("--details", help="Editor stage: write why each proven/rejected moment was kept or not (JSON).")
@@ -370,7 +374,7 @@ def main(arguments=None):
                 Path(options.details).write_text(json.dumps(details, indent=1), encoding="utf-8")
             continue
         result = run_model(model, effort, recordings, by_recording, config, names,
-                           options.scout_count or MOMENTS_ASKED)
+                           options.scout_count or MOMENTS_ASKED, options.split)
         share = result["found_views"] / max(1, result["total_views"])
         print(f"{model} ({effort}): found {result['found']}/{result['total']} proven moments, "
               f"{share:.0%} of their views · {result['calls']} paid calls, ${result['cost']}", flush=True)

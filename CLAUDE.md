@@ -15,6 +15,15 @@ cores; slower but quiet). Bug fixed: `retention.release_published_videos` looked
 status "rejected" but Reject stores "failed", so rejected clips were never cleaned
 up; 110 released (excerpts 13→3.2 GB, videos 6.1→1.8 GB). Test renders removed
 (golden MP4s regenerate with `pytest -m golden`). ~16 GB freed.
+**Editor experiments that did NOT help (same night, measured on the held-out third):**
+scout prompt with the editor's four "often missed" kinds (test 11/23 → 9/23 proven moments
+found; reverted); more local moments next to the scout's (4/8/12 → test 9/10/11, train
+31/32/31: noise, not worth the longer editor call); "rescue" scout picks the editor calls
+routine (only 10 of 111 are proven, 9%, vs ~27% of kept clips; would double the review
+pile); clip boundaries vs the TikTok posts' (median start +0.4 s, end +6 s, errors both
+ways: no single trim rule fixes them). Current settings stay. The next real signal is the
+owner's verdicts on the new drafts (`taste.py` feeds them to the editor).
+`model_benchmark --stage scout --split test` and `--details` now record clip boundaries.
 
 ### Earlier: editor tuned for MORE clips (2026-11-27 night)
 
