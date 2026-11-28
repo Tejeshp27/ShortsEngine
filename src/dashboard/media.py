@@ -325,7 +325,7 @@ def remove_cached_previews(path):
             cached.unlink()
 
 
-def delete_video_file(path):
+def delete_video_file(path, keep_review_files=False):
     """
     Delete one MP4 inside output/, along with its cached previews and the
     clip review files saved next to it (transcript, bleep log, decision
@@ -333,6 +333,10 @@ def delete_video_file(path):
 
     Args:
         path (str or Path or None): The saved video path.
+        keep_review_files (bool): Keep the small review files (transcript,
+            decision record, quality-gate results, contact sheet): the clean-up
+            of reviewed clips uses this, because Phase 10's reasons report and
+            judge learn from them. Only the big MP4 goes.
 
     Returns:
         bool: True if a file was deleted, False if there was nothing safe
@@ -342,6 +346,9 @@ def delete_video_file(path):
     if video is None:
         return False
     remove_cached_previews(video)
+    if keep_review_files:
+        video.unlink()
+        return True
     for ending in (".transcript.json", ".bleeps.json", ".decision.json", ".qa.json"):
         companion = output_file(video.with_name(video.stem + ending), ".json")
         if companion is not None:

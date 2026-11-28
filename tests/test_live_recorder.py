@@ -452,6 +452,9 @@ def test_posted_videos_lose_their_files_after_the_wait(space, monkeypatch):
                                     ("rejected", "failed", [])]:
         path = video_folder / f"{name}.mp4"
         path.write_bytes(b"video")
+        (video_folder / f"{name}.transcript.json").write_text('{"words": []}')
+        from PIL import Image
+        Image.new("RGB", (3000, 1600)).save(video_folder / f"{name}.layout.png")
         connection = get_connection()
         cursor = connection.execute("""INSERT INTO videos (channel, story_title, story_url, video_path, status,
             created_at, posted_at) VALUES ('clips', ?, 'u', ?, ?, ?, ?)""", (name, str(path), status, old, old))
@@ -469,6 +472,11 @@ def test_posted_videos_lose_their_files_after_the_wait(space, monkeypatch):
     # Regression: "Reject" stores status "failed"; those files were never cleaned up.
     assert sorted(released) == sorted([video_ids["posted"][0], video_ids["rejected"][0]])
     assert not video_ids["posted"][1].exists() and not video_ids["rejected"][1].exists()
+    # The small review files stay for the autopilot judge (Phase 10); the sheet is shrunk.
+    assert (video_folder / "rejected.transcript.json").exists()
+    from PIL import Image
+    with Image.open(video_folder / "rejected.layout.png") as sheet:
+        assert max(sheet.size) <= 1568
     assert video_ids["half"][1].exists() and video_ids["draft"][1].exists()
     assert retention.release_published_videos("clips", config) == []
 

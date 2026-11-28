@@ -58,13 +58,19 @@ def review_verdicts(channel, limit=8):
     connection = get_connection()
     try:
         rows = connection.execute("""
-            SELECT v.status, v.story_title, v.reviewer_notes, c.decision_json, c.start_seconds, c.end_seconds
+            SELECT v.id, v.status, v.story_title, v.reviewer_notes, c.decision_json, c.start_seconds, c.end_seconds
             FROM videos v JOIN clips c ON c.video_id = v.id
             WHERE v.channel = ? AND v.status IN ('approved', 'posted', 'failed')
             ORDER BY v.id DESC LIMIT 200
         """, (channel,)).fetchall()
     finally:
         connection.close()
+    # The structured review decisions (Phase 10) add the ticked reasons and edits.
+    from src.clips.reviews import latest_decisions, reason_lookup
+    structured = {}
+    for item in latest_decisions(channel):
+        structured[item["video_id"]] = item
+    labels = reason_lookup()
     liked = []
     disliked = []
     for row in rows:
@@ -74,6 +80,20 @@ def review_verdicts(channel, limit=8):
         if seconds is None and row["end_seconds"] is not None and row["start_seconds"] is not None:
             seconds = row["end_seconds"] - row["start_seconds"]
         line = f"{what} ({seconds:.0f} s)" if seconds else what
+        review = structured.get(row["id"])
+        if review:
+            reasons = []
+            for code in review["reasons"]:
+                if code != "unknown":
+                    reasons.append(labels.get(code, {"label": code})["label"].lower())
+            if reasons:
+                line += " — reasons: " + ", ".join(reasons)
+            if review["decision"] == "approved_with_edits":
+                kinds = []
+                for edit in review["edits"]:
+                    if edit["kind"] not in kinds:
+                        kinds.append(edit["kind"])
+                line += " — liked only after the owner changed: " + (", ".join(kinds) or "something")
         if row["reviewer_notes"]:
             line += " — owner's note: " + row["reviewer_notes"][:200]
         if row["status"] == "failed":

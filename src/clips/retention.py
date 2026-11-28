@@ -247,6 +247,29 @@ def delivered_everywhere(video_id, platforms):
     return bool(platforms)
 
 
+def shrink_contact_sheet(path, longest=1568):
+    """
+    Make a kept contact sheet smaller (the judge model reads at most 1568 pixels anyway).
+
+    Args:
+        path (Path): The <video>.layout.png file.
+        longest (int): Longest side in pixels after shrinking.
+
+    Returns:
+        bool: True when the sheet was shrunk.
+    """
+    from PIL import Image
+
+    if not path.name or not path.is_file():
+        return False
+    with Image.open(path) as image:
+        if max(image.size) <= longest:
+            return False
+        image.thumbnail((longest, longest))
+        image.convert("RGB").save(path, optimize=True)
+    return True
+
+
 def release_published_videos(channel, config, now=None):
     """
     Delete the files of live-recorder videos that are posted everywhere or rejected.
@@ -287,7 +310,10 @@ def release_published_videos(channel, config, now=None):
             continue
         if age is None or age < wait_hours:
             continue
-        delete_video_file(row["video_path"])
+        # Keep the small review files (transcript, contact sheet, QA): the
+        # autopilot judge and the reasons report learn from them (Phase 10).
+        delete_video_file(row["video_path"], keep_review_files=True)
+        shrink_contact_sheet(Path(row["video_path"] or "").with_suffix(".layout.png"))
         excerpt = Path(row["clip_file"] or "")
         if excerpt.is_file() and excerpt.resolve().is_relative_to((ROOT / EXCERPT_FOLDER).resolve()):
             excerpt.unlink()

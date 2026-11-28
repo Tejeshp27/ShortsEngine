@@ -148,3 +148,27 @@ def test_acceptance_page_shows_rates_and_reasons(clip_portal):
     page = client.get("/acceptance?since=").text
     assert "Acceptance rate" in page and "Bad ending" in page and "coolstreamer" in page and "editing" in page
     assert client.get("/acceptance?since=2030-01-01").status_code == 200
+
+
+def test_replay_sends_overlapping_moments_in_separate_editor_calls():
+    """Re-cuts of one moment overlap; together the editor calls the second a duplicate, so they are split."""
+    from src.clips.improve import separate_overlaps
+    first = ({"video_id": 1}, {"start_seconds": 10.0, "end_seconds": 40.0})
+    recut = ({"video_id": 2}, {"start_seconds": 15.0, "end_seconds": 45.0})
+    later = ({"video_id": 3}, {"start_seconds": 60.0, "end_seconds": 90.0})
+    groups = separate_overlaps([first, recut, later])
+    assert groups == [[first, later], [recut]]
+
+
+def test_reasons_report_waits_for_real_reasons_then_lists_examples(clip_portal):
+    """With only 'unknown' reasons the report says so; with ticked reasons it lists them with the stage and fix area."""
+    from src.clips.improve import reasons_report
+    _, _, video_id = clip_portal
+    execute("UPDATE videos SET status='failed' WHERE id=?", (video_id,))
+    reviews.import_old_decisions()
+    text, covered = reasons_report("twitch_clips")
+    assert covered == [] and "No reject reasons recorded yet" in text
+    reviews.record_decision(video_id, "rejected", ["bad_end", "boring"], "cut too early")
+    text, covered = reasons_report("twitch_clips")
+    assert covered == ["bad_end", "boring"] or covered == ["boring", "bad_end"]
+    assert "Stage: **editing**" in text and "cut too early" in text and "Contact sheet: not available" in text
