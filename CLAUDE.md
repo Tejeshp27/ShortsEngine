@@ -5,7 +5,34 @@
 Read this file at the start of every session before reviewing or changing code.
 Update this file whenever significant behavior or architecture changes.
 
-### Latest: recording off, quiet jobs, disk clean-up (2026-11-27 late night)
+### Latest: Phase 10 autopilot built, twitch_clips in shadow mode (2026-11-28)
+
+Owner: "do all in the md file" (docs/AUTOPILOT_PLAN.md). All five steps built, each
+committed; the STATUS section at the end of that file has the details and numbers.
+- 10.1 `src/clips/reviews.py` (review_decisions/review_edits), reasons + stages in
+  `config/review_reasons.yaml`, review page with reason checkboxes (a reject needs one),
+  in-app edits recorded (approval after an edit = "approved with edits"), **Acceptance**
+  page (`src/dashboard/acceptance_routes.py`). 122 old decisions imported ("unknown"):
+  9/122 accepted without edits (7%); since 11-21: 8/18.
+- 10.2 `src/clips/improve.py` (reasons report, replay). Replay: today's editor drops
+  109/110 old rejections AND 8/8 approvals → it does not match the owner's taste.
+  Cleaned-up clips keep small review files (transcript/QA/contact sheet ≤1568 px).
+- 10.3 `src/clips/judge.py` (Haiku 4.5 `models.clip_judge`, contact sheet as an image via
+  `llm.ask(images=...)`), `docs/TASTE_GUIDE.md` (owner edits it; read every call). Honest
+  test on the newest 30%: agreement 76%, precision 50% at 0.7. ~0.4 cents per clip.
+- 10.4 `src/clips/autopilot.py`: `autopilot.mode` shadow (YAML); "on" refused in code until
+  the bar; veto window, spot checks, kill switch, status `discarded`, hard rules re-checked
+  in `scheduler.claim_delivery`. Judge scores are hidden on the review page (no bias).
+  The "credit in the overlay" hard rule blocks every approval while `credit.enabled: false`
+  (owner decision needed before "on").
+- 10.5 `src/clips/weekly.py` (job `autopilot_weekly`): weekly report + taste-guide proposal
+  (Apply/Discard on the Acceptance page; nothing changes without the owner's click).
+- Fixes the same night: long follow crops failed to render (FFmpeg formula nesting limit:
+  now split in halves, `clip_layout.segments_expression`); supervisor backs off 30 min
+  after the $2/day limit refuses an autopilot job; judging jobs reserve only for waiting clips.
+**982 tests pass.**
+
+### Earlier: recording off, quiet jobs, disk clean-up (2026-11-27 late night)
 
 Owner: turn off recording (`live_recording.enabled: false`; tonight's 14 recorded
 pieces still get processed) and the fan is loud. Every job now runs at background
@@ -356,7 +383,10 @@ shortsengine/
 ## Streamer clips
 
 For any work on streamer clips, follow docs/CLIP_MASTER_PLAN.md (non-negotiables,
-quality gate, phase order).
+quality gate, phase order). For review decisions, the judge and autopilot, follow
+docs/AUTOPILOT_PLAN.md (its STATUS section says where each step stands). Never let
+autopilot skip a hard rule, never weaken a check to make something pass, and never
+show the judge's score on the review page while a channel is in shadow mode.
 
 ## Clip layout rule (owner, 2026-11-27)
 

@@ -360,6 +360,39 @@ live recorder ([docs/live-recording.md](docs/live-recording.md)).
 
 [Complete Mac/server setup, API research, configuration, recovery, demo and limitations](docs/stream-clips.md).
 
+### Autopilot (Phase 10): learning the owner's taste
+
+Goal: clips the owner accepts **90% of the time without edits**, so the pipeline can
+run with little review ([docs/AUTOPILOT_PLAN.md](docs/AUTOPILOT_PLAN.md)).
+
+- **Structured reviews.** Every decision on the review page is saved with its reject
+  reasons (12 checkboxes, each mapped to the pipeline stage that causes it in
+  `config/review_reasons.yaml`), a note, and the exact edits made in the app (trim,
+  hook, layout, title, caption). The **Acceptance** page shows the acceptance rate
+  per streamer, layout and week, and ranks the reasons.
+- **The owner judge** (`src/clips/judge.py`): a cheap model reads each finished clip
+  (transcript, scores, quality results and its layout contact sheet) plus
+  `docs/TASTE_GUIDE.md` and ~10 real decisions, and predicts the approve
+  probability (~0.5 cents per clip). Tested honestly on the newest 30% of
+  decisions, which it never sees as examples.
+- **Shadow mode → autopilot** (`src/clips/autopilot.py`, `autopilot:` in the channel
+  YAML): in shadow the judge decides on every clip while the owner still reviews
+  everything; "on" is refused in code until shadow mode reaches the bar (2 weeks,
+  100 clips, 90% precision). Then: auto-approval with a 2-hour veto window, 10%
+  spot checks, a kill switch back to shadow below 85%, and hard rules that can
+  never be skipped (permission, credit, value added, quality gate, TikTok drafts-only).
+- **Weekly learning job** (`src/clips/weekly.py`): proposes taste-guide updates
+  (applied only with the owner's click), re-runs the held-back test, turns repeated
+  edits into proposed rules and keeps the audience's views separate from acceptance.
+
+```bash
+python -m src.clips.reviews summary          # acceptance numbers (import old decisions with: import)
+python -m src.clips.improve reasons          # top reject reasons with example clips (free)
+python -m src.clips.improve replay           # today's editor on past decisions (~$0.50)
+python -m src.clips.judge test               # the judge's honest held-back test (~0.3-0.5 cents per clip)
+python -m src.clips.weekly                   # write this week's learning report now
+```
+
 ---
 
 ## Dashboard
@@ -493,6 +526,7 @@ sources:
 | 6 | ✅ Done | Analytics + feedback loop |
 | L | ✅ Code done | Twitch + Kick clips channel → TikTok + YouTube (needs a Twitch app and streamer logins) |
 | 7 | ✅ Done | Docker deploy + GitHub Actions CI + portfolio polish |
+| 10 | 🟡 Shadow mode | Autopilot: structured reviews, owner judge, shadow mode, weekly learning ([plan](docs/AUTOPILOT_PLAN.md)) |
 
 ---
 

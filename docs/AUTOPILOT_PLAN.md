@@ -190,3 +190,81 @@ Explain why the judge approved it (show its JSON and the examples it used), chec
 quality-gate check or a TASTE_GUIDE rule would have caught it, propose the fix, and add the
 clip to the judge's examples and as a test case so the same mistake can't come back.
 ```
+
+---
+
+## STATUS (Claude Code, 2026-11-28)
+
+The owner asked to do every step in this file. All five steps are built, tested
+(982 offline tests pass) and committed; `twitch_clips` runs in **shadow mode**.
+Steps marked 🧑 above still need the owner's reviews before the numbers mean much.
+
+**10.1 Measure — done.** Tables `review_decisions` / `review_edits`
+(`src/clips/reviews.py`), reasons and stages in `config/review_reasons.yaml`,
+review page with three buttons + reason checkboxes + "changed outside the app"
+boxes + note (a rejection needs at least one reason), edits from Re-cut and the
+title/caption form recorded with before/after (an approval after an edit counts
+as "approved with edits"), the **Acceptance** page (rate, per streamer/layout/week,
+ranked reasons and stages, period filter defaulting to `autopilot.measure_since`).
+122 old decisions imported with reason "unknown". Numbers at the start:
+all time 9 of 122 accepted without edits (7%); since 2026-11-21, 8 of 18 (44%).
+
+**10.2 Fix the biggest causes — tooling done; the fixes wait for real reasons.**
+No reasons are recorded yet (all "unknown"), so there is no top 3. Built:
+`python -m src.clips.improve reasons` (top reasons, 3 example clips each with
+contact sheet + transcript, the stage and where a fix goes) and `replay` (today's
+editor and thresholds on the exact moments the owner decided; owner verdicts
+hidden from it). Replay result on 118 old decisions: it would filter out 109 of
+110 rejected clips **and all 8 approved ones**, so the editor's idea of "routine"
+does not separate the owner's taste; that is the case for the judge, not a fix.
+Also: the editor's taste list now includes ticked reasons and edits; cleaned-up
+clips keep their small review files (transcript, QA, contact sheet shrunk to
+1568 px) because the judge and the reasons report learn from them.
+
+**10.3 The judge — done.** `src/clips/judge.py` (Haiku 4.5, `models.clip_judge`),
+first draft of `docs/TASTE_GUIDE.md` (🧑 edit it), contact sheet sent as a picture.
+Cost: ~0.3 cents per clip without a picture, ~0.4-0.5 with one. Honest test
+(newest 30% = 37 decisions, 9 approved, never used as examples): agreement 76%.
+
+| Threshold | Clips passing | Owner approved | Precision |
+|---|---|---|---|
+| 0.6 | 16 | 8 | 50% |
+| 0.7 | 16 | 8 | 50% |
+| 0.8 | 1 | 1 | 100% |
+| 0.9 | 0 | 0 | — |
+
+Far from 90%, on a small set of mostly old-pipeline clips with no recorded reasons
+or contact sheets. *Overproduce (deviation):* the pipeline already makes far more
+than 2x the clips needed (up to 5 per 30-minute piece), so no render cap was added;
+instead autopilot approves at most `clips_needed_per_day` (5) a day, all from the
+judge's confident picks, and the rest go to the owner's queue or are discarded.
+Acceptance of what goes forward then equals the judge's precision at the threshold;
+the extra cost is the judge (~0.5 cents per clip made).
+
+**10.4 Shadow mode, then autopilot — done; shadow is on.** `src/clips/autopilot.py`,
+job kind `autopilot` (queued by the supervisor; a clip is judged again after an edit
+or a new render). "On" is refused in code until the bar is met; veto window,
+digest with Cancel, 10% repeatable spot checks, kill switch (< 85% of the last 30
+spot checks) with a banner on every page, status `discarded` (the owner can still
+approve). Hard rules are checked before an approval and again before posting.
+The judge's score is NOT shown on the review page, so it cannot sway the owner's
+decision during shadow mode. First shadow run: 31 drafts judged for $0.125
+(12 would be discarded at 0.08-0.25, 19 queued at 0.72-0.82).
+🧑 **Decision needed later:** the hard rule "credit in the overlay" fails for
+every clip, because the on-screen credit was turned off on 2026-11-19
+(`credit.enabled: false`). Autopilot "on" can approve nothing until the owner
+turns the credit tag back on or changes that rule.
+
+**10.5 Keep it learning — done.** `src/clips/weekly.py`, job kind
+`autopilot_weekly` (once per week): acceptance vs last week, judge precision on
+the held-back set with a threshold suggestion, spot checks, AI cost per accepted
+clip, top reasons with 1-2 single-change A/B tests, rules proposed from repeated
+edits, the audience's hits and flops kept apart from acceptance, and a proposed
+taste-guide update with Apply / Discard on the Acceptance page. The first report
+was deferred by the $2/day spending limit (the pipeline had already spent $1.10
+that day) and will be written when the next day's budget allows.
+
+**Known limits.** The test sets are tiny and the old decisions have no reasons;
+the judge's precision will only become trustworthy after the owner reviews ~100
+clips with reasons. The $2/day limit in `config/dashboard.yaml` covers the
+pipeline, the judge and the weekly job together.
