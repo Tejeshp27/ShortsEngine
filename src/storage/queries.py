@@ -134,7 +134,7 @@ def approve_video(video_id, notes=""):
         SET status = 'approved',
             reviewer_notes = ?,
             approved_at = ?
-        WHERE id = ? AND status IN ('drafted', 'approved', 'failed')
+        WHERE id = ? AND status IN ('drafted', 'approved', 'failed', 'discarded')
           AND NOT EXISTS (SELECT 1 FROM jobs WHERE video_id = videos.id AND status IN ('queued', 'running'))
         """,
         (notes, datetime.now(timezone.utc).isoformat(timespec="seconds"), video_id),

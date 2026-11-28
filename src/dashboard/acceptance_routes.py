@@ -7,9 +7,10 @@
 # Later steps add the judge-vs-owner comparison and the autopilot digest here.
 # =============================================================
 
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Form, Request
+from fastapi.responses import RedirectResponse
 
-from src.clips import reviews
+from src.clips import autopilot, reviews
 from src.dashboard.settings import channel_config, list_channels
 
 router = APIRouter()
@@ -108,7 +109,95 @@ def acceptance_context(channel, since):
             "streamers": with_bars(reviews.rates_by(decisions, "streamer")),
             "layouts": with_bars(reviews.rates_by(decisions, "layout")),
             "weeks": with_bars(reviews.weekly_rates(decisions)),
-            "reasons": reasons, "stages": stages, "unknown_reasons": unknown}
+            "reasons": reasons, "stages": stages, "unknown_reasons": unknown,
+            "autopilot": autopilot_context(channel)}
+
+
+def autopilot_context(channel):
+    """
+    Gather the autopilot part of the page: mode, bar, digest, judge vs owner, discarded clips.
+
+    Args:
+        channel (str or None): The clips channel.
+
+    Returns:
+        dict or None: Template values (None when no single channel is chosen).
+    """
+    if not channel:
+        return None
+    config = channel_config(channel)
+    settings = autopilot.autopilot_settings(config)
+    mode, why = autopilot.effective_mode(channel, config)
+    comparison = autopilot.agreement_summary(channel)
+    for pair in comparison["pairs"]:
+        pair["probability_text"] = "—" if pair["probability"] is None else f"{pair['probability']:.2f}"
+    return {"setting": settings["mode"], "mode": mode, "why": why, "bar": autopilot.bar_status(channel, config),
+            "kill_switch": autopilot.forced_shadow(channel), "digest": autopilot.digest(channel),
+            "comparison": comparison, "discarded": autopilot.discarded_clips(channel),
+            "approve_threshold": settings["approve_threshold"], "veto_hours": settings["veto_hours"],
+            "agreement_text": percent_text(comparison["agreement"]),
+            "precision_text": percent_text(comparison["precision"]),
+            "bar_precision_text": percent_text(autopilot.bar_status(channel, config)["precision"])}
+
+
+def percent_text(share):
+    """Write a share as a percentage ("—" when there is none)."""
+    return "—" if share is None else f"{share:.0%}"
+
+
+@router.post("/autopilot/{channel}/cancel/{video_id}")
+def cancel_autopilot_approval(request: Request, channel: str, video_id: int, form_token: str = Form("")):
+    """
+    Cancel an auto-approved clip during its veto window (it goes back to the review queue).
+
+    Inputs:
+        channel: the clips channel.
+        video_id: the clip's video.
+        form_token: the secret token that proves the form came from our page.
+
+    Returns:
+        A redirect to the Acceptance page.
+    """
+    from src.dashboard.app import require_form_token
+
+    require_form_token(request, form_token)
+    if not autopilot.cancel_auto_approval(video_id):
+        raise ValueError("This clip has no auto-approval to cancel.")
+    return RedirectResponse(url=f"/acceptance?channel={channel}", status_code=303)
+
+
+@router.post("/autopilot/{channel}/clear-kill-switch")
+def clear_kill_switch(request: Request, channel: str, form_token: str = Form("")):
+    """
+    The owner clears a tripped kill switch (autopilot can go "on" again once the bar is met).
+
+    Inputs:
+        channel: the clips channel.
+        form_token: the secret token that proves the form came from our page.
+
+    Returns:
+        A redirect to the Acceptance page.
+    """
+    from src.dashboard.app import require_form_token
+
+    require_form_token(request, form_token)
+    autopilot.clear_forced_shadow(channel)
+    return RedirectResponse(url=f"/acceptance?channel={channel}", status_code=303)
+
+
+def autopilot_alerts():
+    """
+    List tripped kill switches for the banner shown on every page.
+
+    Returns:
+        list[dict]: {"channel", "reason"} per channel put back into shadow mode.
+    """
+    alerts = []
+    for key in clips_channels():
+        reason = autopilot.forced_shadow(key)
+        if reason:
+            alerts.append({"channel": key, "reason": reason})
+    return alerts
 
 
 @router.get("/acceptance")

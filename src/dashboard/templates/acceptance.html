@@ -64,5 +64,35 @@
 <tbody>{% for row in weeks %}<tr><td>{{ row.week }}</td><td>{{ row.accepted }} / {{ row.reviewed }}</td><td><span class="bar" style="width: {{ row.bar }}px"></span> {{ row.percent }}</td></tr>{% endfor %}</tbody>
 </table></div>{% else %}<p class="empty">No decisions in this period.</p>{% endif %}
 </section>
-{% block autopilot_sections %}{% endblock %}
+{% if autopilot %}
+<section class="panel">
+<h2>Autopilot</h2>
+<p>Setting: <strong>{{ autopilot.setting }}</strong> · running as: <strong>{{ autopilot.mode }}</strong> ({{ autopilot.why }}).</p>
+{% if autopilot.kill_switch %}<div class="alert" role="alert">{{ autopilot.kill_switch }}
+<form class="inline" method="post" action="/autopilot/{{ channel }}/clear-kill-switch"><input type="hidden" name="form_token" value="{{ form_token }}"><button class="btn">Clear the kill switch</button></form></div>{% endif %}
+<p class="note">Bar for "on" (checked in code): {% if autopilot.bar.met %}<strong>met</strong>{% else %}not met: {{ autopilot.bar.missing|join('; ') }}{% endif %}. Shadow mode so far: {{ autopilot.bar.days }} days, {{ autopilot.bar.clips }} judged clips you reviewed, precision of its would-be approvals {{ autopilot.bar_precision_text }}, {{ autopilot.bar.violations }} hard-rule violations.</p>
+</section>
+
+<section class="panel">
+<h2>Judge vs you (shadow mode)</h2>
+<p class="meta">Agreement {{ autopilot.agreement_text }} on {{ autopilot.comparison.pairs|length }} clips you reviewed after the judge looked · it would have auto-approved {{ autopilot.comparison.would_approve }} (judge ≥ {{ autopilot.approve_threshold }}), of which you approved {{ autopilot.precision_text }} without edits.</p>
+{% if autopilot.comparison.pairs %}<div class="table-wrap"><table>
+<thead><tr><th>Clip</th><th>Judge</th><th>Judge would</th><th>You</th></tr></thead>
+<tbody>{% for pair in autopilot.comparison.pairs|reverse %}<tr><td><a href="/video/{{ pair.video_id }}">{{ pair.title[:60] }}</a></td><td>{{ pair.probability_text }}</td><td>{{ pair.action.replace('_', ' ') }}</td><td>{{ pair.owner.replace('_', ' ') }}</td></tr>{% endfor %}</tbody>
+</table></div>{% else %}<p class="empty">No clip has been both judged and reviewed yet. Review the drafts in the queue; the judge's answers are hidden there so they cannot sway you.</p>{% endif %}
+</section>
+
+<section class="panel">
+<h2>Digest: the last 24 hours</h2>
+{% if autopilot.digest %}<div class="table-wrap"><table>
+<thead><tr><th>When</th><th>Clip</th><th>Mode</th><th>Action</th><th>Why</th><th></th></tr></thead>
+<tbody>{% for item in autopilot.digest %}<tr><td class="meta">{{ item.created_at[:16].replace('T', ' ') }}</td><td><a href="/video/{{ item.video_id }}">{{ (item.story_title or '')[:50] }}</a></td><td>{{ item.mode }}</td><td>{{ item.action.replace('_', ' ') }}{% if item.veto_until %}<div class="meta">posts after {{ item.veto_until[:16].replace('T', ' ') }}</div>{% endif %}{% if item.cancelled_at %}<div class="meta">cancelled</div>{% endif %}</td><td class="meta">{{ item.reason }}</td><td>{% if item.can_cancel %}<form class="inline" method="post" action="/autopilot/{{ channel }}/cancel/{{ item.video_id }}"><input type="hidden" name="form_token" value="{{ form_token }}"><button class="btn btn-red">Cancel</button></form>{% endif %}</td></tr>{% endfor %}</tbody>
+</table></div>{% else %}<p class="empty">Nothing in the last 24 hours.</p>{% endif %}
+</section>
+
+{% if autopilot.discarded %}<section class="panel">
+<h2>Discarded by autopilot</h2>
+<ul>{% for clip in autopilot.discarded %}<li><a href="/video/{{ clip.id }}">{{ clip.story_title }}</a> <span class="meta">{{ clip.created_at[:10] }}</span></li>{% endfor %}</ul>
+</section>{% endif %}
+{% endif %}
 {% endblock %}

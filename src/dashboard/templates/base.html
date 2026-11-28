@@ -40,6 +40,7 @@
   <main class="container" id="main">
   {% set out_of_credits = credit_alert() %}
   {% if out_of_credits %}<div class="alert" role="alert"><strong>Out of Anthropic API credits</strong>{% if out_of_credits.since %} since {{ out_of_credits.since.replace('T', ' ') }}{% endif %}. AI steps (clip editor, scout, titles) are being skipped, so clips fall back to local scoring. Top up at console.anthropic.com (Billing); this message clears after the next successful AI call.</div>{% endif %}
+  {% for alert in autopilot_alerts() %}<div class="alert" role="alert"><strong>Autopilot is back in shadow mode ({{ alert.channel }})</strong>: {{ alert.reason }} <a href="/acceptance?channel={{ alert.channel }}">Open the Acceptance page</a> to clear it once you have checked why.</div>{% endfor %}
   {% block content %}{% endblock %}</main>
 </div>
 {% else %}

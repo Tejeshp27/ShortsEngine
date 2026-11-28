@@ -110,6 +110,16 @@ def pending_review_edits(video_id):
     return pending_edits(video_id)
 
 
+def autopilot_alert_list():
+    """Return tripped autopilot kill switches for the banner on every page."""
+    from src.dashboard.acceptance_routes import autopilot_alerts
+    try:
+        return autopilot_alerts()
+    except Exception:
+        return []   # a banner must never break a page
+
+
+templates.env.globals["autopilot_alerts"] = autopilot_alert_list
 templates.env.globals["review_reason_config"] = review_reason_config
 templates.env.globals["pending_review_edits"] = pending_review_edits
 

@@ -112,6 +112,12 @@ def create_clip_automation_tables(connection):
     # Review decisions with reasons and edits (Phase 10, src/clips/reviews.py).
     from src.clips.reviews import create_review_tables
     create_review_tables(connection)
+    # The owner judge's answers (Phase 10.3, src/clips/judge.py).
+    from src.clips.judge import create_judge_tables
+    create_judge_tables(connection)
+    # What the autopilot did or would have done (Phase 10.4, src/clips/autopilot.py).
+    from src.clips.autopilot import create_autopilot_tables
+    create_autopilot_tables(connection)
 
 
 def create_live_recording_tables(connection):

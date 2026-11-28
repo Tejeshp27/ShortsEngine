@@ -54,6 +54,7 @@ llm:
   clip_metadata_max_tokens: 400  # hard cap for optional speech assessment/title/description in the new pipeline
   clip_scout_effort: "low"       # how hard the scout model thinks (low was tested; higher costs more)
   clip_scout_max_tokens: 4000    # the scout's answer limit; newer models think first and that counts here
+  clip_judge_max_tokens: 400     # the autopilot judge's answer limit (a short JSON; src/clips/judge.py)
   clip_editor_effort: null       # editor thinking effort (null = model default; Haiku 4.5 has none)
   clip_editor_thinking_tokens: 0 # extra answer room for models that think first (16000 was used for Sonnet/Opus/Fable tests)
 
@@ -344,8 +345,8 @@ autopilot:
   bar_min_days: 14            # "on" is refused until shadow mode has judged clips for this many days...
   bar_min_clips: 100          # ...on at least this many clips the owner also reviewed...
   bar_min_precision: 0.9      # ...and at least this share of its would-be auto-approvals were approved (without edits)
-  clips_needed_per_day: 5     # clips the channel posts per day (the owner posts ~5)
-  overproduce_factor: 2       # make about this many times that and send only the judge's top picks forward
+  clips_needed_per_day: 5     # "on": at most this many auto-approvals per day (the owner posts ~5); the pipeline makes far
+                              # more (up to 5 per 30-min piece), so only the judge's confident picks go forward
   examples: 10                # real approvals/rejections shown to the judge as examples
   held_back_share: 0.3        # the newest share of decisions is never used as an example (the honest test)
   max_judge_calls: 40         # spending guard: judge calls per job

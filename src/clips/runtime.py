@@ -234,6 +234,39 @@ def manage_live_channels():
     return results
 
 
+def queue_autopilot_jobs():
+    """
+    Start an autopilot job for each clips channel in shadow/on mode that has new clips to judge.
+
+    Returns:
+        list[str]: The IDs of jobs started (at most one per channel; a running one is not doubled).
+    """
+    import uuid
+
+    from src.clips.autopilot import autopilot_settings, clips_to_judge
+    from src.dashboard import jobs
+    from src.dashboard.accounts import safe_error
+    from src.dashboard.settings import channel_config, list_channels
+
+    started = []
+    for item in list_channels():
+        channel = item["key"]
+        try:
+            config = channel_config(channel)
+            if config.get("type") != "clips" or autopilot_settings(config)["mode"] == "off":
+                continue
+            if not clips_to_judge(channel):
+                continue
+            job_id, created = jobs.enqueue_job(channel, "autopilot", {}, False, uuid.uuid4().hex)
+            if created:
+                jobs.launch_job(job_id)
+                started.append(job_id)
+        except Exception as error:
+            # A job already running, or the daily spending limit: try again on the next tick.
+            event("autopilot_deferred", channel=channel, error=safe_error(error))
+    return started
+
+
 def tick(publishing=False):
     """
     Recover stale jobs, queue due work, clean safe fragments and write health; return a status dictionary.
@@ -256,6 +289,7 @@ def tick(publishing=False):
     jobs = []
     if not low_disk:
         jobs = queue_due_channels()
+        jobs.extend(queue_autopilot_jobs())
     live = manage_live_channels()
     status.update({"pid": os.getpid(), "updated_at": time.time(), "alive": True,
                    "low_disk": low_disk, "free_gb": round(free, 2), "new_jobs": jobs,

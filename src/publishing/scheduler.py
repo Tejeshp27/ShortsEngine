@@ -158,6 +158,11 @@ def select_slot_video(channel, slot):
         conn.close()
 
 
+# TikTok uploads go to the account's drafts/inbox only (the app has not passed
+# TikTok's audit). The autopilot's hard rules check this never changes silently.
+TIKTOK_DELIVERY_MODE = "inbox"
+
+
 def claim_delivery(video_id, platform):
     """Reserve an upload for a video and platform; return whether this run owns it.
 
@@ -182,6 +187,9 @@ def claim_delivery(video_id, platform):
             from src.clips.decisions import clip_value_added
             if not clip_value_added(dict(clip)):
                 return False   # nothing added to the raw stream (reused-content rules)
+            from src.clips.autopilot import posting_block_reason
+            if posting_block_reason(video_id, config):
+                return False   # an auto-approved clip in its veto window, or a hard rule failed
             zone = ZoneInfo(config.get("schedule", {}).get("timezone", "UTC"))
             day = datetime.now(zone).date().isoformat()
             reserved = conn.execute("SELECT 1 FROM clip_publish_limits WHERE channel=? AND day=? AND video_id=?",
@@ -254,6 +262,10 @@ def delivery_block_reason(video_id, platform):
             if not clip_value_added(dict(clip)):
                 return ("the clip records nothing added to the raw stream (no context line, captions or "
                         "curation); re-cut it so it is not a plain re-upload")
+            from src.clips.autopilot import posting_block_reason
+            blocked = posting_block_reason(video_id, config)
+            if blocked:
+                return blocked
             settings = load_clip_settings(config)
             timezone_name = config.get("schedule", {}).get("timezone", "UTC")
             day = datetime.now(ZoneInfo(timezone_name)).date().isoformat()
