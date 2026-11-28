@@ -90,8 +90,10 @@ def published_clips(channel):
             age_hours = max(0.0, (measured - posted).total_seconds() / 3600)
             age_days = max(1.0, age_hours / 24)
         decision = json.loads(row["decision_json"] or "{}")
+        metadata = json.loads(row["metadata_json"] or "{}")
         edit = decision.get("edit", {})
         seconds = edit.get("final_seconds") or (row["end_seconds"] or 0) - (row["start_seconds"] or 0)
+        selection = decision.get("selection", {})
         records.append({
             "video_id": row["video_id"], "platform": row["platform"], "streamer": row["streamer"],
             "views": row["views"] or 0, "likes": row["likes"] or 0, "comments": row["comments"] or 0,
@@ -101,11 +103,33 @@ def published_clips(channel):
             "category": decision.get("selection", {}).get("category", "unknown"),
             "layout": decision.get("framing", {}).get("mode", "unknown"),
             "caption_style": decision.get("captions", {}).get("style", "unknown"),
-            "title_method": json.loads(row["metadata_json"] or "{}").get("method", "older pipeline"),
-            "profile": decision.get("selection", {}).get("profile_version", "before v1"),
-            "components": decision.get("selection", {}).get("components", {}),
+            "title_method": metadata.get("method", "older pipeline"),
+            "profile": selection.get("profile_version", "before v1"),
+            "components": selection.get("components", {}),
+            "shares": row["shares"],
+            "score": selection.get("score"),
+            "posted_hour_utc": posted.hour if posted else None,
+            "hook_style": hook_style(metadata.get("packaging") or {}),
+            "facecam_type": decision.get("framing", {}).get("facecam_type") or "unknown",
         })
     return records
+
+
+def hook_style(packaging):
+    """
+    Name a clip's title/hook packaging, e.g. "lowercase, one emoji".
+
+    Args:
+        packaging (dict): The clip's packaging choices (packaging.py), may be empty.
+
+    Returns:
+        str: A short label, or "fixed" for clips made before the experiments.
+    """
+    choices = packaging.get("choices") or packaging
+    if not choices.get("title_case") and not choices.get("title_emoji"):
+        return "fixed"
+    emoji = "one emoji" if choices.get("title_emoji") == "one" else "no emoji"
+    return f"{choices.get('title_case', 'natural')}, {emoji}"
 
 
 def add_relative_views(records):
@@ -198,6 +222,167 @@ def by_title_method(record):
 def by_profile(record):
     """Group key: ranking profile version."""
     return record["profile"]
+
+
+def by_streamer(record):
+    """Group key: streamer."""
+    return record["streamer"]
+
+
+def by_hook_style(record):
+    """Group key: title/hook packaging."""
+    return record["hook_style"]
+
+
+def by_posting_time(record):
+    """Group key: time of day the clip went public (UTC, in 6-hour blocks)."""
+    hour = record.get("posted_hour_utc")
+    if hour is None:
+        return "unknown"
+    start = hour // 6 * 6
+    return f"{start:02d}-{start + 6:02d} UTC"
+
+
+def by_score(record):
+    """Group key: the ranking score the clip had when it was chosen."""
+    score = record.get("score")
+    if score is None:
+        return "no score (older pipeline)"
+    if score < 65:
+        return "under 65"
+    if score < 75:
+        return "65-75"
+    return "75 and up"
+
+
+def by_facecam_type(record):
+    """Group key: webcam type (box / cutout / none)."""
+    return record["facecam_type"]
+
+
+# Every tag the report compares (name shown → group key function).
+TAGS = [("length", by_length), ("layout", by_layout), ("streamer", by_streamer), ("moment type", by_category),
+        ("caption style", by_caption_style), ("hook style", by_hook_style), ("title method", by_title_method),
+        ("score", by_score), ("posting time", by_posting_time), ("webcam type", by_facecam_type),
+        ("ranking profile", by_profile)]
+# An A/B test is proposed only when a group beats another by at least this much,
+# and only between groups with at least AB_MIN_POSTS posts each (two groups of
+# 5 near-zero-view posts are noise, not a lesson).
+AB_MIN_RATIO = 1.5
+AB_MIN_POSTS = MIN_GROUP * 2
+
+
+def ab_proposals(comparisons, limit=2):
+    """
+    Propose at most `limit` A/B tests, each changing ONE thing.
+
+    A tag qualifies when at least two of its groups have AB_MIN_POSTS posts
+    and the best one's median relative views is at least AB_MIN_RATIO times
+    the worst's. The proposal is to test the best group against the most
+    common one.
+
+    Args:
+        comparisons (dict): Tag name → compare_groups() rows.
+        limit (int): Most proposals returned.
+
+    Returns:
+        list[dict]: {"tag", "test", "best", "worst", "ratio"}; the biggest differences first.
+    """
+    proposals = []
+    for tag, rows in comparisons.items():
+        judged = []
+        for row in rows:
+            if row["clips"] >= AB_MIN_POSTS:
+                judged.append(row)
+        if len(judged) < 2:
+            continue
+        best = judged[0]
+        worst = judged[0]
+        common = judged[0]
+        for row in judged:
+            if row["median_relative_views"] > best["median_relative_views"]:
+                best = row
+            if row["median_relative_views"] < worst["median_relative_views"]:
+                worst = row
+            if row["clips"] > common["clips"]:
+                common = row
+        ratio = best["median_relative_views"] / max(worst["median_relative_views"], 0.01)
+        if ratio < AB_MIN_RATIO:
+            continue
+        control = common["group"] if common["group"] != best["group"] else worst["group"]
+        proposals.append({"tag": tag, "best": best["group"], "worst": worst["group"], "ratio": round(ratio, 2),
+                          "test": f"A/B test {tag}: '{best['group']}' vs '{control}' on alternating clips, "
+                                  f"everything else unchanged"})
+    proposals.sort(key=proposal_ratio, reverse=True)
+    return proposals[:limit]
+
+
+def proposal_ratio(proposal):
+    """Sort key: how much better the best group did."""
+    return proposal["ratio"]
+
+
+def tag_report_text(channel, records, comparisons, proposals):
+    """
+    Write the every-two-weeks tag report as Markdown.
+
+    Args:
+        channel (str): The clips channel.
+        records (list[dict]): Published clip records.
+        comparisons (dict): Tag name → compare_groups() rows.
+        proposals (list[dict]): From ab_proposals().
+
+    Returns:
+        str: The report text.
+    """
+    today = datetime.now(timezone.utc).date().isoformat()
+    videos = set()
+    for record in records:
+        videos.add(record["video_id"])
+    lines = [f"# Clip tag report — {channel} — {today}", "",
+             f"{len(videos)} published clips, {len(records)} platform posts with statistics. "
+             "Relative views = views per day ÷ the channel's median on that platform (1.0 = typical). "
+             f"Groups with fewer than {MIN_GROUP} posts are shown but not judged.", ""]
+    for tag, rows in comparisons.items():
+        lines.append(f"## {tag}")
+        lines.append("| Group | Posts | Median relative views | Judged |")
+        lines.append("|---|---|---|---|")
+        for row in rows:
+            judged = "yes" if row["enough_data"] else "too few"
+            lines.append(f"| {row['group']} | {row['clips']} | {row['median_relative_views']} | {judged} |")
+        lines.append("")
+    lines.append("## Proposed A/B tests (one change at a time; nothing changes until you approve)")
+    if not proposals:
+        lines.append(f"None yet: no tag has two groups with {AB_MIN_POSTS}+ posts that differ by "
+                     f"{AB_MIN_RATIO}x or more. Keep posting; run this again in two weeks.")
+    for proposal in proposals:
+        lines.append(f"- {proposal['test']} (best group did {proposal['ratio']}x the weakest).")
+    lines += ["", "Shares and watch time matter more than likes; they are used when the platforms report them. "
+              "Correlation is not causation — that is why every change is tested before it is kept."]
+    return "\n".join(lines) + "\n"
+
+
+def write_tag_report(channel, folder=Path("output") / "reports"):
+    """
+    Build the tag report from real posted data and save it as Markdown.
+
+    Args:
+        channel (str): The clips channel.
+        folder (Path): Where to save it.
+
+    Returns:
+        dict: {"path", "proposals", "published"}.
+    """
+    records = add_relative_views(published_clips(channel))
+    comparisons = {}
+    for tag, key_function in TAGS:
+        comparisons[tag] = compare_groups(records, key_function)
+    proposals = ab_proposals(comparisons)
+    folder = Path(folder)
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"clip_tags_{channel}_{datetime.now(timezone.utc).date().isoformat()}.md"
+    path.write_text(tag_report_text(channel, records, comparisons, proposals), encoding="utf-8")
+    return {"path": str(path), "proposals": proposals, "published": len(records)}
 
 
 def suggest_weights(records, profile, minimum=MIN_GROUP * 4):

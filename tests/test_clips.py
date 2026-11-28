@@ -744,6 +744,57 @@ def test_recut_job_saves_the_moment_and_renders_again(clip_portal, monkeypatch):
     rerender.assert_called_once()
 
 
+def test_layout_can_be_fixed_from_the_review_page(clip_portal, monkeypatch):
+    """Phase 8: the re-cut form carries a layout choice; the job saves it for the re-render; auto clears it."""
+    from src.dashboard import worker
+    client, _, video_id = clip_portal
+    page = client.get(f"/video/{video_id}").text
+    assert 'name="layout"' in page and "Face crop" in page
+    response = client.post(f"/video/{video_id}/clip", follow_redirects=False, data={
+        "start": "10", "end": "40", "hook_title": "New title here", "layout": "fit", "submission_id": "s9",
+        "form_token": token(client)})
+    assert response.status_code == 303
+    assert json.loads(execute("SELECT * FROM jobs")[0]["payload"])["layout"] == "fit"
+    bad = client.post(f"/video/{video_id}/clip", data={
+        "start": "10", "end": "40", "hook_title": "t", "layout": "zoomed", "submission_id": "s10",
+        "form_token": token(client)})
+    assert bad.status_code == 400 and "Choose a layout" in bad.text
+
+    monkeypatch.setattr(maker, "rerender_clip", Mock())
+    monkeypatch.setattr(worker, "update_job", Mock())
+    job = {"id": "j2", "dry_run": 0, "payload": {"video_id": video_id, "start": 2.0, "end": 30.0,
+                                                 "hook_title": "Better title", "layout": "fit",
+                                                 "config": channel_config()}}
+    worker.recut_clip(job)
+    metadata = json.loads(store.get_clip_for_video(video_id)["metadata_json"])
+    assert metadata["layout_override"] == "fit"
+    job["payload"]["layout"] = "auto"
+    worker.recut_clip(job)
+    assert "layout_override" not in json.loads(store.get_clip_for_video(video_id)["metadata_json"])
+
+
+def test_video_page_shows_the_quality_gate_and_layout(clip_portal):
+    """Phase 8: the page shows layouts, confidence, face check, QA checks, what was added and title ideas."""
+    client, _, video_id = clip_portal
+    clip = store.get_clip_for_video(video_id)
+    decision = {
+        "framing": {"segments": [{"start": 0.0, "end": 12.0, "mode": "split"}, {"start": 12.0, "end": 24.0, "mode": "fit"}],
+                    "facecam_type": "cutout", "gameplay_mode": "full", "confidence": 0.92,
+                    "face_timeline": "96 frames with a face checked (4/s): 96 whole", "check_problems": []},
+        "qa": {"score": 91.5, "checks": [{"group": "video", "name": "face_timeline", "passed": True,
+                                          "value": "1/1 passed", "critical": False},
+                                         {"group": "content", "name": "credit", "passed": True,
+                                          "value": "twitch.tv/coolstreamer", "critical": True}]},
+        "titles": {"title_candidates": {"youtube": [{"text": "He did NOT see that coming", "score": 72}]}},
+        "output": {"value_added": ["curation: picked from the stream", "word-by-word captions"]}}
+    store.update_clip(clip["id"], decision_json=json.dumps(decision))
+    page = client.get(f"/video/{video_id}").text
+    assert "Quality gate and layout" in page and "QA 91.5" in page and "layout confidence 92%" in page
+    assert "split 0.0–12.0 s" in page and "webcam: cutout" in page
+    assert "96 frames with a face checked" in page and "(must pass)" in page
+    assert "word-by-word captions" in page and "He did NOT see that coming (72)" in page
+
+
 def test_clips_channel_cannot_start_article_jobs(clip_portal):
     """The browser can't start news-style jobs for a clips channel."""
     from src.dashboard import jobs

@@ -142,3 +142,33 @@ def read_log(channel, limit=200):
         except ValueError:
             continue
     return records
+
+
+def clip_value_added(clip):
+    """
+    List what a clip adds to the raw stream (checked before it may be published).
+
+    YouTube's reused-content rules ask for real changes to someone else's
+    video, so every clip records what it adds (production.value_added_list()).
+    Clips made before that record existed get their list worked out from
+    their saved decisions instead.
+
+    Args:
+        clip (dict): A clips row (decision_json, hook_title, pick_reason).
+
+    Returns:
+        list[str]: The items, e.g. ["curation: ...", "context line on screen",
+                   "word-by-word captions"]; empty when nothing was added.
+    """
+    record = json.loads(clip.get("decision_json") or "{}")
+    recorded = (record.get("output") or {}).get("value_added")
+    if recorded:
+        return list(recorded)
+    added = []
+    if clip.get("pick_reason") or record.get("selection"):
+        added.append("curation: picked from the stream")
+    if clip.get("hook_title") or (record.get("output") or {}).get("hook_text"):
+        added.append("context line on screen")
+    if (record.get("captions") or {}).get("captioned_words"):
+        added.append("word-by-word captions")
+    return added

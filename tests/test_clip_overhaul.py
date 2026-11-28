@@ -623,12 +623,12 @@ def test_payoff_zoom_never_crops_the_whole_picture_layouts():
     frame = Image.new("RGB", (1080, 1920), (10, 10, 10))
     frame.paste((200, 0, 0), (0, 0, 1080, 40))          # a red strip at the top edge
     before = frame.copy()
-    clip_render.punch_in(frame, punch, 7.0, "face_crop")
+    clip_render.punch_in(frame, punch, 7.0, {"mode": "face_crop"})
     assert frame.tobytes() == before.tobytes()        # nothing before the payoff
     for mode in ("split", "fit", "full"):
-        clip_render.punch_in(frame, punch, 9.0, mode)
+        clip_render.punch_in(frame, punch, 9.0, {"mode": mode, "panels": []})
         assert frame.tobytes() == before.tobytes()    # nothing cut off in these layouts
-    clip_render.punch_in(frame, punch, 9.0, "face_crop")
+    clip_render.punch_in(frame, punch, 9.0, {"mode": "face_crop"})
     assert frame.getpixel((540, 2)) != (200, 0, 0)    # face_crop zooms (the edge strip is pushed out)
 
 
@@ -939,3 +939,40 @@ def test_twitch_channel_lists_current_topics_with_valid_dates():
     for topic in config["current_topics"]:
         assert topic["name"].strip()
         date.fromisoformat(str(topic["until"]))
+
+
+# ---------------------------------------------------------------------------
+# Phase 9 of docs/CLIP_MASTER_PLAN.md: tags and the A/B report
+# ---------------------------------------------------------------------------
+
+def test_tags_group_posting_time_score_and_hook_style():
+    """Each post is tagged with its posting time block, score band and hook packaging."""
+    from src.clips import feedback
+    record = {"posted_hour_utc": 19, "score": 71, "hook_style": "lowercase, one emoji"}
+    assert feedback.by_posting_time(record) == "18-24 UTC"
+    assert feedback.by_score(record) == "65-75"
+    assert feedback.by_score({"score": None}) == "no score (older pipeline)"
+    assert feedback.hook_style({"title_case": "lowercase", "title_emoji": "one"}) == "lowercase, one emoji"
+    assert feedback.hook_style({}) == "fixed"
+
+
+def test_ab_proposals_need_enough_posts_and_a_clear_gap():
+    """Only tags with two big-enough groups that differ by 1.5x+ get an A/B proposal; at most two."""
+    from src.clips import feedback
+
+    def rows(*groups):
+        """compare_groups()-style rows from (name, posts, median) tuples."""
+        made = []
+        for name, posts, median in groups:
+            made.append({"group": name, "clips": posts, "median_relative_views": median, "enough_data": posts >= 5})
+        return made
+
+    comparisons = {"length": rows(("20-35 s", 12, 1.6), ("over 35 s", 20, 0.8)),
+                   "layout": rows(("split", 30, 1.0), ("fit", 10, 0.9)),          # gap too small
+                   "streamer": rows(("a", 6, 3.0), ("b", 6, 0.5)),                # groups too small
+                   "hook style": rows(("lowercase", 11, 2.4), ("natural", 15, 0.6))}
+    proposals = feedback.ab_proposals(comparisons)
+    assert [proposal["tag"] for proposal in proposals] == ["hook style", "length"]
+    assert "'lowercase' vs 'natural'" in proposals[0]["test"]
+    text = feedback.tag_report_text("twitch_clips", [], comparisons, [])
+    assert "None yet" in text and "## hook style" in text

@@ -228,7 +228,7 @@ def punch_settings(payoff_time, start, ranges, final_seconds, effects):
     Returns:
         dict or None: For clip_render.punch_in(), or None when off/unknown.
     """
-    if effects.payoff_zoom <= 1.0 and not effects.payoff_black_white:
+    if effects.payoff_zoom <= 1.0 and effects.facecam_zoom <= 1.0 and not effects.payoff_black_white:
         return None
     if payoff_time is None:
         return None
@@ -237,10 +237,10 @@ def punch_settings(payoff_time, start, ranges, final_seconds, effects):
         return None
     top = 0
     bottom = 1920
-    # The zoom itself only happens in the opt-in face_crop layout (clip_render.punch_in);
-    # every other layout must show the whole stream, so there it is black-and-white only.
-    return {"start": begin, "zoom": effects.payoff_zoom, "top": int(top), "bottom": int(bottom),
-            "black_white": effects.payoff_black_white}
+    # clip_render.punch_in(): the whole-picture zoom only happens in the opt-in face_crop
+    # layout; in split only the facecam panel is zoomed (the gameplay always stays whole).
+    return {"start": begin, "zoom": effects.payoff_zoom, "facecam_zoom": effects.facecam_zoom,
+            "top": int(top), "bottom": int(bottom), "black_white": effects.payoff_black_white}
 
 
 def choose_caption_words(checked, source, start, end, clip, settings, sounds, other_voices_matter):
@@ -331,7 +331,89 @@ def check_rendered_layout(output_path, source, source_start, layout, details, du
         return positions_for(plan, settings, caption_height, hook_height)
 
     return check_layout(output_path, source, source_start, layout, details["width"], details["height"],
-                        duration, positions_for_plan, sheet_path)
+                        duration, positions_for_plan, sheet_path, safe_zone_for(settings),
+                        (caption_height, hook_height))
+
+
+def safe_zone_for(settings):
+    """
+    Read the platform safe zone from the channel's layout settings.
+
+    Args:
+        settings (ClipChannelSettings): Channel settings.
+
+    Returns:
+        dict: {"top", "bottom", "left", "right"} pixels covered by the apps' buttons and text.
+    """
+    layout = settings.layout
+    return {"top": layout.safe_top, "bottom": layout.safe_bottom, "left": layout.safe_left,
+            "right": layout.safe_right}
+
+
+def value_added_list(signals, hook_text, caption_words, layout, trim, spans, punch, labels):
+    """
+    List what this clip adds to the raw stream (YouTube's reused-content rules ask for real changes).
+
+    Args:
+        signals (dict): The ranking signals (the editor's reason for picking the moment).
+        hook_text (str): The context line shown on screen.
+        caption_words (list[dict]): The captioned words.
+        layout (dict): From facecam.plan_clip_layout().
+        trim (dict): From trimming.plan_trim().
+        spans (list): Bleeped words.
+        punch (dict or None): The payoff push-in settings.
+        labels (list): Sound labels shown (*LAUGHING*).
+
+    Returns:
+        list[str]: Plain-English items, e.g. ["curation: ...", "context line on screen", ...].
+    """
+    added = []
+    reason = signals.get("reason") or (signals.get("review") or {}).get("why", "")
+    if reason:
+        added.append("curation: picked from the stream — " + str(reason)[:160])
+    else:
+        added.append("curation: picked from the stream by the ranking")
+    if hook_text:
+        added.append("context line on screen")
+    if caption_words:
+        added.append("word-by-word captions")
+    for segment in layout["segments"]:
+        if segment["plan"]["mode"] == "split":
+            added.append("vertical re-layout: facecam enlarged above the whole stream")
+            break
+    if len(trim.get("ranges", [])) > 1:
+        added.append(f"dead air cut ({len(trim['ranges']) - 1} cuts, {trim.get('removed_seconds', 0)} s removed)")
+    if spans:
+        added.append(f"{len(spans)} swear words muted")
+    if punch and (punch.get("facecam_zoom", 1.0) > 1.0 or punch.get("black_white")):
+        added.append("payoff push-in on the reaction")
+    if labels:
+        added.append("sound labels while nobody talks")
+    return added
+
+
+def write_qa_file(video_path, qa_record, layout_report, value_added, credit):
+    """
+    Save the quality-gate results next to the video as <video>.qa.json.
+
+    Args:
+        video_path (str): The final MP4 path.
+        qa_record (dict): QA score, checks and failures.
+        layout_report (dict): From layout_check.check_layout().
+        value_added (list[str]): From value_added_list().
+        credit (dict): {"text", "in_caption"}.
+
+    Returns:
+        str: The written path.
+    """
+    path = os.path.splitext(video_path)[0] + ".qa.json"
+    layout_part = {}
+    for key in ("passed", "problems", "checks", "frames", "face_timeline"):
+        layout_part[key] = layout_report.get(key)
+    record = {"qa": qa_record, "layout": layout_part, "value_added": value_added, "credit": credit}
+    with open(path, "w", encoding="utf-8") as handle:
+        json.dump(record, handle, indent=2, ensure_ascii=False, default=str)
+    return path
 
 
 def layout_record(layout, layout_report, video_path):
@@ -350,10 +432,14 @@ def layout_record(layout, layout_report, video_path):
     segments = []
     for segment in layout["segments"]:
         segments.append({"start": segment["start"], "end": segment["end"], "mode": segment["plan"]["mode"]})
+    timeline = layout_report.get("face_timeline") or {}
     return {"mode": layout["mode"], "reason": layout["reason"], "segments": segments,
             "facecam_box": layout["facecam_box"], "found_by": layout.get("found_by", ""),
+            "facecam_type": layout.get("facecam_type", ""), "gameplay_mode": layout.get("gameplay_mode", "full"),
+            "confidence": layout.get("confidence"), "scene_cuts": len(layout.get("scene_cuts") or []),
             "notes": layout["notes"], "needs_review": layout["needs_review"],
             "check_passed": layout_report["passed"], "check_problems": layout_report["problems"],
+            "face_timeline": timeline.get("detail", ""),
             "contact_sheet": contact_sheet_path(video_path)}
 
 
@@ -453,7 +539,8 @@ def produce_clip(config, settings, clip, moment, words, video_path, notes_path):
     # 5. Layout: find the facecam and decide split / fit / full for each part (facecam.py).
     details = probe_video(render_source)
     layout = facecam_module.plan_clip_layout(render_source, render_start, render_end, details["width"],
-                                             details["height"], clip["streamer"], settings)
+                                             details["height"], clip["streamer"], settings,
+                                             metadata.get("layout_override"))
 
     # 6. Render (to a temporary name), then check the layout on the finished frames.
     hook_text = metadata.get("hook_text") or moment["hook_title"]
@@ -477,8 +564,11 @@ def produce_clip(config, settings, clip, moment, words, video_path, notes_path):
         trim_for_qa = dict(trim)
         trim_for_qa.update(pacing)
         shown_words = words_in(caption_words, render_start, render_end)
+        from src.clips.metadata import publishing_caption
+        caption = publishing_caption(clip, moment["hook_title"], config.get("publishing", {}).get("hashtags", []))
         qa = evaluate(temporary_path, export_report, render_info, layout_report, signals, caption_report,
-                      shown_words, trim_for_qa, titles, final_seconds, profile, settings.qa)
+                      shown_words, trim_for_qa, titles, final_seconds, profile, settings.qa,
+                      post_caption=caption, credit_text=clip["credit_text"])
     finally:
         if cleanup and os.path.exists(cleanup):
             os.remove(cleanup)
@@ -515,8 +605,10 @@ def produce_clip(config, settings, clip, moment, words, video_path, notes_path):
     for key in ("score", "passed", "flagged", "group_scores", "checks", "critical_failures"):
         qa_record[key] = qa[key]
     save_part(clip["id"], "qa", qa_record)
+    value_added = value_added_list(signals, hook_text, caption_words, layout, trim, spans, punch, labels)
     record = save_part(clip["id"], "output", {"path": video_path, "render_seconds": round(time.time() - began, 1),
-                                              "hook_text": hook_text, "title": moment["hook_title"]})
+                                              "hook_text": hook_text, "title": moment["hook_title"],
+                                              "value_added": value_added})
     if not export_report["passed"]:
         remove_if_present(temporary_path, temporary_sheet)
         raise ValueError("Clip failed quality checks: " + " ".join(export_report["errors"]))
@@ -529,7 +621,9 @@ def produce_clip(config, settings, clip, moment, words, video_path, notes_path):
         os.replace(temporary_sheet, contact_sheet_path(video_path))
     save_review_files(video_path, all_marked, render_start, render_end, spans, settings, render_info)
     write_decision_file(video_path, record)
-    from src.clips.metadata import publishing_caption
+    write_qa_file(video_path, qa_record, layout_report, value_added,
+                  {"text": clip["credit_text"], "in_caption": clip["credit_text"] in caption,
+                   "on_screen": settings.credit.enabled})
     caption = publishing_caption(get_clip(clip["id"]), moment["hook_title"],
                                  config.get("publishing", {}).get("hashtags", []))
     notes_moment = dict(moment)

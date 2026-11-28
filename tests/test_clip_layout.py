@@ -184,7 +184,8 @@ def test_hiding_the_small_facecam_adds_a_blurred_patch():
     plan = plan_split(1920, 1080, JASON_CAMERA, LayoutSettings(hide_facecam_in_gameplay=True))
     assert plan["hide_facecam"] and plan["patch"]["x"] + plan["patch"]["width"] <= 1080
     assert "gblur=sigma=" in build_video_filter(plan, 30)
-    assert "gblur" not in build_video_filter(plan_split(1920, 1080, JASON_CAMERA, LayoutSettings()), 30)
+    kept = LayoutSettings(hide_facecam_in_gameplay=False)
+    assert "gblur" not in build_video_filter(plan_split(1920, 1080, JASON_CAMERA, kept), 30)
 
 
 def test_a_clip_that_switches_layout_draws_both_and_switches_by_time():

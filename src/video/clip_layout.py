@@ -82,12 +82,49 @@ CAPTION_BLOCK_HEIGHT = 120
 # face_crop (opt-in, IRL / full camera): the head is in the upper half, text goes low.
 FACE_CROP_HOOK_Y = 1250
 FACE_CROP_CAPTION_Y = 1420
+# fit / full: the picture must leave room for the hook above it and the
+# captions below it, inside the text limits. Only sources taller than
+# about 1:1 (phone streams, vertical videos) are made smaller by this.
+# The bottom limit leaves room for a caption line up to ~140 px tall
+# (the "punch" style is 133) to end above row 1500, where TikTok's own
+# caption starts (regression found by the golden test "lacy_vertical").
+# (Both are kept even: FFmpeg places pictures at even pixel positions.)
+FIT_TOP_LIMIT = (TEXT_TOP_LIMIT + HOOK_BLOCK_HEIGHT // 2 + TEXT_GAP + 1) // 2 * 2   # 394
+FIT_BOTTOM_LIMIT = 1340
+# split: when less than this height is left for the facecam (a very tall
+# source), the split layout is not used and the whole picture is shown (fit).
+MIN_FACECAM_SPACE = 240
+# split is only worth it when the facecam panel shows the webcam at least this
+# many times bigger than the gameplay picture shows it; otherwise (e.g. a 4:3
+# source, where the gameplay is 1080x810) the whole picture shows the face just
+# as big and the facecam panel would only repeat it.
+MIN_SPLIT_GAIN = 1.5
+# The facecam crop always holds the streamer's face plus this much room on
+# every side (a share of the face's own size), so the head is never cut off.
+FACE_PADDING = 0.15
+# verify_plan() refuses a panel whose shape differs from its source part by
+# more than this (2%; rounding to even pixel sizes causes well under 1%).
+MAX_SHAPE_ERROR = 0.02
 
 # The layout names the rest of the project uses.
 SPLIT = "split"
 FIT = "fit"
 FULL = "full"
 FACE_CROP = "face_crop"
+
+# How the gameplay panel of a split layout is drawn. "full" (the default)
+# shows the whole stream; "focus" is an OPT-IN per-streamer choice that
+# cuts the sides off the gameplay to make it bigger (the face is never cut).
+GAMEPLAY_FULL = "full"
+GAMEPLAY_FOCUS = "focus"
+
+
+class LayoutError(ValueError):
+    """
+    Raised when a layout plan would break a layout rule (for example, part of
+    the stream picture would be cut off). This means a bug, so the clip
+    fails loudly instead of being drawn wrong.
+    """
 
 
 # ---------------------------------------------------------------------------
@@ -230,16 +267,127 @@ def plan_fit(source_width, source_height, foreground_center=0.45, mode=FIT):
 
     Example:
         plan_fit(1920, 1080)["panels"][0] → 1080x608 at top=560
+        plan_fit(1080, 1920)["panels"][0] → 532x946 (a phone stream: smaller, so the
+                                             hook and captions fit above and below it)
     """
-    width, height = fit_inside(source_width, source_height, OUTPUT_WIDTH, OUTPUT_HEIGHT)
+    # The picture may be at most as tall as the space between the text limits.
+    width, height = fit_inside(source_width, source_height, OUTPUT_WIDTH, FIT_BOTTOM_LIMIT - FIT_TOP_LIMIT)
     top = round_to_even(OUTPUT_HEIGHT * foreground_center - height / 2)
-    top = int(keep_between(top, 0, OUTPUT_HEIGHT - height))
+    top = int(keep_between(top, FIT_TOP_LIMIT, FIT_BOTTOM_LIMIT - height))
     left = (OUTPUT_WIDTH - width) // 2
     picture = make_panel("picture", full_frame(source_width, source_height), left, top, width, height)
     return {"mode": mode, "panels": [picture], "background": True}
 
 
-def plan_split(source_width, source_height, facecam, layout_settings):
+def padded_face(face, source_width, source_height, padding=FACE_PADDING):
+    """
+    Grow a face box by `padding` of its size on every side, staying inside the picture.
+
+    Args:
+        face (dict): The face in stream pixels {"x", "y", "width", "height"}.
+        source_width (int): Stream picture width.
+        source_height (int): Stream picture height.
+        padding (float): Extra room per side, as a share of the face's size.
+
+    Returns:
+        dict: {"x", "y", "width", "height"} in stream pixels (not rounded).
+
+    Example:
+        padded_face({"x": 100, "y": 100, "width": 100, "height": 100}, 1920, 1080)
+        → {"x": 85, "y": 85, "width": 130, "height": 130}
+    """
+    left = max(0.0, face["x"] - padding * face["width"])
+    top = max(0.0, face["y"] - padding * face["height"])
+    right = min(float(source_width), face["x"] + face["width"] * (1 + padding))
+    bottom = min(float(source_height), face["y"] + face["height"] * (1 + padding))
+    return {"x": left, "y": top, "width": right - left, "height": bottom - top}
+
+
+def union_of(first, second):
+    """
+    Find the smallest box holding two boxes (both {"x", "y", "width", "height"}).
+
+    Args:
+        first (dict): A box.
+        second (dict): Another box.
+
+    Returns:
+        dict: The box around both.
+    """
+    left = min(first["x"], second["x"])
+    top = min(first["y"], second["y"])
+    right = max(first["x"] + first["width"], second["x"] + second["width"])
+    bottom = max(first["y"] + first["height"], second["y"] + second["height"])
+    return {"x": left, "y": top, "width": right - left, "height": bottom - top}
+
+
+def gameplay_crop(source_width, source_height, gameplay_mode, focus_width):
+    """
+    Decide which part of the stream the gameplay panel shows.
+
+    Args:
+        source_width (int): Stream picture width.
+        source_height (int): Stream picture height.
+        gameplay_mode (str): "full" (the whole frame, the default) or "focus"
+                             (OPT-IN: a centred slice, the sides are cut off).
+        focus_width (float): In "focus", the share of the width kept (e.g. 0.75).
+
+    Returns:
+        dict: {"x", "y", "width", "height"} in stream pixels.
+
+    Example:
+        gameplay_crop(1920, 1080, "focus", 0.75) → {"x": 240, "y": 0, "width": 1440, "height": 1080}
+    """
+    if gameplay_mode != GAMEPLAY_FOCUS:
+        return full_frame(source_width, source_height)
+    width = round_to_even(source_width * focus_width)
+    left = round_to_even((source_width - width) / 2)
+    return {"x": left, "y": 0, "width": width, "height": round_to_even(source_height)}
+
+
+def text_band_needed(caption_height, hook_height):
+    """
+    Work out how tall the split layout's middle band must be for the text drawn in it.
+
+    The band holds the hook under the facecam and the captions above the
+    gameplay, with TEXT_GAP around each, so neither ever has to move into
+    the apps' button area.
+
+    Args:
+        caption_height (float): Height of a caption line.
+        hook_height (float): Height of the hook block.
+
+    Returns:
+        int: Pixels (even).
+
+    Example:
+        text_band_needed(133, 150) → 338
+    """
+    return round_to_even(caption_height + hook_height + 3 * TEXT_GAP + 1)
+
+
+def split_facecam_space(game_height, layout_settings, band=None):
+    """
+    Work out how much height is left for the facecam in the split layout.
+
+    Args:
+        game_height (int): Height of the gameplay panel on screen.
+        layout_settings (LayoutSettings): split_top_margin, split_text_band, split_bottom_limit.
+        band (int or None): The text band's height (None = split_text_band).
+
+    Returns:
+        int: Pixels left above the text band (can be small or negative for a tall source).
+
+    Example:
+        A 1080x608 gameplay with the default settings → 1500 - 120 - 608 - 330 = 442.
+    """
+    if band is None:
+        band = layout_settings.split_text_band
+    return layout_settings.split_bottom_limit - layout_settings.split_top_margin - game_height - band
+
+
+def plan_split(source_width, source_height, facecam, layout_settings, face=None,
+               gameplay_mode=GAMEPLAY_FULL, hide_facecam=None, text_band=None):
     """
     Plan the split layout: the facecam enlarged on top, the whole stream below.
 
@@ -248,27 +396,56 @@ def plan_split(source_width, source_height, facecam, layout_settings):
     complete stream picture 1080 wide (16:9 → 1080x608). The group is centred
     in the space above the apps' buttons; the rest is a blurred copy.
 
+    Worked example (1920x1080 stream, webcam box 280x260 in the corner, the
+    default settings): the gameplay becomes 1080x608 (1920 x 0.5625). The
+    space left for the facecam is 1500 - 120 - 608 - 330 = 442 pixels, so
+    the webcam is enlarged 442/260 = 1.7x to 476x442. The group (442 + 330
+    + 608 = 1380 tall) is centred between 120 and 1500, so the facecam
+    starts at y=120 and the gameplay at y=120+442+330=892 (ending at 1500,
+    just above where TikTok/Reels draw their own caption).
+
     Args:
         source_width (int): Stream picture width.
         source_height (int): Stream picture height.
         facecam (dict): The webcam box in stream pixels {"x", "y", "width", "height"}
                         (padding already added by src/clips/facecam.py).
         layout_settings (LayoutSettings): split_top_margin, split_text_band,
-            split_bottom_limit, max_facecam_zoom, hide_facecam_in_gameplay.
+            split_bottom_limit, max_facecam_zoom, hide_facecam_in_gameplay, focus_width.
+        face (dict or None): The streamer's face in stream pixels; when given,
+                             the facecam crop is grown to hold it plus FACE_PADDING.
+        gameplay_mode (str): "full" (whole stream) or the opt-in "focus".
+        hide_facecam (bool or None): Blur the small webcam inside the gameplay
+                                     (None = the channel's hide_facecam_in_gameplay).
+        text_band (int or None): The band the text actually needs (text_band_needed());
+                                 the band is never smaller than split_text_band.
 
     Returns:
-        dict: {"mode": "split", "panels": [facecam panel, gameplay panel],
-               "hide_facecam": bool, "patch": screen rectangle to blur or None}.
+        dict or None: {"mode": "split", "panels": [facecam panel, gameplay panel],
+               "hide_facecam": bool, "patch": rectangle to blur or None,
+               "gameplay_mode": str, "face_on_screen": box or None}.
+               None when the source is too tall to leave room for the facecam, or
+               the facecam would not be shown MIN_SPLIT_GAIN times bigger than in
+               the gameplay picture (then the whole picture is used: fit).
     """
-    box = clamp_box(facecam, source_width, source_height)
-    game_width, game_height = fit_inside(source_width, source_height, OUTPUT_WIDTH, OUTPUT_HEIGHT)
+    box = facecam
+    if face is not None:
+        # Never cut the face: the crop must hold the face plus room around it.
+        box = union_of(box, padded_face(face, source_width, source_height))
+    box = clamp_box(box, source_width, source_height)
+    crop = gameplay_crop(source_width, source_height, gameplay_mode, layout_settings.focus_width)
+    game_width, game_height = fit_inside(crop["width"], crop["height"], OUTPUT_WIDTH, OUTPUT_HEIGHT)
     top_limit = layout_settings.split_top_margin
     bottom_limit = layout_settings.split_bottom_limit
-    band = layout_settings.split_text_band
+    band = max(layout_settings.split_text_band, text_band or 0)
     # The facecam gets whatever height is left after the gameplay and the text band.
-    facecam_space = max(100, bottom_limit - top_limit - game_height - band)
+    facecam_space = split_facecam_space(game_height, layout_settings, band)
+    if facecam_space < MIN_FACECAM_SPACE:
+        return None
     cam_width, cam_height = fit_inside(box["width"], box["height"], OUTPUT_WIDTH, facecam_space,
                                        layout_settings.max_facecam_zoom)
+    webcam_in_gameplay = overlap_share(box, crop) >= 0.5
+    if webcam_in_gameplay and cam_width / box["width"] < MIN_SPLIT_GAIN * game_width / crop["width"]:
+        return None
     # Centre the whole group (facecam + band + gameplay) between the limits.
     group_height = cam_height + band + game_height
     group_top = round_to_even(top_limit + (bottom_limit - top_limit - group_height) / 2)
@@ -278,36 +455,90 @@ def plan_split(source_width, source_height, facecam, layout_settings):
     if game_top + game_height > OUTPUT_HEIGHT:
         game_top = OUTPUT_HEIGHT - game_height
     camera = make_panel("facecam", box, (OUTPUT_WIDTH - cam_width) // 2, cam_top, cam_width, cam_height)
-    gameplay = make_panel("gameplay", full_frame(source_width, source_height),
-                          (OUTPUT_WIDTH - game_width) // 2, game_top, game_width, game_height)
+    gameplay = make_panel("gameplay", crop, (OUTPUT_WIDTH - game_width) // 2, game_top, game_width, game_height)
+    if hide_facecam is None:
+        hide_facecam = layout_settings.hide_facecam_in_gameplay
     patch = None
-    if layout_settings.hide_facecam_in_gameplay:
-        patch = facecam_patch(box, gameplay, source_width)
+    if hide_facecam:
+        patch = facecam_patch(box, gameplay)
+    face_on_screen = None
+    if face is not None:
+        face_on_screen = box_on_screen(face, camera)
     return {"mode": SPLIT, "panels": [camera, gameplay], "background": True,
-            "hide_facecam": patch is not None, "patch": patch}
+            "hide_facecam": patch is not None, "patch": patch, "gameplay_mode": gameplay_mode,
+            "face_on_screen": face_on_screen}
 
 
-def facecam_patch(box, gameplay, source_width):
+def overlap_share(box, area):
+    """
+    Measure how much of a box lies inside an area (both {"x", "y", "width", "height"}).
+
+    Args:
+        box (dict): The box (e.g. the webcam).
+        area (dict): The area (e.g. the part of the stream the gameplay panel shows).
+
+    Returns:
+        float: 0 (outside) to 1 (completely inside).
+
+    Example:
+        overlap_share({"x": 0, "y": 0, "width": 10, "height": 10},
+                      {"x": 5, "y": 0, "width": 100, "height": 100}) → 0.5
+    """
+    width = min(box["x"] + box["width"], area["x"] + area["width"]) - max(box["x"], area["x"])
+    height = min(box["y"] + box["height"], area["y"] + area["height"]) - max(box["y"], area["y"])
+    if width <= 0 or height <= 0:
+        return 0.0
+    return width * height / max(1.0, box["width"] * box["height"])
+
+
+def box_on_screen(box, panel):
+    """
+    Find where a box from the stream picture appears on the phone screen.
+
+    Args:
+        box (dict): {"x", "y", "width", "height"} in stream pixels.
+        panel (dict): The panel that shows that part of the stream.
+
+    Returns:
+        dict: {"left", "top", "right", "bottom"} in screen pixels.
+    """
+    crop = panel["crop"]
+    scale_x = panel["width"] / crop["width"]
+    scale_y = panel["height"] / crop["height"]
+    return {"left": round(panel["left"] + (box["x"] - crop["x"]) * scale_x),
+            "top": round(panel["top"] + (box["y"] - crop["y"]) * scale_y),
+            "right": round(panel["left"] + (box["x"] + box["width"] - crop["x"]) * scale_x),
+            "bottom": round(panel["top"] + (box["y"] + box["height"] - crop["y"]) * scale_y)}
+
+
+def facecam_patch(box, gameplay):
     """
     Work out where the small facecam sits inside the shrunk gameplay picture.
 
-    Used when the owner chooses to cover that small copy with a blurred patch
-    (the big copy is already shown on top).
+    Used to cover that small copy with a blurred patch (the big copy is
+    already shown on top, so the face does not appear twice).
 
     Args:
         box (dict): The webcam box in stream pixels.
         gameplay (dict): The gameplay panel from make_panel().
-        source_width (int): Stream picture width.
 
     Returns:
-        dict: {"x", "y", "width", "height"} inside the gameplay panel's own
-              pixels (0,0 = its top-left corner), all even numbers.
+        dict or None: {"x", "y", "width", "height"} inside the gameplay panel's
+              own pixels (0,0 = its top-left corner), all even numbers; None
+              when the webcam is not inside the gameplay part shown ("focus").
     """
-    scale = gameplay["width"] / source_width
-    x = round_to_even(box["x"] * scale)
-    y = round_to_even(box["y"] * scale)
-    width = round_to_even(min(box["width"] * scale, gameplay["width"] - x))
-    height = round_to_even(min(box["height"] * scale, gameplay["height"] - y))
+    crop = gameplay["crop"]
+    scale = gameplay["width"] / crop["width"]
+    left = max(0.0, (box["x"] - crop["x"]) * scale)
+    top = max(0.0, (box["y"] - crop["y"]) * scale)
+    right = min(float(gameplay["width"]), (box["x"] + box["width"] - crop["x"]) * scale)
+    bottom = min(float(gameplay["height"]), (box["y"] + box["height"] - crop["y"]) * scale)
+    if right - left < 4 or bottom - top < 4:
+        return None
+    x = round_to_even(left)
+    y = round_to_even(top)
+    width = round_to_even(min(right - x, gameplay["width"] - x))
+    height = round_to_even(min(bottom - y, gameplay["height"] - y))
     return {"x": x, "y": y, "width": max(2, width), "height": max(2, height)}
 
 
@@ -355,9 +586,10 @@ def clamp_box(box, source_width, source_height):
     return {"x": x, "y": y, "width": max(2, round_to_even(right - x)), "height": max(2, round_to_even(bottom - y))}
 
 
-def plan_for_mode(mode, source_width, source_height, layout_settings, facecam=None, focus_x=0.5):
+def plan_for_mode(mode, source_width, source_height, layout_settings, facecam=None, focus_x=0.5,
+                  face=None, gameplay_mode=GAMEPLAY_FULL, hide_facecam=None, text_band=None):
     """
-    Build the plan for one layout name.
+    Build the plan for one layout name, and check it keeps every layout rule.
 
     Args:
         mode (str): "split", "fit", "full" or "face_crop".
@@ -366,20 +598,86 @@ def plan_for_mode(mode, source_width, source_height, layout_settings, facecam=No
         layout_settings (LayoutSettings): Geometry settings from the channel YAML.
         facecam (dict or None): Webcam box in stream pixels; "split" needs one.
         focus_x (float): Face position for "face_crop".
+        face (dict or None): The streamer's face in stream pixels (split only).
+        gameplay_mode (str): "full" or the opt-in "focus" (split only).
+        hide_facecam (bool or None): Blur the small webcam in the gameplay (None = channel setting).
+        text_band (int or None): Height the split band needs for the text drawn (split only).
 
     Returns:
-        dict: A plan. "split" without a facecam becomes "fit" with a "note".
+        dict: A plan. "split" without a facecam, or with a source too tall
+              for it, becomes "fit" with a "note".
+
+    Raises:
+        LayoutError: When the plan would break a rule (see verify_plan()).
     """
+    plan = None
+    note = ""
     if mode == SPLIT and facecam is not None:
-        return plan_split(source_width, source_height, facecam, layout_settings)
-    if mode == FACE_CROP:
-        return plan_face_crop(source_width, source_height, focus_x)
-    if mode == FULL:
-        return plan_fit(source_width, source_height, layout_settings.foreground_center, FULL)
-    plan = plan_fit(source_width, source_height, layout_settings.foreground_center, FIT)
-    if mode == SPLIT:
-        plan["note"] = "Split layout needs a facecam box; the whole picture was used instead."
+        plan = plan_split(source_width, source_height, facecam, layout_settings, face, gameplay_mode, hide_facecam,
+                          text_band)
+        if plan is None:
+            note = ("The stream picture is too tall for the facecam layout to show the webcam bigger; "
+                    "the whole picture was used instead.")
+    elif mode == SPLIT:
+        note = "Split layout needs a facecam box; the whole picture was used instead."
+    elif mode == FACE_CROP:
+        plan = plan_face_crop(source_width, source_height, focus_x)
+    elif mode == FULL:
+        plan = plan_fit(source_width, source_height, layout_settings.foreground_center, FULL)
+    if plan is None:
+        plan = plan_fit(source_width, source_height, layout_settings.foreground_center, FIT)
+        if note:
+            plan["note"] = note
+    verify_plan(plan, source_width, source_height, face)
     return plan
+
+
+def verify_plan(plan, source_width, source_height, face=None):
+    """
+    Check that a plan keeps the layout rules; refuse it loudly if not.
+
+    The rules: every panel lies on the 1080x1920 screen and uses a part of
+    the stream that exists; no panel is stretched or squashed; the stream
+    picture is the COMPLETE frame (except in the opt-in face_crop / focus
+    styles); and in split, the facecam crop holds the face plus FACE_PADDING.
+
+    Args:
+        plan (dict): A layout plan.
+        source_width (int): Stream picture width.
+        source_height (int): Stream picture height.
+        face (dict or None): The streamer's face in stream pixels (split only).
+
+    Raises:
+        LayoutError: Listing every broken rule, e.g. "the stream picture is cropped".
+    """
+    problems = []
+    for panel in plan["panels"]:
+        on_screen = (panel["left"] >= 0 and panel["top"] >= 0 and panel["left"] + panel["width"] <= OUTPUT_WIDTH
+                     and panel["top"] + panel["height"] <= OUTPUT_HEIGHT)
+        if not on_screen:
+            problems.append(f"the {panel['role']} panel goes past the {OUTPUT_WIDTH}x{OUTPUT_HEIGHT} screen")
+        crop = panel["crop"]
+        inside = (crop["x"] >= 0 and crop["y"] >= 0 and crop["x"] + crop["width"] <= source_width
+                  and crop["y"] + crop["height"] <= source_height)
+        if not inside:
+            problems.append(f"the {panel['role']} panel uses pixels outside the stream picture")
+        if aspect_error(panel) > MAX_SHAPE_ERROR:
+            problems.append(f"the {panel['role']} panel is stretched or squashed")
+    cropping_allowed = plan["mode"] == FACE_CROP or plan.get("gameplay_mode") == GAMEPLAY_FOCUS
+    if not cropping_allowed and not shows_whole_frame(plan, source_width, source_height):
+        problems.append("the stream picture is cropped (part of the frame is not on screen)")
+    camera = facecam_panel(plan)
+    if face is not None and camera is not None:
+        needed = padded_face(face, source_width, source_height)
+        crop = camera["crop"]
+        # 2 pixels of slack: crop edges are rounded to even numbers for FFmpeg.
+        holds_face = (crop["x"] <= needed["x"] + 2 and crop["y"] <= needed["y"] + 2
+                      and crop["x"] + crop["width"] >= needed["x"] + needed["width"] - 2
+                      and crop["y"] + crop["height"] >= needed["y"] + needed["height"] - 2)
+        if not holds_face:
+            problems.append("the facecam crop does not hold the whole face with padding")
+    if problems:
+        raise LayoutError("Layout rule broken: " + "; ".join(problems) + ".")
 
 
 # ---------------------------------------------------------------------------

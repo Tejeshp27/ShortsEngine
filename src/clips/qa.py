@@ -113,7 +113,9 @@ def add_layout_check(checks, group, name, layout_report):
     details = {"whole_picture": "The whole stream picture is on screen (nothing cropped).",
                "shape_kept": "The picture keeps the source's shape (no stretching).",
                "face_visible": "The streamer's face is fully visible in the facecam panel.",
-               "text_clear": "The hook and captions do not cover the facecam or the stream."}
+               "face_timeline": "About 4 times a second, the face the source shows is whole and uncovered.",
+               "text_clear": "The hook and captions do not cover the facecam or the stream.",
+               "text_in_safe_zone": "The hook and captions stay clear of the apps' buttons and captions."}
     found = []
     for check in (layout_report or {}).get("checks", []):
         if check["name"] == name:
@@ -131,7 +133,7 @@ def add_layout_check(checks, group, name, layout_report):
 
 
 def evaluate(video_path, export_report, render_info, layout_report, candidate, caption_report, caption_words,
-             trim, titles, final_seconds, profile, qa_settings):
+             trim, titles, final_seconds, profile, qa_settings, post_caption=None, credit_text=""):
     """
     Run every quality check on a finished clip and score it.
 
@@ -148,6 +150,8 @@ def evaluate(video_path, export_report, render_info, layout_report, candidate, c
         final_seconds (float): The finished clip's length.
         profile (dict): Ranking profile (thresholds, preferred lengths).
         qa_settings (QASettings): Pass/flag thresholds.
+        post_caption (str or None): The caption that will be posted (None = not checked).
+        credit_text (str): The streamer credit, e.g. "twitch.tv/name"; it must be in the caption.
 
     Returns:
         dict: {"score", "passed", "flagged", "checks", "critical_failures"}.
@@ -167,7 +171,7 @@ def evaluate(video_path, export_report, render_info, layout_report, candidate, c
               "Seconds where the picture did not change (frozen/corrupt).")
     # Layout checks (src/clips/layout_check.py). Not critical: a failure marks
     # the clip "needs review" for the owner instead of throwing it away.
-    for name in ("whole_picture", "shape_kept", "face_visible"):
+    for name in ("whole_picture", "shape_kept", "face_visible", "face_timeline"):
         add_layout_check(checks, "video", name, layout_report)
 
     # --- audio -----------------------------------------------------------
@@ -193,6 +197,7 @@ def evaluate(video_path, export_report, render_info, layout_report, candidate, c
     add_check(checks, "captions", "reading_speed", speed <= 7.0, round(speed, 1),
               "Peak caption words per second (TikTok guidance: at most ~5-10).")
     add_layout_check(checks, "captions", "text_clear", layout_report)
+    add_layout_check(checks, "captions", "text_in_safe_zone", layout_report)
 
     # --- content ---------------------------------------------------------
     components = candidate.get("components", {})
@@ -219,6 +224,11 @@ def evaluate(video_path, export_report, render_info, layout_report, candidate, c
         best = 60.0   # taken from the clip's own words
     add_check(checks, "content", "title_matches", title_ok and best >= 50, best,
               "Title score: specific, grounded in the speech, no generic clickbait.")
+    if post_caption is not None:
+        # Every post credits the streamer (owner rule); a caption without it never goes out.
+        credited = bool(credit_text) and credit_text in post_caption
+        add_check(checks, "content", "credit", credited, credit_text,
+                  "The streamer credit is in the post caption.", critical=True)
     lengths = profile.get("lengths", {}).get(candidate.get("category", ""))
     if lengths:
         fits = lengths[0] - 3 <= final_seconds <= lengths[1] + 12

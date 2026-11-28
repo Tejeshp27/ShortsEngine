@@ -172,11 +172,16 @@ layout:
   foreground_center: 0.45     # fit: where the picture's middle sits (0.5 = centre; lower leaves more room for captions below)
   background_blur: 20         # blur strength of the background copy that fills the empty space
   background_darken: 0.12     # how much darker the background is (0 = not darker), so the real picture stands out
-  split_top_margin: 100       # split: pixels kept free above the facecam (the apps' top tabs)
+  split_top_margin: 120       # split: pixels kept free above the facecam (the apps' top tabs; = safe_top)
   split_text_band: 330        # split: height of the band between facecam and gameplay for the hook and captions
-  split_bottom_limit: 1540    # split: the gameplay ends above this height (the apps' buttons and caption cover the screen below)
+  split_bottom_limit: 1500    # split: the gameplay ends above this height (= 1920 - safe_bottom: in-game subtitles stay above TikTok's caption)
   max_facecam_zoom: 4.0       # split: never enlarge the webcam more than this many times
-  hide_facecam_in_gameplay: false   # split: true = cover the small webcam inside the gameplay with a blurred patch; false = leave it
+  hide_facecam_in_gameplay: true    # split: true = cover the small webcam inside the gameplay with a blurred patch (no face shown twice); false = leave it; a streamer profile can override
+  focus_width: 0.75          # only for streamers whose profile opts in to gameplay_mode: focus — share of the gameplay width kept (cuts the sides)
+  safe_top: 120              # screen edges the apps' tabs/buttons/caption cover (pixels); text and faces must stay inside
+  safe_bottom: 420           # the bottom 420 px: TikTok/Reels caption, username and music line
+  safe_left: 40              # a small margin so nothing touches the left edge
+  safe_right: 140            # the right 140 px: like / comment / share buttons
 
 # Export quality; source-native 1080p should be captured before enlarging camera/game crops.
 encoding:
@@ -341,6 +346,7 @@ framing:
   min_segment_seconds: 4.0    # a layout lasts at least this long; shorter switches are smoothed away (no flicker)
   facecam_padding: 0.06       # extra room around the detected webcam box on every side (share of its size)
   profiles_directory: "streamers"   # per-streamer layout profiles (<username>.yaml); check with layout-preview, then layout-approve
+  min_confidence: 0.75        # share of checked frames that must agree with the chosen layout; below it the clip is marked "needs review"
 
 # Smart trimming (src/clips/trimming.py): tight start/end, dead air cut, comedic pauses kept.
 trimming:
@@ -369,7 +375,8 @@ qa:
 
 # Small edits seen in top clips (src/clips/production.py).
 effects:
-  payoff_zoom: 1.0            # push in on the reaction after the payoff (1.0 = off); a zoom crops the picture, so it only works with face_crop
+  payoff_zoom: 1.0            # push in on the whole picture after the payoff (1.0 = off); only works in the opt-in face_crop layout
+  facecam_zoom: 1.12          # split: push in on the FACECAM PANEL ONLY after the payoff (1.0 = off); gameplay never zoomed, face never cut
   payoff_black_white: false   # true = reaction turns black-and-white (some top clippers do this)
 
 # Packaging experiments (src/clips/packaging.py): every clip gets a different mix of title

@@ -1,0 +1,167 @@
+# =============================================================
+# tests/golden/expected.yaml — the golden test set (docs/CLIP_MASTER_PLAN.md, section 9)
+#
+# Each case is one short source video and the layout(s) it MUST get.
+# `python -m src.clips.golden sources` cuts the sources from saved footage
+# (cache/clips/excerpts/, permitted streamers only) into tests/golden/sources/
+# (git-ignored); `pytest -m golden` (or `python -m src.clips.golden run`)
+# renders every case, runs the quality gate and compares the layouts below.
+# Contact sheets and a report go to output/golden/.
+#
+# Fields:
+#   name      — short unique name (also the file name in sources/)
+#   covers    — which numbered case of section 9 it covers
+#   streamer  — the streamer's login (profiles, credit)
+#   make      — how the source is cut from saved footage:
+#                 from: excerpt file in cache/clips/excerpts/, start: seconds, seconds: length,
+#                 filter: optional FFmpeg picture filter (make a 4:3 / vertical / low-quality copy)
+#               or join: [list of {from, start, seconds}] played one after another
+#   profile   — fresh = detect the webcam from scratch; saved = start from streamers/<name>.yaml
+#   expect    — the layouts in time order: {layout, from, to} (seconds). "split|full" accepts either.
+#               The first and last `tolerance` seconds around each switch are not judged.
+#   facecam   — optional limits for the webcam box (shares of the frame): left_min, right_max, bottom_max
+#   note      — what this case proves
+#
+# To add a case (any bug you see becomes one): put the file in tests/golden/sources/<name>.mp4
+# yourself, or add a `make` recipe, then add the expected layouts here.
+# =============================================================
+
+tolerance: 1.5        # seconds around each expected switch that are not judged (switches snap to scene cuts)
+min_segment: 2.0      # no layout may last less than this (no flicker), except a whole clip shorter than it
+
+cases:
+  - name: jason_corner_cutout
+    covers: "1, 3"
+    streamer: jasontheween
+    make: {from: clip_8798.mp4, start: 30, seconds: 20}
+    profile: fresh
+    expect:
+      - {layout: split, from: 0, to: 20}
+    facecam: {left_min: 0.6}
+    note: "Webcam on the right edge with no frame (a cut-out style box): head + shoulders crop, whole stream below."
+
+  - name: adin_top_left_border
+    covers: "2"
+    streamer: adinross
+    make: {from: clip_8405.mp4, start: 30, seconds: 20}
+    profile: fresh
+    expect:
+      - {layout: split, from: 0, to: 20}
+    facecam: {right_max: 0.4, bottom_max: 0.4}
+    note: "Bordered webcam in the top-left corner."
+
+  - name: kai_left_border_with_chat
+    covers: "2"
+    streamer: kaicenat
+    make: {from: clip_6833.mp4, start: 30, seconds: 20}
+    profile: fresh
+    expect:
+      - {layout: split, from: 0, to: 20}
+    facecam: {right_max: 0.3, bottom_max: 0.7}
+    note: "Regression: Kai's webcam sits on top of a chat panel; the box must end at the webcam, not the chat panel (bottom was 0.82)."
+
+  - name: kai_dark_scene
+    covers: "10"
+    streamer: kaicenat
+    make: {from: clip_7852.mp4, start: 55, seconds: 20}
+    profile: fresh
+    expect:
+      - {layout: split, from: 0, to: 20}
+    note: "Night driving: the face is often not detected; the webcam's look keeps the layout steady."
+
+  - name: stable_busy_game_faces
+    covers: "1"
+    streamer: stableronaldo
+    make: {from: clip_8794.mp4, start: 20, seconds: 20}
+    profile: fresh
+    expect:
+      - {layout: split, from: 0, to: 20}
+    note: "GTA character creator: huge game faces on screen must not flip the clip to the camera-only layout."
+
+  - name: lacy_irl_close_up
+    covers: "4, 7"
+    streamer: lacy
+    make: {from: clip_7855.mp4, start: 55, seconds: 20}
+    profile: fresh
+    expect:
+      - {layout: fit, from: 0, to: 20}
+    note: "IRL camera only, faces right up to the lens: the whole picture, never a crop."
+
+  - name: jason_irl
+    covers: "4"
+    streamer: jasontheween
+    make: {from: clip_12784.mp4, start: 20, seconds: 20}
+    profile: fresh
+    expect:
+      - {layout: fit, from: 0, to: 20}
+    note: "The clip that was cut by the old payoff zoom (video 128)."
+
+  - name: jason_watching_a_stream
+    covers: "8"
+    streamer: jasontheween
+    make: {from: clip_8413.mp4, start: 30, seconds: 20}
+    profile: saved
+    expect:
+      - {layout: split, from: 0, to: 20}
+    facecam: {left_min: 0.6}
+    note: "Regression: Jason watches another stream; the face inside it must not replace his saved webcam box."
+
+  - name: lacy_webcam_moves
+    covers: "6"
+    streamer: lacy
+    make: {from: clip_9372.mp4, start: 58, seconds: 22}
+    profile: fresh
+    expect:
+      - {layout: "split|full", from: 0, to: 8}
+      - {layout: "split|full", from: 14, to: 22}
+    note: "OBS scene switch: the webcam jumps from top-left to top-right. Either part may be split; nothing may be cut."
+
+  - name: switch_gameplay_to_irl
+    covers: "6"
+    streamer: jasontheween
+    make:
+      join:
+        - {from: clip_8798.mp4, start: 30, seconds: 12}
+        - {from: clip_12784.mp4, start: 20, seconds: 12}
+    profile: fresh
+    expect:
+      - {layout: split, from: 0, to: 12}
+      - {layout: fit, from: 12, to: 24}
+    note: "A hard scene change mid-clip: split, then camera-only; the switch lands on the cut."
+
+  - name: adin_four_by_three
+    covers: "9"
+    streamer: adinross
+    make: {from: clip_8405.mp4, start: 30, seconds: 20, filter: "crop=1440:1080:0:0"}
+    profile: fresh
+    expect:
+      - {layout: fit, from: 0, to: 20}
+    note: "A 4:3 source: the whole 1440x1080 frame is shown 1080x810. A facecam panel would only fit 232 px (the same size as in the picture), so fit is used."
+
+  - name: lacy_vertical
+    covers: "9"
+    streamer: lacy
+    make: {from: clip_7855.mp4, start: 55, seconds: 20, filter: "crop=608:1080:656:0"}
+    profile: fresh
+    expect:
+      - {layout: fit, from: 0, to: 20}
+    note: "A vertical (phone) source: shown whole, smaller, with room for text above and below."
+
+  - name: jason_low_quality_dark
+    covers: "10"
+    streamer: jasontheween
+    make: {from: clip_8798.mp4, start: 30, seconds: 20, filter: "scale=854:480,eq=brightness=-0.15:contrast=0.85", crf: 34}
+    profile: fresh
+    expect:
+      - {layout: split, from: 0, to: 20}
+    facecam: {left_min: 0.6}
+    note: "A dark, low-resolution, heavily compressed copy of case 1."
+
+  - name: kai_webcam_hidden
+    covers: "5"
+    streamer: kaicenat
+    make: {from: clip_6833.mp4, start: 30, seconds: 20, filter: "drawbox=x=0:y=420:w=410:h=490:color=0x202020@1:t=fill"}
+    profile: fresh
+    expect:
+      - {layout: full, from: 0, to: 20}
+    note: "Gameplay with the webcam covered (as when a streamer hides it): no face, the whole frame."

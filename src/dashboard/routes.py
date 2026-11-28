@@ -824,9 +824,9 @@ def render_video(request: Request, video_id: int, free_voice: bool = Form(True),
 
 @router.post("/video/{video_id}/clip")
 def recut_clip(request: Request, video_id: int, start: float = Form(...), end: float = Form(...),
-               hook_title: str = Form(...), submission_id: str = Form(""),
+               hook_title: str = Form(...), layout: str = Form("auto"), submission_id: str = Form(""),
                form_token: str = Form("")):
-    """Start a job that re-cuts a clip video with a new moment or hook title.
+    """Start a job that re-cuts a clip video with a new moment, hook title or layout.
 
     Inputs:
         request: the incoming browser request.
@@ -834,6 +834,7 @@ def recut_clip(request: Request, video_id: int, start: float = Form(...), end: f
         start: where the moment starts in the original clip, in seconds.
         end: where it ends, in seconds.
         hook_title: the title shown during the first seconds.
+        layout: "auto" (detect again) or the layout to use: split, fit, full or face_crop.
         submission_id: a one-time number so a double click starts one job.
         form_token: the secret token that proves the form came from our page.
 
@@ -841,7 +842,7 @@ def recut_clip(request: Request, video_id: int, start: float = Form(...), end: f
         A redirect to the job's progress page. The values are checked
         here first, so a mistake is shown at once instead of in the job.
     """
-    from src.clips.maker import check_new_moment
+    from src.clips.maker import REVIEW_LAYOUTS, check_new_moment
     from src.clips.settings import load_clip_settings
     from src.clips.store import get_clip_for_video
 
@@ -856,8 +857,10 @@ def recut_clip(request: Request, video_id: int, start: float = Form(...), end: f
         raise ValueError("Create a new draft instead of changing a posted video.")
     settings = load_clip_settings(channel_config(video["channel"]))
     moment = check_new_moment(clip, start, end, hook_title, settings)
+    if layout not in REVIEW_LAYOUTS:
+        raise ValueError(f"Choose a layout from: {', '.join(REVIEW_LAYOUTS)}.")
     payload = {"video_id": video_id, "start": moment["start"], "end": moment["end"],
-               "hook_title": moment["hook_title"]}
+               "hook_title": moment["hook_title"], "layout": layout}
     return queue(video["channel"], "clip_render", payload, False, submission_id)
 
 

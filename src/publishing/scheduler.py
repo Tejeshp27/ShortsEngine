@@ -179,6 +179,9 @@ def claim_delivery(video_id, platform):
             quality = json.loads(clip["quality_json"] or "{}")
             if quality and not quality.get("passed"):
                 return False
+            from src.clips.decisions import clip_value_added
+            if not clip_value_added(dict(clip)):
+                return False   # nothing added to the raw stream (reused-content rules)
             zone = ZoneInfo(config.get("schedule", {}).get("timezone", "UTC"))
             day = datetime.now(zone).date().isoformat()
             reserved = conn.execute("SELECT 1 FROM clip_publish_limits WHERE channel=? AND day=? AND video_id=?",
@@ -247,6 +250,10 @@ def delivery_block_reason(video_id, platform):
             quality = json.loads(clip["quality_json"] or "{}")
             if quality and not quality.get("passed"):
                 return "the clip failed its quality check"
+            from src.clips.decisions import clip_value_added
+            if not clip_value_added(dict(clip)):
+                return ("the clip records nothing added to the raw stream (no context line, captions or "
+                        "curation); re-cut it so it is not a plain re-upload")
             settings = load_clip_settings(config)
             timezone_name = config.get("schedule", {}).get("timezone", "UTC")
             day = datetime.now(ZoneInfo(timezone_name)).date().isoformat()

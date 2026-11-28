@@ -42,6 +42,13 @@ SAMPLE_HEIGHT = 540
 # How far the whole head reaches beyond the detected face box, as shares of
 # the face's own size. The detector's box covers roughly brows to chin, so
 # hair/forehead needs much more room above than the chin needs below.
+# A webcam's top and bottom border lie within this many head heights of the
+# head (measured on Adin Ross, Lacy and Kai Cenat webcams: 0.2-0.6). A line
+# found further away is usually another panel's edge (e.g. the chat box under
+# Kai Cenat's webcam, 1.8 head heights away); then the search looks nearer
+# with RELAXED_COVERAGE, and gives up on a border if nothing is found.
+NEAR_SIDE_REACH = 1.2
+RELAXED_COVERAGE = 0.45
 HEAD_ABOVE = 0.6
 HEAD_BELOW = 0.3
 HEAD_SIDES = 0.35
@@ -126,25 +133,70 @@ def sample_times(start, end, count):
     return times
 
 
-def read_frame(source, time_seconds):
+def analysis_size(source_width, source_height):
+    """
+    Work out the analysis picture size: as big as fits in 960x540, shape kept.
+
+    Keeping the shape matters: a phone-shaped (vertical) stream squashed into
+    960x540 has stretched faces the detector cannot find (regression found
+    by the golden test "lacy_vertical").
+
+    Args:
+        source_width (int): The video's width.
+        source_height (int): The video's height.
+
+    Returns:
+        tuple: (width, height), both even.
+
+    Example:
+        analysis_size(1920, 1080) → (960, 540); analysis_size(1080, 1920) → (304, 540)
+    """
+    scale = min(SAMPLE_WIDTH / source_width, SAMPLE_HEIGHT / source_height)
+    width = max(2, int(round(source_width * scale / 2.0)) * 2)
+    height = max(2, int(round(source_height * scale / 2.0)) * 2)
+    return min(width, SAMPLE_WIDTH), min(height, SAMPLE_HEIGHT)
+
+
+def video_size(source):
+    """
+    Read a video's picture size with FFprobe.
+
+    Args:
+        source (str): The video file.
+
+    Returns:
+        tuple: (width, height), or (SAMPLE_WIDTH, SAMPLE_HEIGHT) when unknown.
+    """
+    result = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                             "stream=width,height", "-of", "csv=p=0", str(source)], capture_output=True, text=True)
+    try:
+        width, height = result.stdout.strip().splitlines()[0].split(",")[:2]
+        return int(width), int(height)
+    except (ValueError, IndexError):
+        return SAMPLE_WIDTH, SAMPLE_HEIGHT
+
+
+def read_frame(source, time_seconds, width=SAMPLE_WIDTH, height=SAMPLE_HEIGHT):
     """
     Read one picture from a video, shrunk to the analysis size.
 
     Args:
         source (str): The video file.
         time_seconds (float): When in the video.
+        width (int): Picture width to read at (see analysis_size()).
+        height (int): Picture height to read at.
 
     Returns:
-        numpy array (540, 960, 3) in BGR colour order, or None if unreadable.
+        numpy array (height, width, 3) in BGR colour order, or None if unreadable.
     """
     command = ["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{time_seconds:.3f}", "-i", str(source),
-               "-frames:v", "1", "-vf", f"scale={SAMPLE_WIDTH}:{SAMPLE_HEIGHT}",
+               "-frames:v", "1", "-vf", f"scale={width}:{height}",
                "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
     result = subprocess.run(command, capture_output=True)
-    expected = SAMPLE_WIDTH * SAMPLE_HEIGHT * 3
+    expected = width * height * 3
     if result.returncode != 0 or len(result.stdout) < expected:
         return None
-    return np.frombuffer(result.stdout[:expected], dtype=np.uint8).reshape(SAMPLE_HEIGHT, SAMPLE_WIDTH, 3)
+    return np.frombuffer(result.stdout[:expected], dtype=np.uint8).reshape(height, width, 3)
 
 
 def faces_in_frame(detector, frame):
@@ -372,6 +424,27 @@ def is_edge_line(values, threshold, coverage):
     return float(np.mean(values > threshold)) >= coverage
 
 
+def find_row_edge(horizontal, rows_to_check, span_left, span_right, threshold, coverage):
+    """
+    Find the first row (in the order given) that is a straight left-to-right edge.
+
+    Args:
+        horizontal (numpy array): Top/bottom edge strengths from edge_strengths().
+        rows_to_check (range): Row numbers, nearest to the head first.
+        span_left (int): First column of the line checked.
+        span_right (int): Column after the last one checked.
+        threshold (float): Strength that counts as an edge.
+        coverage (float): Share of the line that must be an edge.
+
+    Returns:
+        int or None: The row number, or None when no row qualifies.
+    """
+    for row in rows_to_check:
+        if is_edge_line(horizontal[row, span_left:span_right], threshold, coverage):
+            return row
+    return None
+
+
 def find_camera_border(gray, head, max_reach=3.5, threshold=24.0, coverage=0.65):
     """
     Look for the webcam's rectangular border around a head.
@@ -380,6 +453,12 @@ def find_camera_border(gray, head, max_reach=3.5, threshold=24.0, coverage=0.65)
     brightness changes sharply along most of its length (an overlay border or
     the edge of the camera picture). Uses a still frame made from the middle
     value of many frames, so moving gameplay edges fade out.
+
+    The left and right sides are found first; the top and bottom lines are
+    then checked across that whole width, not just the head's. (Regression:
+    a dark shirt over a dark chat panel hid Kai Cenat's webcam's bottom edge
+    under his head, so the search ran on to the bottom of the chat panel and
+    the "webcam" became webcam + chat, showing his face small.)
 
     Args:
         gray (numpy array): Median grayscale frame (rows x columns).
@@ -416,18 +495,32 @@ def find_camera_border(gray, head, max_reach=3.5, threshold=24.0, coverage=0.65)
             break
     if "right" not in found and right + max_reach * head_width >= columns:
         found["right"] = 1.0
-    for row in range(top - 1, max(0, int(top - max_reach * head_height)) - 1, -1):
-        if is_edge_line(horizontal[row, left:right], threshold, coverage):
-            found["top"] = row / rows
-            break
-    if "top" not in found and top - max_reach * head_height <= 0:
-        found["top"] = 0.0
-    for row in range(bottom + 1, min(rows, int(bottom + max_reach * head_height))):
-        if is_edge_line(horizontal[row, left:right], threshold, coverage):
-            found["bottom"] = row / rows
-            break
-    if "bottom" not in found and bottom + max_reach * head_height >= rows:
-        found["bottom"] = 1.0
+    # Rows are checked across the webcam's full width when both sides are known.
+    span_left = left
+    span_right = right
+    if "left" in found and "right" in found:
+        span_left = int(found["left"] * columns) + 2
+        span_right = int(found["right"] * columns) - 2
+    upward = range(top - 1, max(0, int(top - max_reach * head_height)) - 1, -1)
+    downward = range(bottom + 1, min(rows, int(bottom + max_reach * head_height)))
+    near_up = range(top - 1, max(0, int(top - NEAR_SIDE_REACH * head_height)) - 1, -1)
+    near_down = range(bottom + 1, min(rows, int(bottom + NEAR_SIDE_REACH * head_height)))
+    for side, far_rows, near_rows, edge_of_picture in (("top", upward, near_up, 0),
+                                                       ("bottom", downward, near_down, rows - 1)):
+        row = find_row_edge(horizontal, far_rows, span_left, span_right, threshold, coverage)
+        reached_edge = len(far_rows) == 0 or far_rows[-1] == edge_of_picture
+        if row is None and reached_edge:
+            row = edge_of_picture
+        if row is not None and abs(row - (top if side == "top" else bottom)) > NEAR_SIDE_REACH * head_height:
+            # A webcam's top/bottom is close to the head; a line this far away is
+            # usually another panel (chat, alerts). Look nearer, a little less strictly.
+            row = find_row_edge(horizontal, near_rows, span_left, span_right, threshold, RELAXED_COVERAGE)
+            if row is None:
+                return None
+        if row is not None:
+            found[side] = row / rows
+            if side == "bottom" and row == rows - 1:
+                found[side] = 1.0
     if len(found) < 4 or (found["left"], found["top"], found["right"], found["bottom"]) == (0.0, 0.0, 1.0, 1.0):
         return None
     return found

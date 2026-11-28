@@ -615,6 +615,16 @@ def caption_to_paste(video, clip):
     return build_caption(video["story_title"], video["story_url"], config)
 
 
+# Layouts the owner can choose when re-cutting a clip (value, label shown).
+LAYOUT_CHOICES = [
+    ("auto", "Detect automatically (recommended)"),
+    ("split", "Split: facecam on top, the whole stream below"),
+    ("fit", "Fit: the whole picture (camera only / IRL)"),
+    ("full", "Full: the whole picture (gameplay, no webcam)"),
+    ("face_crop", "Face crop: tall crop around the face (CUTS the sides)"),
+]
+
+
 @router.get("/video/{video_id}")
 def video_detail(request: Request, video_id: int):
     """Show everything about one video so it can be reviewed.
@@ -633,6 +643,7 @@ def video_detail(request: Request, video_id: int):
     Returns:
         The rendered video page, or a "not found" error (404).
     """
+    from src.clips.decisions import clip_value_added
     from src.dashboard.media import layout_sheet, relative_video
 
     video = get_video_by_id(video_id)
@@ -664,6 +675,9 @@ def video_detail(request: Request, video_id: int):
         "clip": clip,
         "clip_metadata": json.loads(clip.get("metadata_json", "{}") or "{}") if clip else {},
         "clip_quality": json.loads(clip.get("quality_json", "{}") or "{}") if clip else {},
+        "clip_decision": json.loads(clip.get("decision_json", "{}") or "{}") if clip else {},
+        "clip_value_added": clip_value_added(clip) if clip else [],
+        "layout_choices": LAYOUT_CHOICES,
         "clip_max_seconds": clip_max_seconds,
         "post_caption": caption_to_paste(video, clip),
     })

@@ -11,8 +11,11 @@
 # --redetect), saves the profile with approved: false, and writes
 # output/layout_previews/<username>.png:
 #   left  — a source frame with the webcam box outlined in red,
-#   right — the 1080x1920 frame the clips would get, with the hook and
-#           caption areas marked.
+#   right — the 1080x1920 frame the clips would get (with this streamer's
+#           profile choices: blurred duplicate webcam, focus mode), with the
+#           hook and caption areas and the platform safe zone marked;
+#   below — the webcam type, the profile choices and the streamer's
+#           permission note from the channel config.
 # To adjust the box, edit facecam x/y/width/height in the profile and run
 # layout-preview again (without --redetect); then run layout-approve.
 # =============================================================
@@ -21,7 +24,7 @@ from pathlib import Path
 
 from src.clips import facecam
 from src.clips.settings import find_approved_streamer
-from src.video.clip_layout import SPLIT, facecam_panel, plan_for_mode, text_blocks
+from src.video.clip_layout import OUTPUT_HEIGHT, OUTPUT_WIDTH, SPLIT, facecam_panel, text_blocks
 
 PREVIEW_FOLDER = Path("output") / "layout_previews"
 # Seconds of video searched for the webcam (from the start of the file).
@@ -73,7 +76,7 @@ def detect_for_preview(source, details, settings, username, profile, redetect):
         end = min(length, SEARCH_SECONDS)
     samples = facecam.read_samples(source, 0.0, end, framing_settings.sample_every_seconds)
     if profile is not None and profile["facecam"] is not None and not redetect:
-        face = facecam.find_streamer_face(samples, framing_settings.full_camera_face_height)
+        face = facecam.find_streamer_face(samples, framing_settings.full_camera_face_height, profile["facecam"])
         return {"box": profile["facecam"], "face": face, "samples": samples,
                 "message": f"Showing the saved box from {profile['path']}."}
     detection = facecam.detect_facecam_box(samples, framing_settings.full_camera_face_height,
@@ -89,7 +92,7 @@ def detect_for_preview(source, details, settings, username, profile, redetect):
             "message": f"Detected a webcam box ({detection['found_by']}) and saved it to {path} (approved: false)."}
 
 
-def draw_preview(source_frame, output_frame, plan, box, positions, title):
+def draw_preview(source_frame, output_frame, plan, box, positions, title, details=None, safe_zone=None):
     """
     Put the source frame (with the box) and the output frame side by side.
 
@@ -100,6 +103,8 @@ def draw_preview(source_frame, output_frame, plan, box, positions, title):
         box (dict or None): Webcam box (fractions).
         positions (dict): {"hook_y", "caption_y"} for the plan.
         title (str): Text written at the top.
+        details (list[str] or None): Extra lines written under the pictures.
+        safe_zone (dict or None): {"top", "bottom", "left", "right"} outlined in cyan.
 
     Returns:
         PIL.Image: The preview picture.
@@ -115,6 +120,9 @@ def draw_preview(source_frame, output_frame, plan, box, positions, title):
         overlay_draw.rectangle([60, block["top"], 1020, block["bottom"]], fill=(255, 220, 0, 70),
                                outline=(255, 220, 0, 220), width=4)
         overlay_draw.text((80, block["top"] + 8), block["name"], font=get_font(40), fill=(255, 220, 0, 255))
+    if safe_zone:
+        overlay_draw.rectangle([safe_zone["left"], safe_zone["top"], OUTPUT_WIDTH - safe_zone["right"],
+                                OUTPUT_HEIGHT - safe_zone["bottom"]], outline=(0, 230, 255, 230), width=4)
     marked = Image.alpha_composite(marked, overlay).convert("RGB")
 
     scale = SOURCE_WIDTH_ON_SHEET / source_frame.width
@@ -126,20 +134,27 @@ def draw_preview(source_frame, output_frame, plan, box, positions, title):
                        outline=(255, 60, 60), width=4)
     small_output = marked.resize((OUTPUT_WIDTH_ON_SHEET, int(OUTPUT_WIDTH_ON_SHEET * 1920 / 1080)))
     width = SOURCE_WIDTH_ON_SHEET + OUTPUT_WIDTH_ON_SHEET + 60
-    height = small_output.height + 120
+    height = max(small_output.height + 120, 140 + small_source.height + 36 * (3 + len(details or [])))
     sheet = Image.new("RGB", (width, height), (24, 24, 24))
     sheet.paste(small_source, (20, 100))
     sheet.paste(small_output, (SOURCE_WIDTH_ON_SHEET + 40, 100))
     draw = ImageDraw.Draw(sheet)
     draw.text((20, 24), title, font=get_font(32), fill=(255, 255, 255))
     lines = ["Red box = the webcam area copied to the top (the whole stream is shown below it).",
-             "Yellow = where the hook and captions go."]
+             "Yellow = where the hook and captions go. Cyan = safe zone (outside it the apps' buttons cover the video)."]
+    lines += details or []
     if box is not None:
         values = facecam.box_as_yaml_values(box)
         lines.append(f"facecam: x={values['x']} y={values['y']} width={values['width']} height={values['height']}")
-    for number, line in enumerate(lines):
-        draw.text((20, 120 + small_source.height + 20 + 36 * number), line, font=get_font(24, "bold"),
-                  fill=(220, 220, 220))
+    from src.video.animation.drawing import wrap_text
+
+    # Lines are wrapped to the source picture's width so they never run onto the output frame.
+    row = 0
+    for line in lines:
+        for piece in wrap_text(line, 24, SOURCE_WIDTH_ON_SHEET - 20, "bold"):
+            draw.text((20, 120 + small_source.height + 20 + 34 * row), piece, font=get_font(24, "bold"),
+                      fill=(220, 220, 220))
+            row += 1
     return sheet
 
 
@@ -166,22 +181,37 @@ def make_layout_preview(username, settings, video=None, at_seconds=None, redetec
     from src.video.clip_render import positions_for, probe_video, render_layout_frame, text_heights
 
     streamer = find_approved_streamer(settings, username)
-    source = video or facecam.latest_source_for(streamer.username)
-    if not source:
-        raise ValueError(f"No saved video of {streamer.username} was found. Pass one with --video FILE.")
     directory = settings.framing.profiles_directory
     profile = facecam.load_profile(directory, streamer.username)
-    details = probe_video(source)
-    found = detect_for_preview(source, details, settings, streamer.username, profile, redetect)
+    candidates = [video]
+    if not video:
+        candidates = facecam.recent_sources_for(streamer.username)
+    if not candidates:
+        raise ValueError(f"No saved video of {streamer.username} was found. Pass one with --video FILE.")
+    # Show a video where the webcam face really is on screen: the newest one
+    # may be IRL, and a webcam box drawn over an IRL crowd cannot be judged.
+    source = None
+    for candidate in candidates:
+        details = probe_video(candidate)
+        found = detect_for_preview(candidate, details, settings, streamer.username, profile, redetect)
+        source = candidate
+        if found["box"] is None or found["face"] is not None or video:
+            break
     seconds = at_seconds
     if seconds is None:
         seconds = pick_frame_time(found["samples"], found["box"], found["face"])
     box_pixels = None
+    face_pixels = None
     mode = "fit"
     if found["box"] is not None:
         box_pixels = facecam.box_to_pixels(found["box"], details["width"], details["height"])
         mode = SPLIT
-    plan = plan_for_mode(mode, details["width"], details["height"], settings.layout, box_pixels)
+    if found["face"] is not None:
+        face_pixels = facecam.box_to_pixels(facecam.face_box(found["face"]), details["width"], details["height"])
+    # The same plan real clips get (profile choices, face padding, text band).
+    profile = facecam.load_profile(directory, streamer.username)
+    plan = facecam.plan_for_label(mode, box_pixels, settings, details["width"], details["height"], 0.5,
+                                  face_pixels, profile)
     output_frame = render_layout_frame(source, seconds, plan, settings)
     raw = read_rgb_frame(source, seconds, details["width"], details["height"])
     if raw is None:
@@ -195,7 +225,11 @@ def make_layout_preview(username, settings, video=None, at_seconds=None, redetec
     if approved:
         status = "approved"
     title = f"{streamer.username}: {plan['mode']} layout, box {status} — {Path(source).name} at {seconds:.1f} s"
-    picture = draw_preview(source_frame, output_frame, plan, found["box"], positions, title)
+    lines = preview_details(streamer, profile, plan)
+    layout_settings = settings.layout
+    safe_zone = {"top": layout_settings.safe_top, "bottom": layout_settings.safe_bottom,
+                 "left": layout_settings.safe_left, "right": layout_settings.safe_right}
+    picture = draw_preview(source_frame, output_frame, plan, found["box"], positions, title, lines, safe_zone)
     PREVIEW_FOLDER.mkdir(parents=True, exist_ok=True)
     path = PREVIEW_FOLDER / f"{streamer.username.lower()}.png"
     picture.save(path)
@@ -203,3 +237,24 @@ def make_layout_preview(username, settings, video=None, at_seconds=None, redetec
     if camera is not None:
         found["message"] += f" Facecam shown {camera['zoom']:.1f}x."
     return {"preview": str(path), "message": found["message"], "box": found["box"], "approved": approved}
+
+
+def preview_details(streamer, profile, plan):
+    """
+    Write the lines under the preview: webcam type, profile choices and permission.
+
+    Args:
+        streamer (StreamerSettings): From the channel config (holds the permission note).
+        profile (dict or None): The streamer's layout profile.
+        plan (dict): The plan drawn.
+
+    Returns:
+        list[str]: Plain-English lines.
+    """
+    lines = []
+    if profile is not None:
+        hide = "blurred" if plan.get("hide_facecam") else "kept"
+        lines.append(f"Webcam type: {profile['facecam_type']} · duplicate webcam in the gameplay: {hide} · "
+                     f"gameplay: {profile['gameplay_mode']}")
+    lines.append(f"Permission: {streamer.permission_note} ({streamer.permission_date})")
+    return lines

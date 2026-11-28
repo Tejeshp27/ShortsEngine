@@ -441,7 +441,9 @@ def render_and_save(config, settings, clip, moment, words, video_path, notes_pat
     caption_words, voice_note = streamer_caption_words(captions, source, start, end, clip, settings)
     try:
         details = probe_video(source)
-        layout = plan_clip_layout(source, start, end, details["width"], details["height"], streamer.username, settings)
+        override = json.loads(clip.get("metadata_json") or "{}").get("layout_override")
+        layout = plan_clip_layout(source, start, end, details["width"], details["height"], streamer.username, settings,
+                                  override)
         render_info = render_clip_video(source, start, end, caption_words, moment["hook_title"], clip["credit_text"],
                                         settings, temporary_path, layout=layout, bleep_spans=spans)
         # Every render gets the layout check and its contact sheet (layout_check.py).
@@ -640,9 +642,13 @@ def check_new_moment(clip, start, end, hook_title, settings):
             "hook_title": title}
 
 
-def save_new_moment(video_id, start, end, hook_title, config):
+# Layouts the owner may pick on the review page ("auto" = detect again).
+REVIEW_LAYOUTS = ("auto", "split", "fit", "full", "face_crop")
+
+
+def save_new_moment(video_id, start, end, hook_title, config, layout="auto"):
     """
-    Save a moment/title change from the review form (before re-rendering).
+    Save a moment/title/layout change from the review form (before re-rendering).
 
     Args:
         video_id (int): The clip's drafted video.
@@ -650,6 +656,7 @@ def save_new_moment(video_id, start, end, hook_title, config):
         end (float): New end in seconds.
         hook_title (str): New hook title.
         config (dict): The channel's YAML settings.
+        layout (str): "auto" (detect) or a layout to force for this clip.
 
     Raises:
         ValueError: If the video is not a clip or the values are not allowed.
@@ -657,10 +664,18 @@ def save_new_moment(video_id, start, end, hook_title, config):
     clip = get_clip_for_video(video_id)
     if clip is None:
         raise ValueError("This video was not made from a clip.")
+    if layout not in REVIEW_LAYOUTS:
+        raise ValueError(f"Choose a layout from: {', '.join(REVIEW_LAYOUTS)}.")
     settings = load_clip_settings(config)
     moment = check_new_moment(clip, start, end, hook_title, settings)
+    metadata = json.loads(clip.get("metadata_json") or "{}")
+    if layout == "auto":
+        metadata.pop("layout_override", None)
+    else:
+        metadata["layout_override"] = layout
     update_clip(clip["id"], start_seconds=moment["start"], end_seconds=moment["end"],
-                hook_title=moment["hook_title"], pick_reason="Changed by hand in review.")
+                hook_title=moment["hook_title"], pick_reason="Changed by hand in review.",
+                metadata_json=json.dumps(metadata))
     connection = get_connection()
     try:
         connection.execute("UPDATE videos SET story_title = ? WHERE id = ?",

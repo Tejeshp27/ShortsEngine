@@ -221,6 +221,8 @@ python -m src.clips --channel twitch_clips decisions          # why moments were
 python -m src.clips --channel twitch_clips feedback           # performance by length/layout/title style
 python -m src.clips --channel twitch_clips layout-preview jasontheween   # picture of a streamer's layout (detects their webcam box)
 python -m src.clips --channel twitch_clips layout-approve jasontheween   # approve that webcam box after checking the picture
+python -m src.clips --channel twitch_clips tag-report         # every 2 weeks: which layouts/hooks/lengths win, A/B proposals
+python -m src.clips.golden sources && pytest -m golden        # golden layout test set (real clips with known layouts)
 python -m src.clips.research --channel twitch_clips           # refresh the YouTube Shorts research data
 ```
 
@@ -229,11 +231,16 @@ with its shape kept: `split` puts the streamer's webcam (found automatically, sa
 per streamer in `streamers/<username>.yaml`) enlarged on top and the full gameplay
 (1080x608 for 16:9) below, with the hook and captions in the band between; `fit`
 (camera only) and `full` (gameplay without a webcam) show the whole frame on a
-blurred copy. A clip can switch layout part-way through. After every render,
-`src/clips/layout_check.py` compares the finished frames with the source (whole
-picture shown, shape kept, face fully visible, text off the pictures) and saves a
-contact sheet next to the video (`<video>.layout.png`, also on the video page);
-any failure marks the clip "needs review". Details:
+blurred copy. A clip can switch layout part-way through (on a real scene cut). The
+layout maths refuses any plan that would crop, stretch or cut the face. After every
+render, `src/clips/layout_check.py` compares the finished frames with the source
+(whole picture shown, shape kept, the face whole and uncovered about 4 times a
+second, text inside the platforms' safe zone) and saves a contact sheet next to the
+video (`<video>.layout.png`, also on the video page) plus `<video>.qa.json`; any
+failure marks the clip "needs review". A golden test set of 14 real clips with
+known correct layouts (`tests/golden/`, `pytest -m golden`) proves it, and a
+deliberately broken render fails it. The plan behind this is
+[docs/CLIP_MASTER_PLAN.md](docs/CLIP_MASTER_PLAN.md). Details:
 [layouts](docs/stream-clips.md#layouts--the-whole-stream-is-never-cropped-2026-11-27).
 
 Editing rules (ranking weights, framing, trimming, caption style, titles, QA) are
@@ -489,10 +496,13 @@ sources:
 ## Running tests
 
 ```bash
-pytest -v
+pytest -v                       # ~930 fast offline tests
+pytest -m golden                # golden layout tests: renders 14 real clips (several minutes)
 ```
 
-Tests cover: database layer, caption builder, word-timing estimator, cost parser.
+Tests cover the whole pipeline offline (database, captions, layouts, detection,
+quality gate, publishing safeguards, dashboard). The golden tests need their
+source videos, made once from saved footage with `python -m src.clips.golden sources`.
 GitHub Actions runs the suite automatically on every push.
 
 ---

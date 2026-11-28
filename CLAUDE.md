@@ -5,7 +5,32 @@
 Read this file at the start of every session before reviewing or changing code.
 Update this file whenever significant behavior or architecture changes.
 
-### Latest: layout redesign — the stream is never cropped (2026-11-27)
+### Latest: clip master plan completed (2026-11-27)
+
+The owner's `docs/CLIP_MASTER_PLAN.md` (phases 0-9) was completed in one pass; its
+STATUS section at the end lists what each phase added, the deliberate deviations
+(Pillow captions, 2.5 s dead air, no on-screen credit, Streamlink, permission in
+the channel YAML) and the known limits. Key additions: `verify_plan` refuses any
+cropping/stretching/face-cutting plan; tall sources shrink to leave room for text
+and skip split when it would not enlarge the webcam (4:3, vertical); split keeps
+the face + 15% and grows its text band to fit the text; the gameplay now ends at
+row 1500 (`split_top_margin` 120, `split_bottom_limit` 1500) so in-game subtitles
+stay above TikTok's caption; duplicate webcam blurred by default; facecam-only
+payoff push-in (`effects.facecam_zoom: 1.12`); detection confidence (needs review
+below 0.75), scene-cut snapping, companions kept, aspect-correct analysis frames,
+border must be near the head (Kai's chat panel), saved box wins over a face in a
+watched stream (Jason); profile fields `facecam_type`, `hide_facecam_in_gameplay`,
+`gameplay_mode` (opt-in `focus`), `approved_at`; gate = 6-moment sheets with
+safe-zone/text/face outlines, face check ~4×/s over the whole clip (cut only
+counts on sides we cropped), safe-zone + credit checks, `<video>.qa.json`;
+titles always shrink to fit the safe width; review page: layout picker + "Quality
+gate and layout" section; publishing refuses clips that add nothing
+(`decisions.clip_value_added`); `tag-report` (A/B proposals need 10+ posts per
+group). **Golden set:** `tests/golden/expected.yaml` (14 real cases),
+`python -m src.clips.golden sources|run|broken`, `pytest -m golden` (skipped by
+default via `pytest.ini`). Run it after every change to detection, layout or rendering.
+
+### Earlier: layout redesign — the stream is never cropped (2026-11-27)
 
 **Owner rule: nothing from the original stream may ever be cut off.** Layouts are
 `split` (webcam box enlarged on top, uncropped; the complete stream 1080 wide below,
@@ -250,11 +275,19 @@ shortsengine/
   user's own); other people's accounts need App Review. TikTok stays inbox-only
   until its audit passes.
 
+## Streamer clips
+
+For any work on streamer clips, follow docs/CLIP_MASTER_PLAN.md (non-negotiables,
+quality gate, phase order).
+
 ## Clip layout rule (owner, 2026-11-27)
 
 Nothing from the original stream may ever be cut off: every clip shows the whole
 stream picture with its shape kept (split / fit / full). Cropping layouts and zooms
-are allowed only when the owner opts in (`face_crop`). Every render runs the layout
+are allowed only when the owner opts in (`face_crop`, a profile's `gameplay_mode:
+focus`). The one exception the owner's master plan asks for: a short push-in on the
+FACECAM PANEL only after the payoff (`effects.facecam_zoom`; the gameplay is never
+zoomed and the zoom shrinks rather than cut the face). Every render runs the layout
 check and saves its contact sheet; a failed check marks the clip "needs review".
 
 ## Content permissions
@@ -303,6 +336,18 @@ original agreement dates were not supplied):
    permission. Always tell me after you do, and briefly explain what changed and why.
 
 ## Current phase
+
+**Clip master plan (2026-11-27, Claude Code):** see "Latest" above and the STATUS
+section of `docs/CLIP_MASTER_PLAN.md`. Found on real footage by the golden scan and
+fixed with regression tests: Kai Cenat's webcam box included the chat panel under
+it; Jason watching another stream re-detected his webcam on the watched face;
+vertical sources were squashed before face detection; a long word in the hook ran
+into the side buttons; a tall "box" hook fell into TikTok's caption area; IRL faces
+cut by the camera's own edge were blamed on the layout. Golden run: 14/14 cases get
+their expected layouts and pass the gate; the broken render (hidden 30% crop +
+captions on the face) fails with reasons. Nothing paid was called. Supervisor and
+dashboard restarted to load the changes (live captures kept running). **928 tests
+pass** (+15 golden tests with `pytest -m golden`).
 
 **Layout redesign (2026-11-27, Claude Code):** the owner reported Jason's face cut off
 at the side and the gameplay cropped and asked for a redesign under the rule above.

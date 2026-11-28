@@ -422,7 +422,7 @@ def test_daily_cap_and_revocation_block_new_uploads(workspace):
         video_id = save_video("clips_demo", "Demo", "source", "notes.md", 0)
         clip_id = store.save_found_clip("clips_demo", {"source": "upload", "source_clip_id": str(number),
                 "streamer": "shortsengine_demo", "platform": "kick", "credit_text": "kick.com/shortsengine_demo"})
-        store.update_clip(clip_id, video_id=video_id)
+        store.update_clip(clip_id, video_id=video_id, hook_title="Demo moment")
         approve_video(video_id)
         videos.append(video_id)
     assert scheduler.claim_delivery(videos[0], "youtube")
@@ -778,3 +778,24 @@ def test_real_silence_removal_keeps_audio_video_and_captions(workspace):
     assert probe_video(path)["has_audio"]
     assert abs(probe_video(path)["duration"] - end) < 0.2
     assert captions[-1]["start"] < 4
+
+
+def test_a_clip_that_adds_nothing_to_the_stream_is_never_uploaded(workspace):
+    """
+    A clip with no context line, captions or curation is a plain re-upload; it is blocked with a reason.
+
+    Args:
+        workspace: The isolated test directory and free channel configuration.
+
+    Returns:
+        Nothing; assertions verify the expected behavior.
+    """
+    video_id = save_video("clips_demo", "Demo", "source", "notes.md", 0)
+    clip_id = store.save_found_clip("clips_demo", {"source": "upload", "source_clip_id": "bare",
+            "streamer": "shortsengine_demo", "platform": "kick", "credit_text": "kick.com/shortsengine_demo"})
+    store.update_clip(clip_id, video_id=video_id)
+    approve_video(video_id)
+    assert not scheduler.claim_delivery(video_id, "youtube")
+    assert "nothing added to the raw stream" in scheduler.delivery_block_reason(video_id, "youtube")
+    store.update_clip(clip_id, hook_title="Streamer finds out the truth")
+    assert scheduler.claim_delivery(video_id, "youtube")

@@ -9,7 +9,11 @@ facecam:                             # the webcam box as shares of the stream pi
   width: 0.1274                     # box width (1 = the whole picture width)
   height: 0.2901                    # box height (1 = the whole picture height)
 found_by: head                       # border = the webcam's frame was found; head = head and shoulders (no frame); hand = typed in
+facecam_type: cutout                   # box = webcam with a frame; cutout = person with no frame (green screen), cropped with padding; none
+hide_facecam_in_gameplay: default   # blur = cover the small webcam in the gameplay (face not shown twice); keep = leave it; default = channel setting
+gameplay_mode: full                    # full = the WHOLE stream (default); focus = OPT-IN crop of the gameplay sides to make it bigger (face never cut)
 approved: false                      # true once you checked the preview; until then every clip using it is marked needs review
+approved_at: ""      # the day the owner approved this layout
 detected_from: "cache/clips/excerpts/clip_8798.mp4"   # the video the box was measured on
 detected_at: "2026-11-27"      # the day it was measured
 source_size: "1920x1080"      # the picture size it was measured on

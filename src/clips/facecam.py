@@ -19,7 +19,15 @@
 #        fit   — a camera-only shot (a big face: IRL / Just Chatting),
 #        full  — gameplay with no webcam.
 #   5. Labels are smoothed (no layout shorter than min_segment_seconds),
-#      so the video does not flicker between layouts.
+#      so the video does not flicker between layouts, and each switch is
+#      moved onto a real scene cut nearby when there is one.
+#   6. A confidence score (the share of checked frames that agree with the
+#      chosen layouts) is worked out; below framing.min_confidence the clip
+#      is marked "needs review" instead of being guessed silently.
+#
+# The facecam crop always holds the streamer's face, plus 15% room around
+# it, in every checked frame (and anyone sitting next to them in the same
+# webcam), so nobody is ever cut off.
 #
 # Per-streamer layout profiles (streamers/<username>.yaml) remember the
 # webcam box. A saved box is reused for later clips and only detected
@@ -38,9 +46,9 @@ import numpy as np
 import yaml
 
 from src.clips import framing
-from src.video.clip_layout import FACE_CROP, FIT, FULL, SPLIT, plan_for_mode
+from src.video.clip_layout import FACE_CROP, FIT, FULL, GAMEPLAY_FOCUS, GAMEPLAY_FULL, SPLIT, plan_for_mode
 
-# Analysis frames are 960x540 (see framing.SAMPLE_WIDTH/SAMPLE_HEIGHT).
+# Analysis frames fit in 960x540 with the video's shape kept (framing.analysis_size()).
 # A webcam face must be seen in at least this share of frames...
 MIN_FACE_SHARE = 0.3
 # ...and may not wander more than this many face widths.
@@ -57,7 +65,17 @@ REFERENCE_SIZE = 32
 REFERENCE_MATCH = 0.5
 # Samples of a face counted as "the same face" as the streamer's.
 SAME_FACE_DISTANCE = 0.8
+# Someone sitting with the streamer in the same webcam: a steady face of a
+# similar size within this many face widths (sideways) and face heights (up/down).
+COMPANION_REACH_X = 3.0
+COMPANION_REACH_Y = 1.0
+# How different two frames must be to count as a scene cut (FFmpeg's scene score, 0 to 1).
+SCENE_CUT_THRESHOLD = 0.3
 VALID_LAYOUTS = (SPLIT, FIT, FULL, FACE_CROP)
+# Profile choices (see profile_text()).
+FACECAM_TYPES = ("box", "cutout", "none")
+HIDE_CHOICES = ("default", "blur", "keep")
+GAMEPLAY_MODES = (GAMEPLAY_FULL, GAMEPLAY_FOCUS)
 
 
 # ---------------------------------------------------------------------------
@@ -205,6 +223,19 @@ def similar_face(face, reference):
     return distance <= SAME_FACE_DISTANCE * reference["w"] and 0.6 <= size_ratio <= 1.6
 
 
+def face_box(face):
+    """
+    Turn a detected face {"x", "y", "w", "h"} into a {"left", "top", "right", "bottom"} box.
+
+    Args:
+        face (dict): A face as fractions of the frame.
+
+    Returns:
+        dict: The same area as left/top/right/bottom fractions.
+    """
+    return {"left": face["x"], "top": face["y"], "right": face["x"] + face["w"], "bottom": face["y"] + face["h"]}
+
+
 # ---------------------------------------------------------------------------
 # Reading the clip
 # ---------------------------------------------------------------------------
@@ -248,9 +279,11 @@ def read_samples(source, start, end, step):
         return []
     import cv2
 
+    source_width, source_height = framing.video_size(source)
+    width, height = framing.analysis_size(source_width, source_height)
     samples = []
     for time_seconds in sample_times_every(start, end, step):
-        frame = framing.read_frame(source, time_seconds)
+        frame = framing.read_frame(source, time_seconds, width, height)
         if frame is None:
             continue
         samples.append({"time": round(time_seconds - start, 3),
@@ -263,9 +296,9 @@ def read_samples(source, start, end, step):
 # Finding the webcam
 # ---------------------------------------------------------------------------
 
-def find_streamer_face(samples, full_camera_face_height):
+def steady_webcam_faces(samples, full_camera_face_height):
     """
-    Find the streamer's webcam face: small, steady and present in many frames.
+    List every small face that stays in the same place in many frames (webcam candidates).
 
     Args:
         samples (list[dict]): From read_samples().
@@ -273,16 +306,43 @@ def find_streamer_face(samples, full_camera_face_height):
                                          shots, not a webcam overlay.
 
     Returns:
-        dict or None: The median face box, or None when there is no webcam face.
+        list[dict]: Median face boxes, most present (then largest) first.
     """
     faces_per_frame = []
     for sample in samples:
         faces_per_frame.append(sample["faces"])
     groups = framing.group_steady_faces(faces_per_frame)
     steady = framing.pick_streamer_faces(groups, MIN_FACE_SHARE, MAX_FACE_SPREAD)
+    faces = []
     for group in steady:
         if group["face"]["h"] < full_camera_face_height:
-            return group["face"]
+            faces.append(group["face"])
+    return faces
+
+
+def find_streamer_face(samples, full_camera_face_height, saved_box=None):
+    """
+    Find the streamer's webcam face: small, steady and present in many frames.
+
+    Args:
+        samples (list[dict]): From read_samples().
+        full_camera_face_height (float): Faces at least this tall are camera-only
+                                         shots, not a webcam overlay.
+        saved_box (dict or None): The streamer's saved webcam box. When given, a
+            steady face inside it wins over steadier faces elsewhere — e.g. a
+            face in another stream the streamer is watching (regression: Jason
+            watching Kai Cenat's stream re-detected his webcam on Kai's face).
+
+    Returns:
+        dict or None: The median face box, or None when there is no webcam face.
+    """
+    faces = steady_webcam_faces(samples, full_camera_face_height)
+    if saved_box is not None:
+        for face in faces:
+            if face_inside(face, saved_box):
+                return face
+    if faces:
+        return faces[0]
     return None
 
 
@@ -304,6 +364,65 @@ def matching_faces(samples, reference):
                 found.append(face)
                 break
     return found
+
+
+def companion_faces(samples, face, full_camera_face_height):
+    """
+    Find steady faces of people sitting next to the streamer in the same webcam.
+
+    Args:
+        samples (list[dict]): From read_samples().
+        face (dict): The streamer's median face.
+        full_camera_face_height (float): Faces this tall are camera-only shots (ignored here).
+
+    Returns:
+        list[dict]: Median face boxes of the companions (empty for a solo streamer).
+
+    Example:
+        Two friends side by side in one webcam → the friend's face is returned,
+        so the webcam crop is made wide enough for both.
+    """
+    faces_per_frame = []
+    for sample in samples:
+        faces_per_frame.append(sample["faces"])
+    groups = framing.group_steady_faces(faces_per_frame)
+    steady = framing.pick_streamer_faces(groups, MIN_FACE_SHARE, MAX_FACE_SPREAD)
+    center_x, center_y = framing.face_center(face)
+    companions = []
+    for group in steady:
+        other = group["face"]
+        if similar_face(other, face) or other["h"] >= full_camera_face_height:
+            continue
+        other_x, other_y = framing.face_center(other)
+        size_ratio = other["h"] / max(face["h"], 1e-6)
+        close_sideways = abs(other_x - center_x) <= COMPANION_REACH_X * face["w"]
+        close_up_down = abs(other_y - center_y) <= COMPANION_REACH_Y * face["h"]
+        if close_sideways and close_up_down and 0.6 <= size_ratio <= 1.6:
+            companions.append(other)
+    return companions
+
+
+def face_area(samples, faces):
+    """
+    Find the area the given people's faces cover across the clip (where the head moves).
+
+    Args:
+        samples (list[dict]): From read_samples().
+        faces (list[dict]): Median faces to follow (the streamer, and any companions).
+
+    Returns:
+        dict or None: {"left", "top", "right", "bottom"} fractions, or None
+                      when no face was seen.
+    """
+    boxes = []
+    for reference in faces:
+        for seen in matching_faces(samples, reference):
+            boxes.append(face_box(seen))
+    if not boxes:
+        boxes = []
+        for reference in faces:
+            boxes.append(face_box(reference))
+    return steady_envelope(boxes)
 
 
 def median_gray(samples):
@@ -347,17 +466,22 @@ def detect_facecam_box(samples, full_camera_face_height, padding):
     face = find_streamer_face(samples, full_camera_face_height)
     if face is None:
         return None
+    companions = companion_faces(samples, face, full_camera_face_height)
     still = median_gray(samples)
     border = None
     if still is not None:
         border = framing.find_camera_border(still, framing.head_box(face))
     if border is not None:
-        return {"box": pad_box(border, padding), "face": face, "found_by": "border"}
+        return {"box": pad_box(border, padding), "face": face, "found_by": "border", "companions": companions}
     boxes = []
-    for seen in matching_faces(samples, face):
-        boxes.append(shoulders_box(seen))
+    for person in [face] + companions:
+        for seen in matching_faces(samples, person):
+            boxes.append(shoulders_box(seen))
     box = steady_envelope(boxes) or shoulders_box(face)
-    return {"box": pad_box(box, padding), "face": face, "found_by": "head"}
+    for person in companions:
+        # A friend in the same webcam is kept in the crop too.
+        box = union_box([box, shoulders_box(person)])
+    return {"box": pad_box(box, padding), "face": face, "found_by": "head", "companions": companions}
 
 
 # ---------------------------------------------------------------------------
@@ -672,6 +796,107 @@ def most_common_whole_label(times, labels, run):
     return FULL
 
 
+def layout_confidence(times, labels, segments):
+    """
+    Measure how sure the layout detection is: the share of checked frames that agree.
+
+    A frame agrees when its own label is drawn the same way (split vs. whole
+    picture) as the layout chosen for that moment.
+
+    Args:
+        times (list[float]): Sample times.
+        labels (list[str]): The label each sample got on its own.
+        segments (list[dict]): The final {"start", "end", "label"} ranges.
+
+    Returns:
+        float: 0 to 1 (1.0 = every frame agrees). 0.0 when no frame was checked.
+
+    Example:
+        10 frames, 9 of them "split", all drawn as split → 0.9.
+    """
+    if not labels:
+        return 0.0
+    agree = 0
+    for time_seconds, label in zip(times, labels):
+        chosen = segments[-1]["label"]
+        for segment in segments:
+            if segment["start"] <= time_seconds < segment["end"]:
+                chosen = segment["label"]
+                break
+        if kind_of(label) == kind_of(chosen):
+            agree += 1
+    return round(agree / len(labels), 3)
+
+
+def snap_to_cuts(segments, cuts, window, min_seconds):
+    """
+    Move each layout switch onto a real scene cut nearby, so the switch looks deliberate.
+
+    A switch moves to the closest cut within `window` seconds, but only if
+    both layouts next to it still last at least min_seconds afterwards.
+
+    Args:
+        segments (list[dict]): {"start", "end", "label"} ranges in time order.
+        cuts (list[float]): Scene-cut times (seconds since the clip started).
+        window (float): How far a switch may move.
+        min_seconds (float): Shortest allowed layout range.
+
+    Returns:
+        list[dict]: New ranges (the input is not changed).
+
+    Example:
+        ranges split 0-11, full 11-30 and a cut at 12.2 (window 2) → split 0-12.2, full 12.2-30.
+    """
+    snapped = []
+    for segment in segments:
+        snapped.append(dict(segment))
+    for number in range(1, len(snapped)):
+        switch = snapped[number]["start"]
+        best = None
+        for cut in cuts:
+            if abs(cut - switch) > window:
+                continue
+            if best is None or abs(cut - switch) < abs(best - switch):
+                best = cut
+        if best is None:
+            continue
+        before_long_enough = best - snapped[number - 1]["start"] >= min_seconds
+        after_long_enough = snapped[number]["end"] - best >= min_seconds
+        if before_long_enough and after_long_enough:
+            snapped[number - 1]["end"] = round(best, 3)
+            snapped[number]["start"] = round(best, 3)
+    return snapped
+
+
+def scene_cuts(source, start, end):
+    """
+    Find the scene cuts (sudden changes of the whole picture) in part of a video.
+
+    Uses FFmpeg's scene score on a small copy of the picture (free and local).
+
+    Args:
+        source (str): The video file.
+        start (float): Where to start looking, in seconds.
+        end (float): Where to stop.
+
+    Returns:
+        list[float]: Cut times in seconds since `start` (empty when none or on error).
+    """
+    import re
+
+    command = ["ffmpeg", "-nostdin", "-v", "info", "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}",
+               "-i", str(source), "-an", "-vf",
+               f"scale=320:-2,select='gt(scene,{SCENE_CUT_THRESHOLD})',showinfo", "-f", "null", "-"]
+    try:
+        result = subprocess.run(command, capture_output=True, text=True, timeout=300)
+    except (OSError, subprocess.TimeoutExpired):
+        return []
+    cuts = []
+    for value in re.findall(r"pts_time:([\d.]+)", result.stderr):
+        cuts.append(round(float(value), 3))
+    return cuts
+
+
 # ---------------------------------------------------------------------------
 # Per-streamer layout profiles (streamers/<username>.yaml)
 # ---------------------------------------------------------------------------
@@ -718,11 +943,42 @@ def load_profile(directory, username):
     previous = None
     if data.get("previous_facecam"):
         previous = data["previous_facecam"]
+    found_by = data.get("found_by", "")
+    facecam_type = str(data.get("facecam_type") or type_from_found_by(found_by, facecam))
+    hide = str(data.get("hide_facecam_in_gameplay") or "default")
+    gameplay_mode = str(data.get("gameplay_mode") or GAMEPLAY_FULL)
+    for value, allowed, name in ((facecam_type, FACECAM_TYPES, "facecam_type"),
+                                 (hide, HIDE_CHOICES, "hide_facecam_in_gameplay"),
+                                 (gameplay_mode, GAMEPLAY_MODES, "gameplay_mode")):
+        if value not in allowed:
+            raise ValueError(f"{path}: {name} must be one of {', '.join(allowed)}.")
     return {"username": data.get("username", username), "default_layout": layout, "facecam": facecam,
-            "approved": bool(data.get("approved", False)), "found_by": data.get("found_by", ""),
+            "facecam_type": facecam_type, "hide_facecam_in_gameplay": hide, "gameplay_mode": gameplay_mode,
+            "approved": bool(data.get("approved", False)), "approved_at": str(data.get("approved_at") or ""),
+            "found_by": found_by,
             "detected_from": data.get("detected_from", ""), "detected_at": str(data.get("detected_at", "")),
             "source_size": str(data.get("source_size", "")), "previous_facecam": previous,
             "path": str(path)}
+
+
+def type_from_found_by(found_by, facecam):
+    """
+    Name the kind of webcam from how its box was found.
+
+    Args:
+        found_by (str): "border", "head", "hand" or "".
+        facecam (dict or None): The saved box.
+
+    Returns:
+        str: "box" (a webcam with a frame), "cutout" (a person with no frame,
+             e.g. a green screen; the box is a padded crop around them) or
+             "none" (no webcam known).
+    """
+    if facecam is None:
+        return "none"
+    if found_by == "head":
+        return "cutout"
+    return "box"
 
 
 def box_from_yaml(values, path):
@@ -781,11 +1037,19 @@ def profile_text(profile):
             f"  width: {box['right'] - box['left']:.4f}                     # box width (1 = the whole picture width)",
             f"  height: {box['bottom'] - box['top']:.4f}                    # box height (1 = the whole picture height)",
         ]
+    facecam_type = profile.get("facecam_type") or type_from_found_by(profile.get("found_by", ""), box)
     lines += [
         f"found_by: {profile.get('found_by') or 'hand'}"
         "                       # border = the webcam's frame was found; head = head and shoulders (no frame); hand = typed in",
+        f"facecam_type: {facecam_type}"
+        "                   # box = webcam with a frame; cutout = person with no frame (green screen), cropped with padding; none",
+        f"hide_facecam_in_gameplay: {profile.get('hide_facecam_in_gameplay') or 'default'}"
+        "   # blur = cover the small webcam in the gameplay (face not shown twice); keep = leave it; default = channel setting",
+        f"gameplay_mode: {profile.get('gameplay_mode') or GAMEPLAY_FULL}"
+        "                    # full = the WHOLE stream (default); focus = OPT-IN crop of the gameplay sides to make it bigger (face never cut)",
         f"approved: {yaml_bool(profile.get('approved'))}"
         "                      # true once you checked the preview; until then every clip using it is marked needs review",
+        f"approved_at: \"{profile.get('approved_at', '')}\"      # the day the owner approved this layout",
         f"detected_from: \"{profile.get('detected_from', '')}\"   # the video the box was measured on",
         f"detected_at: \"{profile.get('detected_at', '')}\"      # the day it was measured",
         f"source_size: \"{profile.get('source_size', '')}\"      # the picture size it was measured on",
@@ -864,6 +1128,7 @@ def approve_profile(directory, username):
     if profile["facecam"] is None and profile["default_layout"] == SPLIT:
         raise ValueError(f"{profile['path']} has no facecam box. Run layout-preview, or set default_layout: fit.")
     profile["approved"] = True
+    profile["approved_at"] = datetime.date.today().isoformat()
     return save_profile(directory, profile)
 
 
@@ -884,11 +1149,18 @@ def new_profile(username, detection, source, source_width, source_height, old_pr
     """
     previous = None
     default_layout = SPLIT
+    hide = "default"
+    gameplay_mode = GAMEPLAY_FULL
     if old_profile is not None:
+        # The owner's own choices survive a re-detection; only the box changes.
         default_layout = old_profile["default_layout"]
+        hide = old_profile.get("hide_facecam_in_gameplay", "default")
+        gameplay_mode = old_profile.get("gameplay_mode", GAMEPLAY_FULL)
         if old_profile["facecam"] is not None:
             previous = box_as_yaml_values(old_profile["facecam"])
     return {"username": username, "default_layout": default_layout, "facecam": detection["box"],
+            "facecam_type": type_from_found_by(detection["found_by"], detection["box"]),
+            "hide_facecam_in_gameplay": hide, "gameplay_mode": gameplay_mode, "approved_at": "",
             "found_by": detection["found_by"], "approved": False, "detected_from": str(source),
             "detected_at": datetime.date.today().isoformat(),
             "source_size": f"{source_width}x{source_height}", "previous_facecam": previous}
@@ -926,7 +1198,7 @@ def choose_box(samples, profile, settings, source, source_width, source_height, 
     # The streamer's steady webcam face in THIS clip (None for IRL / camera-hidden clips).
     face = None
     if samples:
-        face = find_streamer_face(samples, threshold)
+        face = find_streamer_face(samples, threshold, saved)
     if saved is not None and (not samples or (face is not None and face_inside(face, saved))):
         notes.append(f"Used the saved facecam box ({profile['path']}).")
         if not profile["approved"]:
@@ -976,7 +1248,29 @@ def face_focus_x(samples, run, full_camera_face_height):
     return float(np.median(centers))
 
 
-def plan_for_label(label, box_pixels, settings, source_width, source_height, focus_x):
+def profile_layout_choices(profile):
+    """
+    Read the owner's per-streamer layout choices from a profile.
+
+    Args:
+        profile (dict or None): The streamer's profile.
+
+    Returns:
+        tuple: (gameplay_mode "full"/"focus", hide_facecam True/False/None);
+               None means "use the channel's setting".
+    """
+    if profile is None:
+        return GAMEPLAY_FULL, None
+    hide = None
+    if profile.get("hide_facecam_in_gameplay") == "blur":
+        hide = True
+    elif profile.get("hide_facecam_in_gameplay") == "keep":
+        hide = False
+    return profile.get("gameplay_mode") or GAMEPLAY_FULL, hide
+
+
+def plan_for_label(label, box_pixels, settings, source_width, source_height, focus_x, face_pixels=None,
+                   profile=None):
     """
     Build the drawing plan for one labelled range.
 
@@ -987,6 +1281,9 @@ def plan_for_label(label, box_pixels, settings, source_width, source_height, foc
         source_width (int): Picture width.
         source_height (int): Picture height.
         focus_x (float): Face position (used only by face_crop).
+        face_pixels (dict or None): Where the streamer's face moves in this clip, in
+                                    pixels; the facecam crop is made to hold it with padding.
+        profile (dict or None): The streamer's profile (gameplay_mode, hide_facecam_in_gameplay).
 
     Returns:
         dict: A plan from clip_layout.plan_for_mode().
@@ -995,7 +1292,11 @@ def plan_for_label(label, box_pixels, settings, source_width, source_height, foc
     mode = label
     if label == FIT and layout.camera_only_style == FACE_CROP:
         mode = FACE_CROP
-    return plan_for_mode(mode, source_width, source_height, layout, box_pixels, focus_x)
+    from src.video.clip_render import text_band_for
+
+    gameplay_mode, hide = profile_layout_choices(profile)
+    return plan_for_mode(mode, source_width, source_height, layout, box_pixels, focus_x,
+                         face_pixels, gameplay_mode, hide, text_band_for(settings))
 
 
 def fixed_mode(settings, profile):
@@ -1019,7 +1320,7 @@ def fixed_mode(settings, profile):
     return None
 
 
-def plan_clip_layout(source, start, end, source_width, source_height, username, settings):
+def plan_clip_layout(source, start, end, source_width, source_height, username, settings, forced_mode=None):
     """
     Decide the layout of every part of one clip.
 
@@ -1031,12 +1332,15 @@ def plan_clip_layout(source, start, end, source_width, source_height, username, 
         source_height (int): Picture height.
         username (str): The streamer's login (for the profile).
         settings (ClipChannelSettings): layout + framing settings.
+        forced_mode (str or None): A layout the owner chose for this clip on the
+            review page ("split", "fit", "full", "face_crop"); None = detect.
 
     Returns:
         dict: {"segments": [{"start", "end", "plan", "label"}...] in clip time,
                "facecam": pixel box or None, "facecam_box": fractions or None,
                "samples": [{"time", "label", "faces"}...], "mode": summary text,
-               "reason", "notes", "needs_review"}.
+               "reason", "notes", "needs_review", "confidence" (0-1),
+               "facecam_type", "gameplay_mode", "scene_cuts"}.
     """
     duration = round(end - start, 3)
     directory = settings.framing.profiles_directory
@@ -1062,11 +1366,30 @@ def plan_clip_layout(source, start, end, source_width, source_height, username, 
     for sample in samples:
         labels.append(label_sample(sample, box, choice["face"], reference, threshold))
 
-    if fixed is not None:
+    # Where the streamer's face (and anyone next to them) moves during the clip.
+    face_pixels = None
+    companions = []
+    if choice["face"] is not None and samples:
+        companions = companion_faces(samples, choice["face"], threshold)
+        area = face_area(samples, [choice["face"]] + companions)
+        if area is not None:
+            face_pixels = box_to_pixels(area, source_width, source_height)
+
+    cuts = []
+    if forced_mode in VALID_LAYOUTS:
+        fixed = forced_mode
+        ranges = [{"start": 0.0, "end": duration, "label": fixed}]
+        reason = f"Chosen by hand on the review page: {fixed}."
+    elif fixed is not None:
         ranges = [{"start": 0.0, "end": duration, "label": fixed}]
         reason = f"Fixed layout: {fixed}."
     elif samples:
-        ranges = smooth_segments(times, labels, duration, settings.framing.min_segment_seconds)
+        min_seconds = settings.framing.min_segment_seconds
+        ranges = smooth_segments(times, labels, duration, min_seconds)
+        if len(ranges) > 1:
+            # Put each switch on a real scene cut when one is close (looks deliberate).
+            cuts = scene_cuts(source, start, end)
+            ranges = snap_to_cuts(ranges, cuts, settings.framing.sample_every_seconds, min_seconds)
         reason = describe_ranges(ranges)
     elif box is not None:
         ranges = [{"start": 0.0, "end": duration, "label": SPLIT}]
@@ -1077,12 +1400,31 @@ def plan_clip_layout(source, start, end, source_width, source_height, username, 
 
     segments = []
     notes = list(choice["notes"])
+    needs_review = list(choice["needs_review"])
+    if companions:
+        notes.append(f"{len(companions)} more person(s) next to the streamer in the webcam; the crop holds everyone.")
     for run in ranges:
         focus = face_focus_x(samples, run, threshold)
-        plan = plan_for_label(run["label"], box_pixels, settings, source_width, source_height, focus)
+        plan = plan_for_label(run["label"], box_pixels, settings, source_width, source_height, focus,
+                              face_pixels, profile)
         if plan.get("note") and plan["note"] not in notes:
             notes.append(plan["note"])
         segments.append({"start": run["start"], "end": run["end"], "label": run["label"], "plan": plan})
+
+    # How sure the detection is. A clip it is unsure about goes to the owner.
+    confidence = 1.0
+    if fixed is None and settings.framing.enabled:
+        confidence = layout_confidence(times, labels, ranges)
+        if not samples:
+            needs_review.append("No frames could be checked, so the layout could not be confirmed.")
+        elif confidence < settings.framing.min_confidence:
+            needs_review.append(f"The layout detection is unsure: only {confidence * 100:.0f}% of the checked "
+                                f"frames agree with the chosen layout (needs {settings.framing.min_confidence * 100:.0f}%).")
+    gameplay_mode, _ = profile_layout_choices(profile)
+    for segment in segments:
+        if segment["plan"].get("gameplay_mode") == GAMEPLAY_FOCUS:
+            notes.append("Focus mode (opted in for this streamer): the sides of the gameplay are cut off.")
+            break
     sample_report = []
     for time_seconds, label, sample in zip(times, labels, samples):
         sample_report.append({"time": time_seconds, "label": label, "faces": len(sample["faces"])})
@@ -1092,7 +1434,9 @@ def plan_clip_layout(source, start, end, source_width, source_height, username, 
             modes.append(segment["plan"]["mode"])
     return {"segments": segments, "facecam": box_pixels, "facecam_box": box,
             "found_by": choice["found_by"], "samples": sample_report, "mode": "+".join(modes),
-            "reason": reason, "notes": notes, "needs_review": choice["needs_review"]}
+            "reason": reason, "notes": notes, "needs_review": needs_review, "confidence": confidence,
+            "facecam_type": type_from_found_by(choice["found_by"], box), "gameplay_mode": gameplay_mode,
+            "face_area": face_pixels, "scene_cuts": cuts}
 
 
 def describe_ranges(ranges):
@@ -1121,6 +1465,23 @@ def latest_source_for(username):
     Returns:
         str or None: A video path that exists on disk.
     """
+    sources = recent_sources_for(username, 1)
+    if sources:
+        return sources[0]
+    return None
+
+
+def recent_sources_for(username, limit=8):
+    """
+    List a streamer's saved videos, newest first (for the layout preview).
+
+    Args:
+        username (str): The streamer's login.
+        limit (int): At most this many paths.
+
+    Returns:
+        list[str]: Video paths that exist on disk.
+    """
     from src.storage.database import get_connection
 
     connection = get_connection()
@@ -1133,11 +1494,14 @@ def latest_source_for(username):
             (username.lower(),)).fetchall()
     finally:
         connection.close()
+    found = []
     for row in list(rows) + list(recordings):
         path = row[0]
-        if path and Path(path).is_file():
-            return path
-    return None
+        if path and Path(path).is_file() and path not in found:
+            found.append(path)
+        if len(found) >= limit:
+            break
+    return found
 
 
 def video_length(source):

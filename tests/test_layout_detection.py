@@ -1,0 +1,211 @@
+# =============================================================
+# Phase 2-3 of docs/CLIP_MASTER_PLAN.md: detection, smoothing and
+# streamer profiles (src/clips/facecam.py, src/clips/framing.py).
+#
+# Covers the fixes found on real footage (2026-11-27 golden scan):
+#   - a webcam border must be near the head (Kai Cenat's chat panel
+#     was mistaken for the bottom of his webcam),
+#   - a saved webcam box wins over a steadier face elsewhere (Jason
+#     watching another stream re-detected his webcam on that face),
+# plus scene-cut snapping, the confidence score, people sitting next
+# to the streamer, and the new profile fields.
+# =============================================================
+
+import numpy as np
+import pytest
+from unittest.mock import Mock
+
+from src.clips import facecam, framing
+from src.clips.demo import demo_config
+from src.clips.settings import load_clip_settings
+
+
+def webcam_face(x=0.88, y=0.45, w=0.05, h=0.09):
+    """A small webcam-sized face box (fractions of the frame)."""
+    return {"x": x, "y": y, "w": w, "h": h, "score": 0.9}
+
+
+def sample(time_seconds, faces):
+    """One analysis sample as facecam.read_samples() makes it."""
+    return {"time": time_seconds, "faces": faces, "gray": np.full((540, 960), 40, dtype=np.uint8)}
+
+
+def layout_settings(tmp_path, **framing_values):
+    """Channel settings with automatic layouts and profiles saved in a temporary folder."""
+    config = demo_config()
+    config["layout"] = {"mode": "auto"}
+    config["framing"] = dict({"enabled": True, "profiles_directory": str(tmp_path / "streamers")}, **framing_values)
+    return load_clip_settings(config)
+
+
+# ---------------------------------------------------------------------------
+# Webcam border
+# ---------------------------------------------------------------------------
+
+def webcam_picture(bottom_gap_share):
+    """
+    Draw a still frame: a webcam box (rows 200-330, columns 0-200) above a
+    chat panel whose bottom edge is at row 440. The webcam's bottom line has
+    a dark gap in the middle (a dark shirt), `bottom_gap_share` of its width.
+    """
+    gray = np.full((540, 960), 30, dtype=np.uint8)
+    gray[200, 0:200] = 220                     # webcam top
+    gray[330, 0:200] = 220                     # webcam bottom...
+    gap = int(200 * bottom_gap_share)
+    gray[330, 100 - gap // 2:100 + gap // 2] = 30   # ...hidden in the middle
+    gray[440, 0:200] = 220                     # chat panel bottom (far below)
+    gray[200:441, 200] = 220                   # right side of webcam + chat
+    return gray
+
+
+def test_border_finder_takes_the_webcam_edge_not_a_far_panel():
+    """Regression (Kai Cenat): a partly hidden webcam bottom edge beats the chat panel's edge further down."""
+    head = {"left": 70 / 960, "top": 230 / 540, "right": 130 / 960, "bottom": 300 / 540}
+    border = framing.find_camera_border(webcam_picture(0.4), head)
+    assert border is not None
+    assert border["bottom"] == pytest.approx(330 / 540, abs=0.004)
+    assert border["right"] == pytest.approx(200 / 960, abs=0.004)
+
+
+def test_border_finder_gives_up_when_only_a_far_line_exists():
+    """With no webcam edge near the head, a far panel line is not trusted (head-and-shoulders box instead)."""
+    head = {"left": 70 / 960, "top": 230 / 540, "right": 130 / 960, "bottom": 300 / 540}
+    assert framing.find_camera_border(webcam_picture(1.0), head) is None
+
+
+# ---------------------------------------------------------------------------
+# Smoothing: scene cuts and confidence
+# ---------------------------------------------------------------------------
+
+def test_switches_snap_to_a_nearby_scene_cut():
+    """A layout switch moves onto a real cut within the window, if both sides stay long enough."""
+    ranges = [{"start": 0.0, "end": 11.0, "label": "split"}, {"start": 11.0, "end": 30.0, "label": "full"}]
+    snapped = facecam.snap_to_cuts(ranges, [3.0, 12.2, 29.5], 2.0, 4.0)
+    assert snapped[0]["end"] == 12.2 and snapped[1]["start"] == 12.2
+    assert ranges[0]["end"] == 11.0                      # the input is not changed
+    assert facecam.snap_to_cuts(ranges, [15.0], 2.0, 4.0)[0]["end"] == 11.0   # too far away
+    short = [{"start": 0.0, "end": 5.0, "label": "split"}, {"start": 5.0, "end": 30.0, "label": "full"}]
+    assert facecam.snap_to_cuts(short, [3.5], 2.0, 4.0)[0]["end"] == 5.0      # would leave split under 4 s
+
+
+def test_layout_confidence_is_the_share_of_frames_that_agree():
+    """fit and full count as the same drawing; split vs whole picture is what matters."""
+    times = [1.0, 3.0, 5.0, 7.0, 9.0]
+    labels = ["split", "split", "full", "split", "fit"]
+    segments = [{"start": 0.0, "end": 8.0, "label": "split"}, {"start": 8.0, "end": 10.0, "label": "full"}]
+    assert facecam.layout_confidence(times, labels, segments) == 0.8
+    assert facecam.layout_confidence([], [], segments) == 0.0
+
+
+def test_unsure_detection_marks_the_clip_for_review(tmp_path, monkeypatch):
+    """When too few frames agree with the chosen layout, the clip needs review (never guessed silently)."""
+    settings = layout_settings(tmp_path, min_confidence=0.95)
+    samples = []
+    for number in range(10):
+        faces = [webcam_face()]
+        if number in (3, 6):
+            faces = []          # the face is missed twice: smoothing keeps split, but 20% disagree
+        samples.append(sample(number * 2.0 + 1.0, faces))
+    monkeypatch.setattr(facecam, "read_samples", Mock(return_value=samples))
+    result = facecam.plan_clip_layout("clip.mp4", 0.0, 20.0, 1920, 1080, "kai", settings)
+    assert result["confidence"] == 0.8
+    assert "unsure" in " ".join(result["needs_review"])
+
+
+# ---------------------------------------------------------------------------
+# Which face is the streamer
+# ---------------------------------------------------------------------------
+
+def test_saved_box_face_wins_over_a_steadier_face_elsewhere(tmp_path):
+    """Regression (Jason watching Kai Cenat's stream): the saved webcam box is kept, not re-detected on Kai."""
+    settings = layout_settings(tmp_path)
+    box = {"left": 0.8, "top": 0.3, "right": 1.0, "bottom": 0.7}
+    facecam.save_profile(settings.framing.profiles_directory,
+                         {"username": "jasontheween", "facecam": box, "approved": True, "found_by": "head"})
+    profile = facecam.load_profile(settings.framing.profiles_directory, "jasontheween")
+    watched = webcam_face(x=0.45, y=0.3)          # a face in the stream being watched: every frame
+    jason = webcam_face(x=0.88, y=0.45)           # Jason in his webcam: most frames
+    samples = []
+    for number in range(10):
+        faces = [watched]
+        if number not in (2, 7):
+            faces.append(jason)
+        samples.append(sample(number * 2.0, faces))
+    choice = facecam.choose_box(samples, profile, settings, "clip.mp4", 1920, 1080, "jasontheween")
+    assert choice["box"] == pytest.approx(box) and choice["needs_review"] == []
+    assert facecam.load_profile(settings.framing.profiles_directory, "jasontheween")["approved"]
+
+
+def test_a_friend_in_the_same_webcam_is_kept_in_the_crop():
+    """Two people side by side in one frameless webcam: the box holds both heads."""
+    streamer = webcam_face(x=0.80, y=0.40)
+    friend = webcam_face(x=0.88, y=0.41)
+    far_game_face = webcam_face(x=0.20, y=0.80)
+    samples = []
+    for number in range(8):
+        samples.append(sample(number * 2.0, [streamer, friend, far_game_face]))
+    assert facecam.companion_faces(samples, streamer, 0.2) == [pytest.approx(friend)]
+    detection = facecam.detect_facecam_box(samples, 0.2, 0.06)
+    assert facecam.face_inside(friend, detection["box"]) and facecam.face_inside(streamer, detection["box"])
+    assert not facecam.face_inside(far_game_face, detection["box"])
+
+
+def test_face_area_covers_where_the_head_moves():
+    """The face area is the envelope of the streamer's face across the clip."""
+    samples = []
+    for number in range(6):
+        samples.append(sample(number * 2.0, [webcam_face(x=0.88 + 0.004 * number)]))
+    area = facecam.face_area(samples, [webcam_face(x=0.89)])
+    assert area["left"] == pytest.approx(0.88, abs=0.001) and area["right"] == pytest.approx(0.95, abs=0.001)
+
+
+# ---------------------------------------------------------------------------
+# Profiles (Phase 3)
+# ---------------------------------------------------------------------------
+
+def test_profile_choices_round_trip_and_approval_date(tmp_path):
+    """facecam_type / hide / gameplay_mode are saved and read back; approving records the date."""
+    box = {"left": 0.8, "top": 0.3, "right": 1.0, "bottom": 0.7}
+    facecam.save_profile(tmp_path, {"username": "adinross", "facecam": box, "found_by": "border",
+                                    "hide_facecam_in_gameplay": "keep", "gameplay_mode": "focus"})
+    profile = facecam.load_profile(tmp_path, "adinross")
+    assert profile["facecam_type"] == "box"
+    assert profile["hide_facecam_in_gameplay"] == "keep" and profile["gameplay_mode"] == "focus"
+    assert facecam.profile_layout_choices(profile) == ("focus", False)
+    facecam.approve_profile(tmp_path, "adinross")
+    approved = facecam.load_profile(tmp_path, "adinross")
+    assert approved["approved"] and len(approved["approved_at"]) == 10
+    assert approved["gameplay_mode"] == "focus"                    # owner choices survive approval
+
+
+def test_cutout_type_comes_from_a_head_box_and_bad_choices_are_refused(tmp_path):
+    """A box found around the head (no frame) is a 'cutout'; unknown profile values stop with a message."""
+    box = {"left": 0.8, "top": 0.3, "right": 1.0, "bottom": 0.7}
+    facecam.save_profile(tmp_path, {"username": "jasontheween", "facecam": box, "found_by": "head"})
+    assert facecam.load_profile(tmp_path, "jasontheween")["facecam_type"] == "cutout"
+    (tmp_path / "odd.yaml").write_text("username: odd\ngameplay_mode: zoomed\n")
+    with pytest.raises(ValueError, match="gameplay_mode"):
+        facecam.load_profile(tmp_path, "odd")
+
+
+def test_redetection_keeps_the_owners_choices(tmp_path):
+    """A new box after the webcam moved keeps the owner's hide/focus choices (only the box changes)."""
+    old = {"username": "kai", "default_layout": "split", "facecam": {"left": 0.0, "top": 0.4, "right": 0.2, "bottom": 0.6},
+           "hide_facecam_in_gameplay": "keep", "gameplay_mode": "focus"}
+    detection = {"box": {"left": 0.7, "top": 0.1, "right": 0.9, "bottom": 0.3}, "found_by": "border"}
+    profile = facecam.new_profile("kai", detection, "clip.mp4", 1920, 1080, old)
+    assert profile["hide_facecam_in_gameplay"] == "keep" and profile["gameplay_mode"] == "focus"
+    assert not profile["approved"] and profile["previous_facecam"]["x"] == 0.0
+
+
+def test_a_layout_chosen_on_the_review_page_wins(tmp_path, monkeypatch):
+    """forced_mode (the owner's pick on the review page) replaces detection for the whole clip."""
+    settings = layout_settings(tmp_path)
+    samples = []
+    for number in range(10):
+        samples.append(sample(number * 2.0 + 1.0, [webcam_face()]))
+    monkeypatch.setattr(facecam, "read_samples", Mock(return_value=samples))
+    detected = facecam.plan_clip_layout("clip.mp4", 0.0, 20.0, 1920, 1080, "kai", settings)
+    assert detected["mode"] == "split"
+    forced = facecam.plan_clip_layout("clip.mp4", 0.0, 20.0, 1920, 1080, "kai", settings, "fit")
+    assert forced["mode"] == "fit" and "by hand" in forced["reason"] and forced["confidence"] == 1.0

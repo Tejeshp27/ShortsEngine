@@ -98,6 +98,10 @@ def parse_arguments():
     decisions = commands.add_parser("decisions", help="Show recent clip decisions: chosen and rejected moments, with reasons")
     decisions.add_argument("--limit", type=int, default=10, help="How many recent recordings to show")
     add_dry_run_option(decisions)
+    tag_report = commands.add_parser("tag-report", help="Write the every-two-weeks tag report (which layouts, "
+                                                        "hooks, lengths... win) with at most two A/B test proposals; "
+                                                        "changes nothing")
+    add_dry_run_option(tag_report)
     feedback = commands.add_parser("feedback", help="Compare published clips' performance and suggest ranking changes")
     feedback.add_argument("--write", action="store_true", help="Save a suggested profile file (never activated automatically)")
     add_dry_run_option(feedback)
@@ -273,6 +277,14 @@ def main():
             run_decisions(args)
         elif args.command == "feedback":
             run_feedback(args, config)
+        elif args.command == "tag-report":
+            from src.clips.feedback import write_tag_report
+            result = write_tag_report(args.channel)
+            print(f"Tag report ({result['published']} posts with statistics): {result['path']}")
+            for proposal in result["proposals"]:
+                print("  Proposed: " + proposal["test"])
+            if not result["proposals"]:
+                print("  No A/B test proposed yet (not enough posts per group).")
         elif args.command in ("layout-preview", "layout-approve"):
             run_layout_command(args, config)
         else:

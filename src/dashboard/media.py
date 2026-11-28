@@ -328,7 +328,8 @@ def remove_cached_previews(path):
 def delete_video_file(path):
     """
     Delete one MP4 inside output/, along with its cached previews and the
-    clip review files saved next to it (transcript and bleep log).
+    clip review files saved next to it (transcript, bleep log, decision
+    record, quality-gate results and layout contact sheet).
 
     Args:
         path (str or Path or None): The saved video path.
@@ -341,7 +342,7 @@ def delete_video_file(path):
     if video is None:
         return False
     remove_cached_previews(video)
-    for ending in (".transcript.json", ".bleeps.json"):
+    for ending in (".transcript.json", ".bleeps.json", ".decision.json", ".qa.json"):
         companion = output_file(video.with_name(video.stem + ending), ".json")
         if companion is not None:
             companion.unlink()

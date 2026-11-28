@@ -276,29 +276,44 @@ are gone. Layouts (`src/video/clip_layout.py`, 1080x1920 output):
 
 | Layout | What the viewer sees |
 |---|---|
-| `split` (gameplay + facecam) | The webcam box enlarged on top (the whole box, never cropped, at most `max_facecam_zoom`), a band for the hook and captions, then the **complete** stream 1080 px wide with its shape kept (16:9 → 1080x608). The leftover space is a blurred, darkened copy of the stream. `hide_facecam_in_gameplay: true` covers the small webcam inside the gameplay with a blurred patch (default: leave it). |
-| `fit` (camera only: IRL, Just Chatting) | The whole frame 1080 px wide on the blurred copy; hook above it, captions below. |
+| `split` (gameplay + facecam) | The webcam box enlarged on top (never cropped, at most `max_facecam_zoom`, always holding the face plus 15% room), a band for the hook and captions (it grows to fit the text actually drawn), then the **complete** stream 1080 px wide with its shape kept (16:9 → 1080x608, 4:3 → 1080x810). The leftover space is a blurred, darkened copy of the stream. `hide_facecam_in_gameplay: true` (the default since 2026-11-27, as the master plan asks) covers the small webcam inside the gameplay with a blurred patch so the face is not shown twice; a profile can say `keep`. A source too tall for a facecam panel (phone streams) gets `fit` instead. |
+| `split` + `gameplay_mode: focus` (opt-in per streamer) | Like split, but the gameplay shows only the centre `focus_width` (75%) of the frame, so the game is bigger. It cuts the sides, so only the owner turns it on in a profile; the review page says so. |
+| `fit` (camera only: IRL, Just Chatting) | The whole frame 1080 px wide on the blurred copy; hook above it, captions below. A tall (phone) source is shown smaller so the text still fits outside it. |
 | `full` (gameplay with no webcam) | Same picture as fit (only the name differs). |
-| `face_crop` (opt-in only) | A tall crop that follows the face. It cuts off the sides, so it is used only with `layout.camera_only_style: face_crop` (or `mode: face_crop`). The payoff zoom only works here. |
+| `face_crop` (opt-in only) | A tall crop that follows the face. It cuts off the sides, so it is used only with `layout.camera_only_style: face_crop` (or `mode: face_crop`). The whole-picture payoff zoom only works here. |
 
 `layout.mode: auto` (this channel) lets `src/clips/facecam.py` choose per part of
-each clip: one frame every 2 s (`framing.sample_every_seconds`) is checked with
-the free YuNet face detector. The streamer's webcam is the small face that stays
-put; its box is the webcam's border when one is found (Adin's pink frame), or the
-head and shoulders across all frames (Jason's cut-out camera, which has no frame),
-plus `facecam_padding`. Each frame is labelled split (the webcam face is in the
-box, or the box still looks like the webcam), fit (a big face: camera-only) or
-full (no webcam). A one-frame miss is ignored and no layout lasts less than
-`min_segment_seconds`, so the video never flickers; if the streamer really hides
-the camera mid-clip, the layout switches once (tested on a real render).
+each clip: one frame every 2 s (`framing.sample_every_seconds`, read with the
+video's own shape kept) is checked with the free YuNet face detector. The
+streamer's webcam is the small face that stays put; its box is the webcam's
+border when one is found close to the head (Adin's pink frame; a line more than
+1.2 head heights above or below is another panel, e.g. the chat box under Kai
+Cenat's webcam), or the head and shoulders across all frames (Jason's camera,
+which has no frame — the "cutout" type), plus `facecam_padding`. Someone sitting
+next to the streamer in the same webcam is kept in the box too. Each frame is
+labelled split (the webcam face is in the box, or the box still looks like the
+webcam), fit (a big face: camera-only) or full (no webcam). A one-frame miss is
+ignored, no layout lasts less than `min_segment_seconds`, and a switch moves onto a
+real scene cut within 2 s when there is one. The share of frames that agree with
+the chosen layout is the **confidence**; below `framing.min_confidence` (0.75) the
+clip is marked needs review instead of being guessed.
+
+**Facecam push-in** (`effects.facecam_zoom: 1.12`): after the payoff, only the
+facecam panel zooms in over 0.3 s (centred on the face; the zoom is made smaller
+whenever it would cut the face). The gameplay is never zoomed.
 
 **Per-streamer profiles** (`streamers/<username>.yaml`, a comment on every
-setting): the webcam box, `default_layout` (`split` = detect per clip; `fit`,
-`full` or `face_crop` = always that) and `approved`. The first detection writes the
-profile with `approved: false`; later clips reuse the saved box and only detect
-again when the streamer's steady face is outside it (the old box is kept as
-`previous_facecam`). A clip with no steady webcam face (IRL) simply gets fit.
-Until a box is approved, every clip using it is marked **needs review**:
+setting): the webcam box, `facecam_type` (box / cutout / none),
+`hide_facecam_in_gameplay` (default / blur / keep), `gameplay_mode` (full /
+focus), `default_layout` (`split` = detect per clip; `fit`, `full` or `face_crop` =
+always that), `approved` and `approved_at`. The first detection writes the profile
+with `approved: false`; later clips reuse the saved box whenever any steady webcam
+face is inside it (a face in another stream the streamer is watching does not
+replace it) and only detect again when none is (the old box is kept as
+`previous_facecam`; the owner's choices are kept). A clip with no steady webcam
+face (IRL) simply gets fit. Until a box is approved, every clip using it is marked
+**needs review**. Permission stays in the channel YAML (`permission_note`,
+`permission_date`, one place); the preview prints it.
 
 ```bash
 python -m src.clips --channel twitch_clips layout-preview jasontheween      # detects if needed; writes output/layout_previews/jasontheween.png
@@ -307,19 +322,46 @@ python -m src.clips --channel twitch_clips layout-approve jasontheween      # af
 ```
 
 To adjust a box by hand, edit `facecam` x/y/width/height in the profile and run
-`layout-preview` again (without `--redetect`).
+`layout-preview` again (without `--redetect`). A single clip's layout can also be
+changed on its video page ("Change the moment or hook title" → Layout), which
+re-renders it for free.
 
-**Required check after every render** (`src/clips/layout_check.py`): frames at the
-start, middle and end of the finished video are compared with the same moments of
-the source. `whole_picture`: the stream picture on screen matches the complete
-source frame better than a 5%-cropped copy (correlation ≥ 0.8; real renders score
-0.95–1.00 vs 0.5–0.86 for the cropped copy). `shape_kept`: aspect ratio within 1%.
-`face_visible`: when the source webcam shows a face, a face is found in the facecam
-panel and does not touch its edges. `text_clear`: hook and captions do not cover
-the facecam or the stream. A contact sheet (source frame | output frame, results
-written on it) is saved as `<video>.layout.png` and shown on the video page. Any
-failure adds "Needs review: …" to the clip's quality report (which also blocks
-automatic approval) instead of passing it.
+**Required check after every render** (`src/clips/layout_check.py`):
+- `whole_picture`: at 6 moments (start, 20%, 40%, 60%, 80%, end) the stream
+  picture on screen matches the complete source frame better than a 5%-cropped
+  copy (correlation ≥ 0.8; real renders score 0.95–1.00 vs 0.5–0.86 cropped).
+- `shape_kept`: aspect ratio within 1%.
+- `face_timeline`: about 4 times a second across the whole clip, wherever the
+  source shows a face, the finished video shows it whole — not touching a side of
+  the facecam panel that we cropped (a face cut by the camera's own edge is not
+  ours), 4% from the screen edges, and not under the text. A face the detector
+  misses in up to 10% of frames is tolerated (motion blur); a cut face never is.
+- `text_clear` / `text_in_safe_zone`: hook and captions cover neither picture and
+  stay inside the safe zone (`layout.safe_top/bottom/left/right`: 120/420/40/140
+  px, the apps' tabs, caption and buttons).
+- The layout maths itself refuses any plan that would crop, stretch or cut the
+  face (`clip_layout.verify_plan`), so a bug fails loudly instead of rendering.
+
+The contact sheet `<video>.layout.png` (source | output at the 6 moments, with
+the safe zone in yellow, text in blue, faces in green and the webcam box in red)
+and `<video>.qa.json` (every QA check, the layout report, what the clip adds to
+the stream and the credit) are saved next to the video; both are deleted with it.
+Any failure adds "Needs review: …" to the clip's quality report (which also
+blocks automatic approval) instead of passing it.
+
+**Golden test set** (`tests/golden/`, docs/CLIP_MASTER_PLAN.md section 9): 14
+short real clips with known correct layouts (Jason's frameless corner webcam,
+Adin's and Kai's bordered ones, a dark scene, huge game faces, IRL, Jason
+watching another stream, Lacy's webcam moving at a scene switch, a hard cut from
+gameplay to IRL, 4:3, vertical, a dark low-quality copy, a hidden webcam). Run
+after every change to detection, layout or rendering:
+
+```bash
+python -m src.clips.golden sources      # once: cut the sources from saved footage (git-ignored)
+pytest -m golden                        # or: python -m src.clips.golden run [names]
+```
+
+Contact sheets and `report.md` go to `output/golden/`.
 
 All picture work happens in the one decoder filter graph: Lanczos resizing
 everywhere, and a sharpen only on a panel that is enlarged (the facecam). A clip

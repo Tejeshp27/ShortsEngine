@@ -665,7 +665,8 @@ def recut_clip(job):
 
     Args:
         job (dict): The job record; its payload holds "video_id",
-                    "start", "end" and "hook_title".
+                    "start", "end", "hook_title" and "layout" ("auto" or a
+                    layout the owner picked).
 
     Returns:
         dict: The video ID and a message for the job page.
@@ -677,7 +678,8 @@ def recut_clip(job):
     if job["dry_run"]:
         return {"video_id": video_id, "message": "Dry run: nothing was changed."}
     update_job(job["id"], "Saving the new moment", 10, video_id=video_id)
-    save_new_moment(video_id, payload["start"], payload["end"], payload["hook_title"], payload["config"])
+    save_new_moment(video_id, payload["start"], payload["end"], payload["hook_title"], payload["config"],
+                    payload.get("layout", "auto"))
     update_job(job["id"], "Rendering the clip", 30, video_id=video_id)
     rerender_clip(video_id, payload["config"])
     mark_video_for_review(video_id)

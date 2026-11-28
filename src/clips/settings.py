@@ -136,18 +136,31 @@ class LayoutSettings(BaseModel):
                         cover the screen below it).
     max_facecam_zoom: Never enlarge the facecam more than this many times.
     hide_facecam_in_gameplay: Cover the small facecam inside the gameplay
-                              picture with a blurred patch (False = leave it).
+                              picture with a blurred patch, so the face is not
+                              shown twice (False = leave it). A streamer's
+                              profile can override it.
+    focus_width: Only for streamers whose profile opts in to
+                 gameplay_mode: focus — the share of the gameplay width kept
+                 (the sides are cut off to make the game bigger).
+    safe_top, safe_bottom, safe_left, safe_right: The edges of the screen the
+        TikTok/Reels/Shorts buttons and text cover, in pixels. Captions,
+        hook text and faces must stay inside them (checked after every render).
     """
     mode: str = Field(default="auto", pattern=LAYOUT_MODE_PATTERN)
     camera_only_style: str = Field(default="fit", pattern=r"^(fit|face_crop)$")
     foreground_center: float = Field(default=0.45, ge=0.3, le=0.6)
     background_blur: int = Field(default=20, ge=2, le=40)
     background_darken: float = Field(default=0.12, ge=0, le=0.5)
-    split_top_margin: int = Field(default=100, ge=0, le=400)
+    split_top_margin: int = Field(default=120, ge=0, le=400)
     split_text_band: int = Field(default=330, ge=120, le=700)
-    split_bottom_limit: int = Field(default=1540, ge=1100, le=1920)
+    split_bottom_limit: int = Field(default=1500, ge=1100, le=1920)
     max_facecam_zoom: float = Field(default=4.0, ge=1.0, le=8.0)
-    hide_facecam_in_gameplay: bool = False
+    hide_facecam_in_gameplay: bool = True
+    focus_width: float = Field(default=0.75, ge=0.5, le=0.95)
+    safe_top: int = Field(default=120, ge=0, le=500)
+    safe_bottom: int = Field(default=420, ge=0, le=800)
+    safe_left: int = Field(default=40, ge=0, le=300)
+    safe_right: int = Field(default=140, ge=0, le=300)
 
 
 class ClipEncodingSettings(BaseModel):
@@ -378,11 +391,15 @@ class EffectSettings(BaseModel):
     """
     Small edits seen in top clips (src/clips/production.py).
 
-    payoff_zoom: Slowly zoom the face (or picture) this much during the reaction
-                 after the payoff (1.0 = off; 1.12 = 12% closer).
+    payoff_zoom: Zoom the whole picture this much after the payoff, ONLY in the
+                 opt-in face_crop layout (1.0 = off; 1.12 = 12% closer).
+    facecam_zoom: Zoom ONLY the facecam panel of the split layout this much
+                  after the payoff (1.0 = off). The gameplay is never zoomed,
+                  and the zoom is made smaller whenever it would cut the face.
     payoff_black_white: Turn the reaction black-and-white (used by some top clippers).
     """
     payoff_zoom: float = Field(default=1.0, ge=1.0, le=1.4)
+    facecam_zoom: float = Field(default=1.0, ge=1.0, le=1.2)
     payoff_black_white: bool = False
 
 
@@ -400,6 +417,8 @@ class FramingSettings(BaseModel):
     facecam_padding: Extra room added around the detected webcam box on every
         side, as a share of its size, so the head is never cut off.
     profiles_directory: Folder of per-streamer layout profiles (<username>.yaml).
+    min_confidence: The share of checked frames that must agree with the
+        chosen layout; below it the clip is marked "needs review".
     """
     enabled: bool = True
     sample_every_seconds: float = Field(default=2.0, ge=0.5, le=10)
@@ -407,6 +426,7 @@ class FramingSettings(BaseModel):
     min_segment_seconds: float = Field(default=4.0, ge=0, le=30)
     facecam_padding: float = Field(default=0.06, ge=0, le=0.5)
     profiles_directory: str = "streamers"
+    min_confidence: float = Field(default=0.75, ge=0, le=1)
 
 
 class RankingSettings(BaseModel):

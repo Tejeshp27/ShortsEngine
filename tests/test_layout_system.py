@@ -21,6 +21,7 @@ from src.video import clip_render
 from src.video.clip_layout import (
     facecam_panel,
     main_picture,
+    text_covering_pictures,
     make_panel,
     plan_fit,
     plan_for_mode,
@@ -404,7 +405,7 @@ def test_rendered_fit_clip_passes_and_gets_a_contact_sheet(tmp_path, monkeypatch
     sheet = tmp_path / "out.layout.png"
     report = layout_check.check_layout(str(output), str(source), 0.5, layout, 1920, 1080, 3.0, positions, str(sheet))
     assert report["passed"], report["problems"]
-    assert sheet.is_file() and len(report["frames"]) == 3
+    assert sheet.is_file() and len(report["frames"]) == 6   # start, 20%, 40%, 60%, 80%, end
 
 
 @pytest.mark.skipif(not HAS_FFMPEG, reason="FFmpeg is not installed")
@@ -421,3 +422,177 @@ def test_a_cropped_render_is_marked_for_review(tmp_path):
     report = layout_check.check_layout(str(output), str(source), 0.0, layout, 1920, 1080, 3.0, text_positions)
     assert not report["passed"]
     assert "cropped frame" in " ".join(report["problems"])
+
+
+# ---------------------------------------------------------------------------
+# Phase 5 of docs/CLIP_MASTER_PLAN.md: the fuller quality gate
+# ---------------------------------------------------------------------------
+
+def test_check_times_are_six_moments():
+    """The contact sheet shows start, 20%, 40%, 60%, 80% and end."""
+    times = layout_check.check_times(30)
+    assert [name for name, _ in times] == ["start", "20%", "40%", "60%", "80%", "end"]
+    assert [seconds for _, seconds in times] == [1.0, 6.0, 12.0, 18.0, 24.0, 29.0]
+
+
+def test_text_outside_the_safe_zone_is_reported():
+    """Captions under the apps' bottom caption area (or top tabs) fail the safe-zone check."""
+    safe = layout_check.DEFAULT_SAFE_ZONE
+    assert layout_check.text_in_safe_zone({"hook_y": 400, "caption_y": 1300}, 120, 150, safe) == []
+    low = layout_check.text_in_safe_zone({"hook_y": 400, "caption_y": 1480}, 120, 150, safe)
+    assert low and "captions" in low[0]
+    high = layout_check.text_in_safe_zone({"hook_y": 150, "caption_y": 1300}, 120, 150, safe)
+    assert high and "hook" in high[0]
+    narrow = dict(safe, right=200)
+    assert "side buttons" in layout_check.text_in_safe_zone({"hook_y": 400, "caption_y": 1300}, 120, 150, narrow)[0]
+
+
+def test_every_real_layout_keeps_text_in_the_safe_zone():
+    """The renderer's own text positions for split / fit stay inside the default safe zone."""
+    settings = load_clip_settings({"type": "clips"})
+    caption_height, hook_height = clip_render.text_heights(settings)
+    band = clip_render.text_band_for(settings)
+    camera = {"x": 1600, "y": 400, "width": 320, "height": 300}
+    for plan in (plan_split(1920, 1080, camera, settings.layout, text_band=band),
+                 plan_fit(1920, 1080, 0.45), plan_fit(1080, 1920, 0.45)):
+        positions = clip_render.positions_for(plan, settings, caption_height, hook_height)
+        assert layout_check.text_in_safe_zone(positions, caption_height, hook_height,
+                                              layout_check.DEFAULT_SAFE_ZONE) == []
+
+
+def test_regression_a_tall_hook_no_longer_falls_into_the_bottom_buttons():
+    """Regression: with the 234 px 'box' hook, the band was too small and the hook moved under the
+    gameplay into TikTok's caption area; the band now grows to fit the text actually drawn."""
+    settings = load_clip_settings({"type": "clips"})
+    caption_height, hook_height = clip_render.text_heights(settings)
+    camera = {"x": 1600, "y": 400, "width": 320, "height": 300}
+    old = plan_split(1920, 1080, camera, settings.layout)
+    old_positions = clip_render.positions_for(old, settings, caption_height, hook_height)
+    assert layout_check.text_in_safe_zone(old_positions, caption_height, hook_height, layout_check.DEFAULT_SAFE_ZONE)
+    fixed = plan_split(1920, 1080, camera, settings.layout, text_band=clip_render.text_band_for(settings))
+    positions = clip_render.positions_for(fixed, settings, caption_height, hook_height)
+    assert positions["hook_y"] < main_picture(fixed)["top"]     # the hook is back in the band
+    assert text_covering_pictures(fixed, positions, caption_height, hook_height) == []
+
+
+def split_plan_and_frames():
+    """A split plan with blank output/source frames (faces are faked with a mock detector)."""
+    plan = plan_split(1920, 1080, {"x": 1600, "y": 400, "width": 320, "height": 300}, LayoutSettings())
+    return plan, np.zeros((1920, 1080, 3), np.uint8), textured_frame()
+
+
+def test_judge_face_frame_whole_cut_missed_and_covered(monkeypatch):
+    """Each state of one checked moment: whole, cut off, not found, covered by text."""
+    plan, output, source = split_plan_and_frames()
+    panel = facecam_panel(plan)
+    source_face = [{"x": 100, "y": 80, "w": 100, "h": 120}]
+    no_text = []
+    cases = [([{"x": 150, "y": 100, "w": 150, "h": 170}], "whole"),
+             ([{"x": 0, "y": 100, "w": 150, "h": 170}], "cut"),
+             ([], "missed")]
+    for shown, expected in cases:
+        monkeypatch.setattr(layout_check, "faces_in_picture", Mock(side_effect=[source_face, shown]))
+        result = layout_check.judge_face_frame(output, source, plan, object(), no_text)
+        assert result["status"] == expected
+    # A caption drawn across the face → covered.
+    monkeypatch.setattr(layout_check, "faces_in_picture",
+                        Mock(side_effect=[source_face, [{"x": 150, "y": 100, "w": 150, "h": 170}]]))
+    over_face = [{"name": "captions", "left": 90, "right": 930, "top": panel["top"] + 120, "bottom": panel["top"] + 200}]
+    assert layout_check.judge_face_frame(output, source, plan, object(), over_face)["status"] == "covered"
+
+
+def test_a_face_the_source_already_cuts_is_not_blamed_on_the_layout(monkeypatch):
+    """Golden finding (Lacy IRL close-ups): in fit, the picture IS the whole camera frame, so a face
+    touching its edge was cut by the camera, not by us. In split, a face touching a side we cropped is cut."""
+    output = np.zeros((1920, 1080, 3), np.uint8)
+    source_face = [{"x": 600, "y": 0, "w": 500, "h": 600}]
+    at_panel_top = [{"x": 340, "y": 0, "w": 280, "h": 340}]
+    plan = plan_fit(1920, 1080, 0.45)
+    monkeypatch.setattr(layout_check, "faces_in_picture", Mock(side_effect=[source_face, at_panel_top]))
+    assert layout_check.judge_face_frame(output, textured_frame(), plan, object(), [])["status"] == "whole"
+    # A face box the detector stretched past the picture is trimmed before the text check.
+    spilling = [{"x": 340, "y": 400, "w": 280, "h": 400}]     # 192 px past the picture's bottom
+    captions_below = [{"name": "captions", "left": 90, "right": 930, "top": 1186, "bottom": 1306}]
+    monkeypatch.setattr(layout_check, "faces_in_picture", Mock(side_effect=[source_face, spilling]))
+    assert layout_check.judge_face_frame(output, textured_frame(), plan, object(), captions_below)["status"] == "whole"
+    # In split, the facecam crop's top is OUR crop (the webcam sits mid-frame): touching it is a cut.
+    split, _, source = split_plan_and_frames()
+    monkeypatch.setattr(layout_check, "faces_in_picture",
+                        Mock(side_effect=[[{"x": 100, "y": 0, "w": 100, "h": 120}], [{"x": 150, "y": 0, "w": 150, "h": 170}]]))
+    assert layout_check.judge_face_frame(output, source, split, object(), [])["status"] == "cut"
+
+
+def test_a_webcam_at_the_stream_edge_may_touch_that_edge(monkeypatch):
+    """Jason's webcam is at the stream's right edge: his face touching the panel's right side is the camera's edge."""
+    plan = plan_split(1920, 1080, {"x": 1660, "y": 400, "width": 260, "height": 300}, LayoutSettings())
+    panel = facecam_panel(plan)
+    sides = layout_check.source_edge_sides(panel, 1920, 1080)
+    assert sides == {"left": False, "top": False, "right": True, "bottom": False}
+    touching_right = {"left": panel["left"] + panel["width"] - 120, "top": panel["top"] + 50,
+                      "right": panel["left"] + panel["width"], "bottom": panel["top"] + 200}
+    assert layout_check.face_is_whole(touching_right, panel, "split", sides)
+    touching_left = dict(touching_right, left=panel["left"], right=panel["left"] + 120)
+    assert not layout_check.face_is_whole(touching_left, panel, "split", sides)
+
+
+def test_full_layout_has_no_face_to_check():
+    """Gameplay with no webcam (full) is covered by the picture match, not the face check."""
+    plan = plan_for_mode("full", 1920, 1080, LayoutSettings())
+    result = layout_check.judge_face_frame(np.zeros((1920, 1080, 3), np.uint8), textured_frame(), plan, object(), [])
+    assert result["status"] == "skipped"
+
+
+def run_timeline(tmp_path, monkeypatch, statuses):
+    """Run face_timeline_check on a real 3-second render, faking each moment's result in turn."""
+    source = tmp_path / "source.mp4"
+    make_source(source, seconds=3)
+    output = tmp_path / "out.mp4"
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "color=c=black:s=1080x1920:r=30:d=3",
+                    "-c:v", "libx264", "-preset", "ultrafast", "-pix_fmt", "yuv420p", str(output)], check=True)
+    plan, _, _ = split_plan_and_frames()
+    remaining = list(statuses)
+
+    def fake_judge(output_frame, source_frame, plan, detector, text_boxes):
+        """Give the next pretend result (whole once the list runs out)."""
+        status = "whole"
+        if remaining:
+            status = remaining.pop(0)
+        return {"status": status, "faces": []}
+
+    monkeypatch.setattr(layout_check, "judge_face_frame", fake_judge)
+    def no_text(plan):
+        """No text on screen in this test."""
+        return []
+
+    return layout_check.face_timeline_check(str(output), str(source), 0.0, single_layout(plan, 3.0), 1920, 1080,
+                                            3.0, no_text, object(), fps=4)
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="FFmpeg is not installed")
+def test_face_timeline_reads_the_whole_clip_and_fails_a_cut(tmp_path, monkeypatch):
+    """The timeline check reads ~4 frames a second across the clip; one cut face fails it."""
+    result = run_timeline(tmp_path, monkeypatch, ["whole"] * 6 + ["cut"])
+    assert result["frames"] >= 11 and result["checked"] == result["frames"]
+    assert result["cut"] == 1 and not result["passed"] and "cut at 1.5 s" in result["detail"]
+
+
+@pytest.mark.skipif(not HAS_FFMPEG, reason="FFmpeg is not installed")
+def test_missed_faces_fail_only_above_the_allowed_share(tmp_path, monkeypatch):
+    """One detector miss in ~12 frames is tolerated (motion blur); three mean the face is gone."""
+    assert run_timeline(tmp_path, monkeypatch, ["missed"])["passed"]
+    assert not run_timeline(tmp_path, monkeypatch, ["missed", "missed", "missed"])["passed"]
+
+
+def test_a_long_unbreakable_word_shrinks_to_stay_inside_the_safe_area():
+    """Golden finding: one long word in the context line ran past x=930 into the apps' side buttons."""
+    from PIL import Image
+
+    settings = load_clip_settings({"type": "clips", "hook_title": {"style": "outline", "font_size": 80}})
+    for title in ("Golden test: kai_left_border_with_chat", "notquitelikedub_and_stableronaldo_react"):
+        size, lines = clip_render.fit_lines(title, int(80 * 0.72), clip_render.SAFE_RIGHT - clip_render.SAFE_LEFT - 60, 24)
+        assert clip_render.widest_line(lines, size) <= clip_render.SAFE_RIGHT - clip_render.SAFE_LEFT - 60
+        layer = Image.new("RGBA", (1080, 1920), (0, 0, 0, 0))
+        clip_render.draw_context_line(layer, title, 700, settings.hook_title)
+        left, _, right, _ = layer.getbbox()
+        safe = layout_check.DEFAULT_SAFE_ZONE
+        assert left >= safe["left"] and right <= 1080 - safe["right"]     # the outline included

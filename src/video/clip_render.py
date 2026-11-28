@@ -46,13 +46,17 @@ from src.video.animation.drawing import (
 )
 from src.video.clip_layout import (
     FACE_CROP,
+    FACE_PADDING,
     OUTPUT_HEIGHT,
     OUTPUT_WIDTH,
+    SPLIT,
     build_video_filter,
     distinct_plans,
+    facecam_panel,
     plan_at,
     plan_for_mode,
     single_layout,
+    text_band_needed,
     text_positions,
 )
 
@@ -67,6 +71,8 @@ CAPTION_PAUSE_SECONDS = 0.7
 # Keep a finished caption on screen this much longer, so short words
 # don't flash by.
 CAPTION_LINGER_SECONDS = 0.4
+# The payoff push-in grows to its full size over this many seconds, then holds.
+PUNCH_SECONDS = 0.3
 
 # Where the credit tag sits: the top-left corner, below the apps' top
 # tabs ("Following | For You") and inside the side margin.
@@ -438,12 +444,7 @@ def draw_hook_title(layer, title, center_y, settings):
         draw_context_line(layer, title, center_y, settings)
         return
     max_width = SAFE_RIGHT - SAFE_LEFT - 60
-    size = settings.font_size
-    lines = wrap_text(title, size, max_width)
-    # Never more than two lines: shrink the text until it fits in two.
-    while len(lines) > 2 and size > 44:
-        size -= 6
-        lines = wrap_text(title, size, max_width)
+    size, lines = fit_lines(title, settings.font_size, max_width, 44)
 
     line_height = int(size * 1.15)
     widest = 0
@@ -463,6 +464,47 @@ def draw_hook_title(layer, title, center_y, settings):
         y += line_height
 
 
+def widest_line(lines, size):
+    """
+    Measure the widest of several lines of text.
+
+    Args:
+        lines (list[str]): The lines.
+        size (int): Font size.
+
+    Returns:
+        float: Width in pixels of the widest line.
+    """
+    widest = 0.0
+    for line in lines:
+        widest = max(widest, text_width(line, size))
+    return widest
+
+
+def fit_lines(title, size, max_width, min_size):
+    """
+    Wrap a title into at most two lines that each fit max_width, shrinking the text if needed.
+
+    Regression (golden test): one long word ("kai_left_border_with_chat") cannot
+    be wrapped, so before this it ran past the safe area into the apps'
+    side buttons. Now the text shrinks until every line fits.
+
+    Args:
+        title (str): The text.
+        size (int): The wanted font size.
+        max_width (float): The widest a line may be.
+        min_size (int): Never smaller than this.
+
+    Returns:
+        tuple: (font size, list of lines).
+    """
+    lines = wrap_text(title, size, max_width)
+    while (len(lines) > 2 or widest_line(lines, size) > max_width) and size > min_size:
+        size -= 2
+        lines = wrap_text(title, size, max_width)
+    return size, lines
+
+
 def draw_context_line(layer, title, center_y, settings):
     """
     Draw the context line top clippers keep on screen: white bold text with a black outline.
@@ -473,12 +515,9 @@ def draw_context_line(layer, title, center_y, settings):
         center_y (int): Where the middle of the text goes.
         settings (HookTitleSettings): The font size.
     """
-    max_width = SAFE_RIGHT - SAFE_LEFT - 40
-    size = int(settings.font_size * 0.72)
-    lines = wrap_text(title, size, max_width)
-    while len(lines) > 2 and size > 36:
-        size -= 4
-        lines = wrap_text(title, size, max_width)
+    # 60 px less than the safe width leaves room for the black outline around the letters.
+    max_width = SAFE_RIGHT - SAFE_LEFT - 60
+    size, lines = fit_lines(title, int(settings.font_size * 0.72), max_width, 24)
     line_height = int(size * 1.2)
     y = center_y - line_height * (len(lines) - 1) / 2
     for line in lines:
@@ -502,42 +541,110 @@ def draw_sound_label(layer, text, center_y, settings):
               stroke_width=settings.outline_width, stroke_fill=hex_to_rgb(settings.outline_color))
 
 
-def punch_in(frame, punch, now, mode=FACE_CROP):
+def punch_in(frame, punch, now, plan):
     """
-    Zoom slowly into part of the frame after the payoff (and optionally go black-and-white).
+    Push in on the reaction after the payoff (and optionally go black-and-white).
 
-    The zoom grows over 0.4 seconds to its full size, then holds, so it reads
-    as one deliberate push-in on the reaction, not a shaky effect. A zoom
-    cuts off the picture's edges, so it only happens in the opt-in
-    "face_crop" layout; every other layout must show the whole stream
-    (black-and-white still works everywhere).
+    The zoom grows over PUNCH_SECONDS to its full size, then holds, so it
+    reads as one deliberate push-in, not a shaky effect. Where it happens:
+      - split: ONLY the facecam panel is zoomed (centred on the face, which
+        always stays whole); the gameplay is never zoomed, so the whole
+        stream stays on screen;
+      - face_crop (opt-in): the whole picture is zoomed;
+      - fit / full: no zoom (it would cut off the stream's edges).
+    Black-and-white works in every layout.
 
     Args:
         frame (PIL.Image): The video frame (changed in place).
-        punch (dict or None): {"start": seconds, "zoom": 1.12, "top": px, "bottom": px,
+        punch (dict or None): {"start": seconds, "zoom": 1.12 (face_crop),
+                               "facecam_zoom": 1.12 (split), "top": px, "bottom": px,
                                "black_white": bool}.
         now (float): Seconds since the clip started.
-        mode (str): The layout in use at this moment.
+        plan (dict): The layout plan in use at this moment.
     """
     if not punch or now < punch["start"]:
         return
-    progress = min(1.0, (now - punch["start"]) / 0.4)
-    zoom = 1.0 + (punch["zoom"] - 1.0) * progress
-    if mode != FACE_CROP:
-        zoom = 1.0
+    progress = min(1.0, (now - punch["start"]) / PUNCH_SECONDS)
+    mode = plan["mode"]
+    if mode == SPLIT and punch.get("facecam_zoom", 1.0) > 1.0:
+        zoom = 1.0 + (punch["facecam_zoom"] - 1.0) * progress
+        zoom_facecam_panel(frame, facecam_panel(plan), zoom, plan.get("face_on_screen"))
     top = punch["top"]
     bottom = punch["bottom"]
-    region = frame.crop((0, top, OUTPUT_WIDTH, bottom))
-    if zoom > 1.001:
+    if mode == FACE_CROP and punch.get("zoom", 1.0) > 1.0:
+        zoom = 1.0 + (punch["zoom"] - 1.0) * progress
+        region = frame.crop((0, top, OUTPUT_WIDTH, bottom))
         width = OUTPUT_WIDTH / zoom
         height = (bottom - top) / zoom
         left = (OUTPUT_WIDTH - width) / 2
         upper = ((bottom - top) - height) * 0.4   # keep a little more of the top (the head)
         region = region.crop((int(left), int(upper), int(left + width), int(upper + height)))
-        region = region.resize((OUTPUT_WIDTH, bottom - top), Image.BILINEAR)
+        frame.paste(region.resize((OUTPUT_WIDTH, bottom - top), Image.BILINEAR), (0, top))
     if punch.get("black_white"):
-        region = region.convert("L").convert("RGB")
-    frame.paste(region, (0, top))
+        region = frame.crop((0, top, OUTPUT_WIDTH, bottom))
+        frame.paste(region.convert("L").convert("RGB"), (0, top))
+
+
+def zoom_view(panel_width, panel_height, zoom, face=None):
+    """
+    Work out which part of the facecam panel stays visible when zooming in.
+
+    The view is centred on the face (when known) and always holds the whole
+    face plus FACE_PADDING; if the face is too big for the full zoom, the
+    zoom is made smaller instead of cutting the face.
+
+    Args:
+        panel_width (int): The panel's width on screen.
+        panel_height (int): The panel's height on screen.
+        zoom (float): The wanted zoom (1.12 = 12% closer).
+        face (dict or None): {"left", "top", "right", "bottom"} of the face
+                             inside the panel (panel pixels).
+
+    Returns:
+        tuple: (left, top, width, height) of the visible part, in panel pixels.
+
+    Example:
+        zoom_view(500, 500, 1.25) → (50.0, 45.0, 400.0, 400.0)
+    """
+    center_x = panel_width / 2
+    center_y = panel_height * 0.45
+    if face is not None:
+        face_width = (face["right"] - face["left"]) * (1 + 2 * FACE_PADDING)
+        face_height = (face["bottom"] - face["top"]) * (1 + 2 * FACE_PADDING)
+        # Less zoom when the padded face would not fit in the view.
+        zoom = min(zoom, panel_width / max(1.0, face_width), panel_height / max(1.0, face_height))
+        center_x = (face["left"] + face["right"]) / 2
+        center_y = (face["top"] + face["bottom"]) / 2
+    zoom = max(1.0, zoom)
+    width = panel_width / zoom
+    height = panel_height / zoom
+    left = min(max(0.0, center_x - width / 2), panel_width - width)
+    top = min(max(0.0, center_y - height / 2), panel_height - height)
+    return left, top, width, height
+
+
+def zoom_facecam_panel(frame, panel, zoom, face_on_screen=None):
+    """
+    Zoom into the facecam panel only (the rest of the frame is untouched).
+
+    Args:
+        frame (PIL.Image): The video frame (changed in place).
+        panel (dict or None): The facecam panel from the plan.
+        zoom (float): How much closer (1.0 = no zoom).
+        face_on_screen (dict or None): The face area in screen pixels (from the plan).
+    """
+    if panel is None or zoom <= 1.001:
+        return
+    left = panel["left"]
+    top = panel["top"]
+    face = None
+    if face_on_screen is not None:
+        face = {"left": face_on_screen["left"] - left, "top": face_on_screen["top"] - top,
+                "right": face_on_screen["right"] - left, "bottom": face_on_screen["bottom"] - top}
+    view_left, view_top, view_width, view_height = zoom_view(panel["width"], panel["height"], zoom, face)
+    region = frame.crop((left, top, left + panel["width"], top + panel["height"]))
+    region = region.crop((int(view_left), int(view_top), int(view_left + view_width), int(view_top + view_height)))
+    frame.paste(region.resize((panel["width"], panel["height"]), Image.BILINEAR), (left, top))
 
 
 def credit_icon(size):
@@ -837,7 +944,8 @@ def layout_for_source(source, settings, layout=None):
         mode = settings.layout.mode
         if mode == "auto":
             mode = "fit"
-        plan = plan_for_mode(mode, source["width"], source["height"], settings.layout)
+        plan = plan_for_mode(mode, source["width"], source["height"], settings.layout,
+                             text_band=text_band_for(settings))
         layout = single_layout(plan, 0)
         if plan.get("note"):
             layout["notes"] = [plan["note"]]
@@ -883,6 +991,20 @@ def text_heights(settings):
     else:
         hook_height = settings.hook_title.font_size * 1.15 * 2 + 50
     return caption_height, hook_height
+
+
+def text_band_for(settings):
+    """
+    Give the split band height this channel's hook and captions need.
+
+    Args:
+        settings (ClipChannelSettings): Caption and hook settings.
+
+    Returns:
+        int: Pixels (see clip_layout.text_band_needed()).
+    """
+    caption_height, hook_height = text_heights(settings)
+    return text_band_needed(caption_height, hook_height)
 
 
 def positions_for(plan, settings, caption_height, hook_height):
@@ -1034,7 +1156,7 @@ def render_clip_video(clip_path, start, end, words, hook_title, credit_text,
                                                settings.captions, caption_y)
                 last_caption_key = caption_key
 
-            punch_in(frame, punch, now, plan["mode"])
+            punch_in(frame, punch, now, plan)
             paste_layer(frame, caption_layer)
             if caption_layer is None:
                 for label in sound_labels or []:
