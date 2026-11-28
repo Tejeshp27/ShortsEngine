@@ -236,17 +236,50 @@ def test_moving_crop_formula_matches_the_python_rule():
     assert track_x_at(points, 1.5) == 200 and track_x_at(points, 3.0) == 900 and track_x_at(points, 0.0) == 100
 
 
-def test_no_webcam_box_is_detected_from_camera_only_footage(tmp_path):
-    """Regression (Lacy's box saved on a plush toy): with the camera on the streamer most of the time,
-    a small steady face in the background is not a webcam, so no box is detected or saved."""
+def test_no_webcam_box_is_detected_on_a_face_in_the_middle(tmp_path):
+    """Regression (Lacy's box saved on a plush toy behind him, x ~0.6 y ~0.55 in IRL footage):
+    a steady face in the middle of the picture is not a webcam, so no box is detected or saved."""
     settings = layout_settings(tmp_path)
-    toy = webcam_face(x=0.55, y=0.45)
+    toy = webcam_face(x=0.57, y=0.5, w=0.04, h=0.08)
     samples = []
     for number in range(8):
         samples.append(sample(number * 2.0, [toy, {"x": 0.35, "y": 0.3, "w": 0.2, "h": 0.4, "score": 0.9}]))
     choice = facecam.choose_box(samples, None, settings, "irl.mp4", 1920, 1080, "lacy")
-    assert choice["box"] is None and "Camera-only" in choice["notes"][0]
+    assert choice["box"] is None
     assert facecam.load_profile(settings.framing.profiles_directory, "lacy") is None
+
+
+def test_a_webcam_at_the_edge_is_found_next_to_big_faces(tmp_path):
+    """Golden regressions (2026-11-28): huge game faces in every frame (GTA's character creator) and a
+    clip that switches from gameplay to IRL halfway must still find the webcam at the edge."""
+    settings = layout_settings(tmp_path)
+    webcam = webcam_face(x=0.10, y=0.6, w=0.06, h=0.14)
+    game_face = {"x": 0.4, "y": 0.2, "w": 0.2, "h": 0.35, "score": 0.94}
+    samples = []
+    for number in range(8):
+        samples.append(sample(number * 2.0, [webcam, game_face]))
+    assert facecam.choose_box(samples, None, settings, "creator.mp4", 1920, 1080, "stableronaldo")["box"]
+    switch = []
+    for number in range(6):
+        switch.append(sample(number * 2.0, [webcam_face()]))
+    for number in range(6, 12):
+        switch.append(sample(number * 2.0, [{"x": 0.45, "y": 0.25, "w": 0.15, "h": 0.3, "score": 0.93}]))
+    assert facecam.choose_box(switch, None, settings, "switch.mp4", 1920, 1080, "jasontheween")["box"]
+
+
+def test_an_edge_webcam_wins_over_a_steadier_face_in_the_middle():
+    """A steady face in the middle (a toy, a face in a video) is skipped for the webcam at the edge."""
+    toy = webcam_face(x=0.57, y=0.5, w=0.04, h=0.08)
+    webcam = webcam_face(x=0.9, y=0.1)
+    samples = []
+    for number in range(8):
+        faces = [toy]
+        if number % 2 == 0:
+            faces.append(webcam)
+        samples.append(sample(number * 2.0, faces))
+    face = facecam.find_streamer_face(samples, 0.2)
+    assert face is not None and face["x"] == pytest.approx(0.9)
+    assert facecam.in_middle_of_picture(toy) and not facecam.in_middle_of_picture(webcam)
 
 
 def test_an_approved_box_is_never_replaced_automatically(tmp_path):

@@ -30,7 +30,10 @@ committed; the STATUS section at the end of that file has the details and number
 - Fixes the same night: long follow crops failed to render (FFmpeg formula nesting limit:
   now split in halves, `clip_layout.segments_expression`); supervisor backs off 30 min
   after the $2/day limit refuses an autopilot job; judging jobs reserve only for waiting clips.
-**982 tests pass.**
+- Golden set re-run: 19/23 at first (the camera-only webcam rule refused real webcams next to
+  huge game faces and in gameplay→IRL clips); rule replaced by "a steady face in the middle
+  of the picture is never a webcam" (`facecam.in_middle_of_picture`). **23/23 golden pass.**
+**984 tests pass.**
 
 ### Earlier: recording off, quiet jobs, disk clean-up (2026-11-27 late night)
 
@@ -105,8 +108,10 @@ dashboard restarted so new clips use the research layouts.
 first. Jason, Adin, Marlon approved as saved; StableRonaldo's and Lacy's auto-saved
 boxes were WRONG (on a chat panel / on a plush toy behind Lacy in IRL footage), so
 they and Kai were re-detected from gameplay footage, checked, then approved. Fix:
-`facecam.camera_only_share` — no webcam box is detected from footage where a big
-camera-only face is on screen in ≥50% of frames. iShowSpeed, Adapt, DDG and DUB have
+a steady face in the middle of the picture is never taken as a webcam
+(`facecam.in_middle_of_picture`; replaced the first fix, "no box when a big camera face
+is on screen in ≥50% of frames", which the golden set showed also refused real webcams
+in gameplay→IRL clips and GTA's character creator, 2026-11-28). iShowSpeed, Adapt, DDG and DUB have
 no footage yet, so no box to approve; their first gameplay clip will be flagged
 "needs review" until the owner approves the detected box. **940 tests pass.**
 

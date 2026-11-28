@@ -261,8 +261,16 @@ the held-back set with a threshold suggestion, spot checks, AI cost per accepted
 clip, top reasons with 1-2 single-change A/B tests, rules proposed from repeated
 edits, the audience's hits and flops kept apart from acceptance, and a proposed
 taste-guide update with Apply / Discard on the Acceptance page. The first report
-was deferred by the $2/day spending limit (the pipeline had already spent $1.10
-that day) and will be written when the next day's budget allows.
+(`output/autopilot/weekly_2026-11-16.md`) was deferred once by the $2/day spending
+limit, then written on 2026-11-28; its proposal `docs/TASTE_GUIDE.proposed.md`
+waits for the owner's Apply or Discard.
+
+**Golden layout set (2026-11-28).** After this phase's layout fixes the golden set
+first gave 19 of 23: the "no webcam from camera-only footage" rule (2026-11-27) also
+refused real webcams in StableRonaldo's GTA character creator (huge game faces) and in
+Jason's gameplay→IRL switch. Replaced by "a steady face in the middle of the picture is
+never a webcam" (measured: real webcams sit at the edges, Lacy's toy in the middle).
+Now **23 of 23 pass** (`pytest -m golden`), 984 offline tests pass.
 
 **Known limits.** The test sets are tiny and the old decisions have no reasons;
 the judge's precision will only become trustworthy after the owner reviews ~100

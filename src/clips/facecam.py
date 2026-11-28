@@ -79,9 +79,12 @@ FOLLOW_PADDING = 0.3
 # The followed crop may cut to another person at most once per this many seconds.
 MIN_CUT_GAP = 2.5
 VALID_LAYOUTS = (SPLIT, FIT, FULL, FACE_CROP)
-# A new webcam box is never detected from footage where a big camera-only face
-# is on screen in at least this share of the checked frames.
-CAMERA_ONLY_SHARE = 0.5
+# A webcam overlay sits near an edge of the stream (in the middle it would hide
+# the game). A steady face whose centre is inside this middle band on BOTH axes
+# is a toy, a poster or a face in a video, never a webcam. Measured 2026-11-28:
+# real webcams' centres at x 0.10-0.16 or 0.84-0.95; Lacy's plush toy at x ~0.6, y ~0.55.
+MIDDLE_LOW = 0.3
+MIDDLE_HIGH = 0.7
 # Profile choices (see profile_text()).
 FACECAM_TYPES = ("box", "cutout", "none")
 HIDE_CHOICES = ("default", "blur", "keep")
@@ -343,6 +346,7 @@ def find_streamer_face(samples, full_camera_face_height, saved_box=None):
             steady face inside it wins over steadier faces elsewhere — e.g. a
             face in another stream the streamer is watching (regression: Jason
             watching Kai Cenat's stream re-detected his webcam on Kai's face).
+            Without one, a face in the middle of the picture is never chosen.
 
     Returns:
         dict or None: The median face box, or None when there is no webcam face.
@@ -355,8 +359,14 @@ def find_streamer_face(samples, full_camera_face_height, saved_box=None):
         for face in faces:
             if face_inside(face, box):
                 return face
-    if faces:
-        return faces[0]
+    for face in faces:
+        # A steady face in the middle of the picture is a toy, a poster or a face in
+        # a video, never a webcam overlay (regression: Lacy's box was saved on a plush
+        # toy behind him in IRL footage). An earlier rule ("a big camera face in half
+        # the frames") also refused real webcams in clips that switch from gameplay to
+        # IRL and in GTA's character creator (huge game faces): golden set 2026-11-28.
+        if not in_middle_of_picture(face):
+            return face
     return None
 
 
@@ -380,26 +390,25 @@ def matching_faces(samples, reference):
     return found
 
 
-def camera_only_share(samples, full_camera_face_height):
+def in_middle_of_picture(face):
     """
-    Measure how often a big face (the camera pointed at the person) is on screen.
+    Check whether a face sits in the middle of the picture (where no webcam overlay goes).
 
     Args:
-        samples (list[dict]): From read_samples().
-        full_camera_face_height (float): Faces at least this tall are camera-only shots.
+        face (dict): A face box as fractions of the picture ("x", "y", "w", "h").
 
     Returns:
-        float: Share of samples (0-1) with such a face.
+        bool: True when the face's centre is inside the middle band on both axes.
+
+    Example:
+        in_middle_of_picture({"x": 0.58, "y": 0.5, "w": 0.04, "h": 0.08}) -> True (Lacy's toy)
+        in_middle_of_picture({"x": 0.92, "y": 0.5, "w": 0.04, "h": 0.08}) -> False (a webcam at the edge)
     """
-    if not samples:
-        return 0.0
-    count = 0
-    for sample in samples:
-        for face in sample["faces"]:
-            if face["h"] >= full_camera_face_height:
-                count += 1
-                break
-    return count / len(samples)
+    centre_x = face["x"] + face["w"] / 2
+    centre_y = face["y"] + face["h"] / 2
+    inside_x = MIDDLE_LOW < centre_x < MIDDLE_HIGH
+    inside_y = MIDDLE_LOW < centre_y < MIDDLE_HIGH
+    return inside_x and inside_y
 
 
 def companion_faces(samples, face, full_camera_face_height):
@@ -1309,12 +1318,6 @@ def choose_box(samples, profile, settings, source, source_width, source_height, 
         # No steady webcam face (camera-only shot, or the webcam is hidden): no box for this clip.
         if saved is not None:
             notes.append("No webcam face in this clip; the saved box was kept for later clips.")
-        return {"box": None, "face": None, "found_by": "", "notes": notes, "needs_review": needs_review}
-    if camera_only_share(samples, threshold) >= CAMERA_ONLY_SHARE:
-        # The camera points at the streamer (IRL / Just Chatting): a small steady
-        # "face" here is a toy, a poster or a face in a video, not a webcam overlay.
-        # (Regression: Lacy's box was saved on a plush toy behind him.)
-        notes.append("Camera-only footage: no webcam box was detected from it.")
         return {"box": None, "face": None, "found_by": "", "notes": notes, "needs_review": needs_review}
     detection = detect_facecam_box(samples, threshold, framing_settings.facecam_padding)
     if profile is not None and profile["approved"] and saved is not None:
