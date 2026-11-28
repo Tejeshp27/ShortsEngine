@@ -1,0 +1,68 @@
+{# templates/acceptance.html — how often clips are accepted without edits, and why the rest are rejected (Phase 10). #}
+{% extends "base.html" %}
+{% import "components.html" as ui %}
+{% block title %}Acceptance{% endblock %}
+{% block content %}
+<h1>Acceptance</h1>
+<p class="note">Acceptance rate = clips approved <strong>without edits</strong> ÷ all clips reviewed. "Approved with edits" is not accepted, but its edits teach the system. Goal: 90% (docs/AUTOPILOT_PLAN.md).</p>
+<form method="get" action="/acceptance" class="form-row">
+<div class="form-group">
+<label for="acceptance-channel">Channel</label>
+<select id="acceptance-channel" name="channel">{% for key in channels %}<option value="{{ key }}" {% if key == channel %}selected{% endif %}>{{ key }}</option>{% endfor %}</select>
+</div>
+<div class="form-group">
+<label for="acceptance-since">Decisions from (empty = all time)</label>
+<input id="acceptance-since" name="since" type="date" value="{{ since }}">
+</div>
+<button class="btn">Show</button>
+</form>
+<div class="cards">
+<div class="card">
+<div class="card-label">Acceptance rate</div>
+<div class="card-value">{{ rate_text }}</div>
+<div class="card-detail">approved without edits ÷ reviewed</div>
+</div>
+{{ ui.metric('Reviewed', numbers.reviewed, 'clips with a decision' + (' since ' + since if since else '')) }}
+{{ ui.metric('Accepted', numbers.accepted, 'approved without edits') }}
+{{ ui.metric('With edits', numbers.with_edits, 'approved after changes') }}
+{{ ui.metric('Rejected', numbers.rejected, '') }}
+</div>
+{% if since %}<p class="meta">All time: {{ all_time.accepted }} of {{ all_time.reviewed }} accepted{% if all_time.reviewed %} ({{ '%.0f'|format(all_time.accepted / all_time.reviewed * 100) }}%){% endif %}.</p>{% endif %}
+
+<section class="panel">
+<h2>Why clips are rejected</h2>
+{% if reasons %}
+<div class="table-wrap"><table>
+<thead><tr><th>Reason</th><th>Stage that causes it</th><th>Rejected clips</th><th>Share of rejections</th></tr></thead>
+<tbody>{% for reason in reasons %}<tr><td>{{ reason.label }}</td><td>{{ reason.stage }}</td><td><span class="bar" style="width: {{ reason.bar }}px"></span> {{ reason.count }}</td><td>{{ reason.percent }}</td></tr>{% endfor %}</tbody>
+</table></div>
+<p class="meta">By stage: {% for stage in stages %}{{ stage.stage }} {{ stage.count }}{% if not loop.last %} · {% endif %}{% endfor %}.{% if unknown_reasons %} {{ unknown_reasons }} rejections were imported from before reasons were recorded ("unknown").{% endif %}</p>
+{% else %}<p class="empty">No rejections in this period.</p>{% endif %}
+</section>
+
+<div class="split">
+<section class="panel">
+<h2>Per streamer</h2>
+{% if streamers %}<div class="table-wrap"><table>
+<thead><tr><th>Streamer</th><th>Accepted</th><th>Rate</th></tr></thead>
+<tbody>{% for row in streamers %}<tr><td>{{ row.name }}</td><td>{{ row.accepted }} / {{ row.reviewed }}{% if row.with_edits %} (+{{ row.with_edits }} with edits){% endif %}</td><td><span class="bar" style="width: {{ row.bar }}px"></span> {{ row.percent }}</td></tr>{% endfor %}</tbody>
+</table></div>{% else %}<p class="empty">No decisions in this period.</p>{% endif %}
+</section>
+<section class="panel">
+<h2>Per layout</h2>
+{% if layouts %}<div class="table-wrap"><table>
+<thead><tr><th>Layout</th><th>Accepted</th><th>Rate</th></tr></thead>
+<tbody>{% for row in layouts %}<tr><td>{{ row.name }}</td><td>{{ row.accepted }} / {{ row.reviewed }}{% if row.with_edits %} (+{{ row.with_edits }} with edits){% endif %}</td><td><span class="bar" style="width: {{ row.bar }}px"></span> {{ row.percent }}</td></tr>{% endfor %}</tbody>
+</table></div>{% else %}<p class="empty">No decisions in this period.</p>{% endif %}
+</section>
+</div>
+
+<section class="panel">
+<h2>Over time (by week)</h2>
+{% if weeks %}<div class="table-wrap"><table>
+<thead><tr><th>Week of</th><th>Accepted</th><th>Rate</th></tr></thead>
+<tbody>{% for row in weeks %}<tr><td>{{ row.week }}</td><td>{{ row.accepted }} / {{ row.reviewed }}</td><td><span class="bar" style="width: {{ row.bar }}px"></span> {{ row.percent }}</td></tr>{% endfor %}</tbody>
+</table></div>{% else %}<p class="empty">No decisions in this period.</p>{% endif %}
+</section>
+{% block autopilot_sections %}{% endblock %}
+{% endblock %}

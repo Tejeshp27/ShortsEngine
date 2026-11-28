@@ -36,10 +36,7 @@
           <input type="hidden" name="form_token" value="{{ form_token }}">
           <button class="btn btn-green" type="submit">Approve</button>
         </form>
-        <form class="inline" method="post" action="/video/{{ video.id }}/reject">
-          <input type="hidden" name="form_token" value="{{ form_token }}">
-          <button class="btn btn-red" type="submit">Reject</button>
-        </form>
+        <a class="btn btn-red" href="/video/{{ video.id }}#review">Reject…</a>
         {% endif %}
       </td>
     </tr>

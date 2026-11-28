@@ -596,6 +596,8 @@ def edit_metadata(request: Request, video_id: int, title: str = Form(...), descr
             destinations.append("tiktok")
         if not destinations:
             raise ValueError("Choose at least one publishing destination.")
+        old_title = metadata.get("youtube_title") or video["story_title"] or ""
+        old_description = metadata.get("description", "")
         metadata.update({"youtube_title": title.strip(), "description": description.strip(), "platforms": destinations})
         connection.execute("UPDATE clips SET metadata_json=? WHERE id=?", (json.dumps(metadata), clip["id"]))
         connection.execute("UPDATE videos SET story_title=?, status='drafted', approved_at=NULL WHERE id=?",
@@ -603,4 +605,8 @@ def edit_metadata(request: Request, video_id: int, title: str = Form(...), descr
         connection.commit()
     finally:
         connection.close()
+    # Saved for the next review decision ("approved with edits"; Phase 10).
+    from src.clips.reviews import record_edit
+    record_edit(video_id, "title", old_title, title.strip())
+    record_edit(video_id, "post_caption", old_description, description.strip())
     return redirect(f"/video/{video_id}")

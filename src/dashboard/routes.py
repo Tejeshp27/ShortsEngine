@@ -18,6 +18,7 @@
 # form; "Form(...)" with three dots means the field is required.
 # =============================================================
 
+import json
 import re
 import secrets
 import time
@@ -861,7 +862,29 @@ def recut_clip(request: Request, video_id: int, start: float = Form(...), end: f
         raise ValueError(f"Choose a layout from: {', '.join(REVIEW_LAYOUTS)}.")
     payload = {"video_id": video_id, "start": moment["start"], "end": moment["end"],
                "hook_title": moment["hook_title"], "layout": layout}
-    return queue(video["channel"], "clip_render", payload, False, submission_id)
+    response = queue(video["channel"], "clip_render", payload, False, submission_id)
+    record_recut_edits(video_id, clip, moment, layout)
+    return response
+
+
+def record_recut_edits(video_id, clip, moment, layout):
+    """
+    Save what a re-cut changes (trim points, hook text, layout) for the next review decision.
+
+    Args:
+        video_id (int): The video.
+        clip (dict): The clips row BEFORE the change.
+        moment (dict): The checked new {"start", "end", "hook_title"}.
+        layout (str): The layout picked ("auto" = detect).
+    """
+    from src.clips.reviews import record_edit
+
+    old_trim = f"{float(clip.get('start_seconds') or 0):.2f}-{float(clip.get('end_seconds') or 0):.2f}"
+    new_trim = f"{float(moment['start']):.2f}-{float(moment['end']):.2f}"
+    record_edit(video_id, "trim", old_trim, new_trim)
+    record_edit(video_id, "hook", clip.get("hook_title", ""), moment["hook_title"])
+    old_layout = json.loads(clip.get("metadata_json") or "{}").get("layout_override", "auto")
+    record_edit(video_id, "layout", old_layout, layout)
 
 
 @router.post("/video/{video_id}/publish")

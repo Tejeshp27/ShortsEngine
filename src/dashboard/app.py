@@ -97,6 +97,22 @@ templates.env.globals["platform_names"] = PLATFORM_NAMES
 # Every page checks this so an empty Anthropic balance is shown at once.
 templates.env.globals["credit_alert"] = read_out_of_credits
 
+
+def review_reason_config():
+    """Return the reject reasons and edit kinds for the review form (config/review_reasons.yaml)."""
+    from src.clips.reviews import load_reason_config
+    return load_reason_config()
+
+
+def pending_review_edits(video_id):
+    """Return the in-app changes made to a video since its last review decision."""
+    from src.clips.reviews import pending_edits
+    return pending_edits(video_id)
+
+
+templates.env.globals["review_reason_config"] = review_reason_config
+templates.env.globals["pending_review_edits"] = pending_review_edits
+
 # A router collects the page functions below. create_app() attaches
 # them to the app.
 router = APIRouter()
@@ -704,10 +720,12 @@ def clip_posting_destinations(video):
 @router.post("/video/{video_id}/approve")
 def approve(request: Request, video_id: int, notes: str = Form(default=""),
             form_token: str = Form(default="")):
-    """Approve a video and go back to the review queue.
+    """Approve a video (the queue's quick button) and go back to the review queue.
 
     A drafted video can be approved, and so can one that was rejected
-    earlier (a change of mind). Approving never publishes anything.
+    earlier (a change of mind). Approving never publishes anything. The
+    decision is saved for the Acceptance page; edits made in the app since
+    the last review make it "approved with edits" automatically.
 
     Inputs:
         request: the incoming browser request.
@@ -720,39 +738,88 @@ def approve(request: Request, video_id: int, notes: str = Form(default=""),
         does not exist, is being rendered, or could not be changed.
     """
     require_form_token(request, form_token)
-    if not get_video_by_id(video_id):
-        raise HTTPException(status_code=404, detail="Video not found")
-    ensure_review_available(video_id)
-    # approve_video() reports False if the video could not be changed
-    # (for example a job started in the meantime). Say so instead of
-    # silently returning to the queue.
-    if not approve_video(video_id, notes=notes):
-        raise ValueError("This video could not be approved. Reload it and check its status.")
+    save_review(video_id, "approved", [], notes, [])
     return RedirectResponse(url="/videos", status_code=303)
 
 
 @router.post("/video/{video_id}/reject")
 def reject(request: Request, video_id: int, notes: str = Form(default=""),
-           form_token: str = Form(default="")):
-    """Reject a video and go back to the review queue.
+           reasons: list[str] = Form(default=[]), form_token: str = Form(default="")):
+    """Reject a video (at least one reason ticked) and go back to the review queue.
 
     Inputs:
         request: the incoming browser request.
         video_id: the video's number in the database.
-        notes: optional review notes, for example why it was rejected.
+        notes: optional review notes.
+        reasons: the ticked reject reasons (config/review_reasons.yaml).
         form_token: the secret token that proves the form came from our page.
 
     Returns:
-        A redirect to the review queue. Shows an error instead if the video
-        does not exist, is being rendered, or could not be changed.
+        A redirect to the review queue. Shows an error instead if no reason was
+        ticked, the video does not exist, is being rendered, or could not be changed.
     """
     require_form_token(request, form_token)
+    save_review(video_id, "rejected", reasons, notes, [])
+    return RedirectResponse(url="/videos", status_code=303)
+
+
+@router.post("/video/{video_id}/decide")
+def decide(request: Request, video_id: int, decision: str = Form(...), notes: str = Form(default=""),
+           reasons: list[str] = Form(default=[]), edit_kinds: list[str] = Form(default=[]),
+           form_token: str = Form(default="")):
+    """Save a decision from the video page's review form: approve, approve with edits or reject.
+
+    Inputs:
+        request: the incoming browser request.
+        video_id: the video's number in the database.
+        decision: "approved", "approved_with_edits" or "rejected" (the button pressed).
+        notes: optional short note.
+        reasons: ticked reject reasons (required for a rejection).
+        edit_kinds: kinds of change made outside the app (for "approved with edits").
+        form_token: the secret token that proves the form came from our page.
+
+    Returns:
+        A redirect to the review queue.
+    """
+    require_form_token(request, form_token)
+    save_review(video_id, decision, reasons, notes, edit_kinds)
+    return RedirectResponse(url="/videos", status_code=303)
+
+
+def save_review(video_id, decision, reasons, notes, edit_kinds):
+    """
+    Check a review decision, change the video's status and save the decision.
+
+    The decision is checked BEFORE the status changes, so a missing reason never
+    leaves a half-saved review.
+
+    Args:
+        video_id (int): The video.
+        decision (str): "approved", "approved_with_edits" or "rejected".
+        reasons (list[str]): Reject reason codes.
+        notes (str): Optional note (also kept as the video's review notes).
+        edit_kinds (list[str]): Kinds of change made outside the app.
+
+    Raises:
+        HTTPException: 404 when the video does not exist.
+        ValueError: A bad decision/reason, or the video cannot be reviewed now.
+    """
+    from src.clips.reviews import check_decision, record_decision
+
     if not get_video_by_id(video_id):
         raise HTTPException(status_code=404, detail="Video not found")
+    check_decision(decision, reasons, edit_kinds)
     ensure_review_available(video_id)
-    if not reject_video(video_id, notes=notes):
-        raise ValueError("This video could not be rejected. Reload it and check its status.")
-    return RedirectResponse(url="/videos", status_code=303)
+    if decision == "rejected":
+        changed = reject_video(video_id, notes=notes)
+    else:
+        changed = approve_video(video_id, notes=notes)
+    # approve_video()/reject_video() report False if the video could not be
+    # changed (for example a job started in the meantime). Say so instead of
+    # silently returning to the queue.
+    if not changed:
+        raise ValueError("This video could not be changed. Reload it and check its status.")
+    record_decision(video_id, decision, reasons, notes, edit_kinds)
 
 
 def ensure_review_available(video_id):
@@ -880,6 +947,8 @@ def create_app():
     app.include_router(control_router)
     from src.dashboard.clip_routes import router as clip_router
     app.include_router(clip_router)
+    from src.dashboard.acceptance_routes import router as acceptance_router
+    app.include_router(acceptance_router)
     app.add_exception_handler(ValueError, input_error_page)
     app.add_exception_handler(sqlite3.IntegrityError, database_conflict_page)
     return app

@@ -978,3 +978,17 @@ details[open]>summary {
     transition:none!important;
   }
 }
+
+/* Review form (Phase 10): reject reasons as a wrapping list of checkboxes. */
+fieldset.form-group {
+  border: 1px solid var(--line, #ddd);
+  border-radius: 8px;
+  padding: 10px 12px;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 16px;
+}
+fieldset.form-group legend {
+  font-weight: 600;
+  padding: 0 4px;
+}

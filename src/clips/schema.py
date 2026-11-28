@@ -109,6 +109,9 @@ def create_clip_automation_tables(connection):
     if "files_released_at" not in clip_fields:
         connection.execute("ALTER TABLE clips ADD COLUMN files_released_at TEXT NOT NULL DEFAULT ''")
     create_live_recording_tables(connection)
+    # Review decisions with reasons and edits (Phase 10, src/clips/reviews.py).
+    from src.clips.reviews import create_review_tables
+    create_review_tables(connection)
 
 
 def create_live_recording_tables(connection):

@@ -60,38 +60,31 @@
 </form>
 </details>{% endif %}
 {% endif %}
-{% if video.status == 'drafted' %}<h2>Review decision</h2>
-<p class="note">{% if clip %}Watch it on your phone: faces not cut off, captions readable, credit visible.{% else %}Check the source, script, and on-screen claims.{% endif %} Approving does not post anything by itself: use "Post now" afterwards, or a channel posting schedule.</p>
-<form method="post" action="/video/{{ video.id }}/approve">
-<input type="hidden" name="form_token" value="{{ form_token }}">
-<div class="form-group">
-<label for="approve-notes">Review notes (optional)</label>
-<input id="approve-notes" name="notes" maxlength="2000">
-</div>
-<button class="btn btn-primary">Approve {{ 'video' if has_video_file else 'script' }}</button>
-</form>
-<details>
-<summary>Reject this draft</summary>
-<form method="post" action="/video/{{ video.id }}/reject">
-<input type="hidden" name="form_token" value="{{ form_token }}">
-<div class="form-group">
-<label for="reject-notes">Reason</label>
-<input id="reject-notes" name="notes" maxlength="2000">
-</div>
-<button class="btn btn-red">Reject draft</button>
-</form>
-</details>{% endif %}
+{% if video.status in ['drafted', 'failed'] %}{% set reason_config = review_reason_config() %}{% set edits_waiting = pending_review_edits(video.id) %}
 {% if video.status == 'failed' %}<details>
-<summary>Changed your mind? Approve this rejected draft</summary>
-<form method="post" action="/video/{{ video.id }}/approve">
+<summary>Changed your mind? Review this clip again</summary>{% endif %}
+<h2 id="review">Review decision</h2>
+<p class="note">{% if clip %}Watch it on your phone: faces not cut off, captions readable, credit visible.{% else %}Check the source, script, and on-screen claims.{% endif %} Approving does not post anything by itself: use "Post now" afterwards, or a channel posting schedule. Every decision is saved for the Acceptance page: tick every reason that applies, and add a short note when a clip is close.</p>
+{% if edits_waiting %}<div class="notice">Changed in the app since the last review, so approving now counts as <strong>approved with edits</strong>:<ul>{% for edit in edits_waiting %}<li>{{ edit.kind.replace('_', ' ') }}: {{ edit.before or '—' }} → {{ edit.after or '—' }}</li>{% endfor %}</ul></div>{% endif %}
+<form method="post" action="/video/{{ video.id }}/decide">
 <input type="hidden" name="form_token" value="{{ form_token }}">
+<fieldset class="form-group">
+<legend>Reject reasons (needed to reject; more than one allowed)</legend>
+{% for reason in reason_config.reasons %}<label class="checkbox"><input type="checkbox" name="reasons" value="{{ reason.code }}"> {{ reason.label }}</label>
+{% endfor %}</fieldset>
+<fieldset class="form-group">
+<legend>Changed outside the app (only for "Approve with edits")</legend>
+{% for kind in reason_config.edit_kinds %}<label class="checkbox"><input type="checkbox" name="edit_kinds" value="{{ kind.code }}"> {{ kind.label }}</label>
+{% endfor %}</fieldset>
 <div class="form-group">
-<label for="reapprove-notes">Review notes (optional)</label>
-<input id="reapprove-notes" name="notes" maxlength="2000">
+<label for="review-notes">Note (optional)</label>
+<input id="review-notes" name="notes" maxlength="2000">
 </div>
-<button class="btn btn-primary">Approve {{ 'video' if has_video_file else 'script' }}</button>
+<button class="btn btn-primary" name="decision" value="approved">Approve</button>
+<button class="btn" name="decision" value="approved_with_edits">Approve with edits</button>
+<button class="btn btn-red" name="decision" value="rejected">Reject</button>
 </form>
-</details>{% endif %}
+{% if video.status == 'failed' %}</details>{% endif %}{% endif %}
 {% if video.status != 'posted' and render_estimate is not none %}<details>
 <summary>{{ 'Render again' if has_video_file else 'Make an animated video' }}</summary>
 <p class="note">The finished video returns to the review queue. Re-rendering replaces the current MP4.</p>

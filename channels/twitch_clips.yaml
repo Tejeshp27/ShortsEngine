@@ -44,6 +44,8 @@ models:
                                   # shortlists, 22 TikTok-proven moments shown: Haiku 4.5 kept 7 (376K views, 32 clips),
                                   # Fable 5.2 low 2 (11 clips), Fable 5.2 medium 2, Opus 5.5 medium 0, Sonnet 5.5 medium 0.
                                   # Stronger models were stricter and dropped the moments audiences loved.
+  clip_judge: "claude-haiku-4-5"  # Phase 10 judge: predicts whether the owner approves a finished clip (src/clips/judge.py);
+                                  # reads the transcript, scores, QA results and the contact sheet image (~1 cent per clip)
 
 # Spending guards for each run.
 llm:
@@ -326,6 +328,28 @@ analysis:
 # Stories everyone is following right now. The clip editor is told about each one until its
 # "until" date, so it keeps first reactions and hot takes about them instead of rejecting them as
 # "game dialogue". The AI's own knowledge is older than these stories. Add, edit or remove freely.
+# Autopilot (Phase 10, docs/AUTOPILOT_PLAN.md): a judge model predicts whether the owner would approve
+# each finished clip. Nothing is approved or posted by it until mode is "on" AND the bar below is met
+# (the code checks the bar itself); hard rules (permission, credit, value added, quality gate, AI label,
+# TikTok drafts-only, no near-identical clips in a row) can never be skipped.
+autopilot:
+  mode: shadow                # off | shadow (the judge decides, the owner still reviews everything) | on
+  measure_since: "2026-11-27" # the Acceptance page's headline numbers start here (current pipeline: research layouts, editor v4)
+  approve_threshold: 0.8      # "on": approve probability at or above this → auto-approved (then the veto window)
+  discard_threshold: 0.3      # "on": below this → discarded, reason logged (browse them on the Acceptance page)
+  veto_hours: 2               # auto-approved clips wait at least this long before posting; cancel them in the digest
+  spot_check_share: 0.1       # share of would-be auto-approvals sent to the owner anyway, so accuracy stays measured
+  kill_switch_window: 30      # the last N spot checks the owner reviewed...
+  kill_switch_minimum: 0.85   # ...if fewer than this share were accepted, autopilot falls back to shadow and says why
+  bar_min_days: 14            # "on" is refused until shadow mode has judged clips for this many days...
+  bar_min_clips: 100          # ...on at least this many clips the owner also reviewed...
+  bar_min_precision: 0.9      # ...and at least this share of its would-be auto-approvals were approved (without edits)
+  clips_needed_per_day: 5     # clips the channel posts per day (the owner posts ~5)
+  overproduce_factor: 2       # make about this many times that and send only the judge's top picks forward
+  examples: 10                # real approvals/rejections shown to the judge as examples
+  held_back_share: 0.3        # the newest share of decisions is never used as an example (the honest test)
+  max_judge_calls: 40         # spending guard: judge calls per job
+
 current_topics:
   - name: "GTA 6"                # the story, as viewers would search for it
     note: "Just came out and every focus streamer is playing it for the first time. Viewers want their first reactions to big story moments (betrayals, deaths, twists, characters like Lucia and Jason) and their honest opinions of the game (better or worse than GTA 5, the story, the voice acting)."  # what viewers want from it

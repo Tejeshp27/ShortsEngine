@@ -1,0 +1,67 @@
+# =============================================================
+# config/review_reasons.yaml — why a clip was rejected (Phase 10, docs/AUTOPILOT_PLAN.md)
+#
+# The review page shows these as checkboxes (more than one may be ticked).
+# Each reason points at the pipeline stage that causes it, so the
+# Acceptance page can say WHERE clips fail:
+#   selection = which moment was picked (scout, ranking, editor model)
+#   editing   = where it starts/ends, its length and the hook text
+#   captions  = the words on screen while people talk
+#   layout    = framing, face, crop and text placement
+#   audio     = sound level, bleeps, noise
+# The code (a short word) is what is saved in the database: never rename a
+# code once decisions use it; change only the label.
+# =============================================================
+
+reasons:
+  - code: boring              # saved in the database
+    label: "Boring or weak moment"   # shown on the review page
+    stage: selection          # pipeline stage that causes it
+  - code: needs_context
+    label: "Needs too much context"
+    stage: selection
+  - code: bad_start
+    label: "Bad start"
+    stage: editing
+  - code: bad_end
+    label: "Bad ending"
+    stage: editing
+  - code: too_long
+    label: "Too long"
+    stage: editing
+  - code: too_short
+    label: "Too short"
+    stage: editing
+  - code: layout
+    label: "Layout / face / crop problem"
+    stage: layout
+  - code: captions
+    label: "Caption error"
+    stage: captions
+  - code: hook
+    label: "Bad hook text"
+    stage: editing            # the hook is written with the moment by the editor model
+  - code: audio
+    label: "Audio problem"
+    stage: audio
+  - code: repeat
+    label: "Too similar to a recent clip"
+    stage: selection
+  - code: other
+    label: "Other"
+    stage: other
+
+# Kinds of change an "approved with edits" decision can record. Changes made in
+# the app (re-cut, title/caption form) are recorded automatically with their
+# before and after values; changes made elsewhere (TikTok editor) are ticked.
+edit_kinds:
+  - code: trim
+    label: "Start or end (trim points)"
+  - code: hook
+    label: "Hook text"
+  - code: layout
+    label: "Layout"
+  - code: captions
+    label: "Captions"
+  - code: title
+    label: "Post title or caption"
