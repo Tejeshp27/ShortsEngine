@@ -270,7 +270,11 @@ first gave 19 of 23: the "no webcam from camera-only footage" rule (2026-11-27) 
 refused real webcams in StableRonaldo's GTA character creator (huge game faces) and in
 Jason's gameplay→IRL switch. Replaced by "a steady face in the middle of the picture is
 never a webcam" (measured: real webcams sit at the edges, Lacy's toy in the middle).
-Now **23 of 23 pass** (`pytest -m golden`), 984 offline tests pass.
+Now **23 of 23 pass** (`pytest -m golden`). Re-rendering the waiting drafts then found
+three more layout faults (a lean cut StableRonaldo's chin; Jason moved too much to be
+found in his approved box; Jason's head rose to the top of the screen in the stack
+layout); all fixed with regression tests, golden still 23 of 23, 990 offline tests pass
+(details in CLAUDE.md "Latest").
 
 **Known limits.** The test sets are tiny and the old decisions have no reasons;
 the judge's precision will only become trustworthy after the owner reviews ~100

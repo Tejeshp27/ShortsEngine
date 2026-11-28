@@ -102,6 +102,9 @@ MIN_SPLIT_GAIN = 1.5
 # The facecam crop always holds the streamer's face plus this much room on
 # every side (a share of the face's own size), so the head is never cut off.
 FACE_PADDING = 0.15
+# A face on screen stays this share of the screen size away from the screen's
+# edges (4% = 77 pixels from the top); the layout check uses the same number.
+FACE_SCREEN_MARGIN = 0.04
 # verify_plan() refuses a panel whose shape differs from its source part by
 # more than this (2%; rounding to even pixel sizes causes well under 1%).
 MAX_SHAPE_ERROR = 0.02
@@ -664,6 +667,52 @@ def stack_face_crop(box, face, source_width, source_height, panel_width, panel_h
                      source_width, source_height)
 
 
+def lowered_stack_panel(box, face, crop, source_width, source_height, face_height, window, max_zoom):
+    """
+    Move the stack layout's facecam panel down when the face reaches the top of the stream.
+
+    When the streamer sits up out of the top of a webcam that is at the very
+    top of the stream, the crop cannot go any higher, so the face would touch
+    the top of the phone screen (under the app's tabs). The panel is then moved
+    down by FACE_SCREEN_MARGIN (its bottom stays on the seam with the captions)
+    and the strip above it stays black. The camera still cuts the head where it
+    really does; we only keep that edge away from the top of the screen.
+
+    Args:
+        box (dict): Webcam box in stream pixels.
+        face (dict): The face area in stream pixels.
+        crop (dict): The crop chosen for a panel at the top of the screen.
+        source_width (int): Stream width.
+        source_height (int): Stream height.
+        face_height (int): The seam's height (the panel's bottom on screen).
+        window (tuple): (top, bottom) screen rows the face should stay between.
+        max_zoom (float): See stack_face_crop().
+
+    Returns:
+        dict or None: The lowered facecam panel, or None when the face already
+              keeps the margin or the crop could still move up.
+
+    Example:
+        Jason's webcam at the top-left of the stream, his head reaching the
+        stream's top edge → the panel starts at row 78 instead of 0 (786 rows tall).
+    """
+    top_limit = OUTPUT_HEIGHT * FACE_SCREEN_MARGIN
+    padded = padded_face(face, source_width, source_height)
+    camera = make_panel("facecam", crop, 0, 0, OUTPUT_WIDTH, face_height)
+    shown = box_on_screen(padded, camera)
+    # Only when the crop already starts at the stream's top edge (it cannot move up).
+    if crop["y"] > 1 or shown["top"] >= top_limit:
+        return None
+    # The even number just above the margin (76.8 → 78): panel sizes are even.
+    band = round_to_even(top_limit) + 2
+    height = face_height - band
+    # The rows the face should stay between, counted from the lowered panel's own top.
+    lowered_window = (max(0, window[0] - band), window[1] - band)
+    lowered_crop = stack_face_crop(box, face, source_width, source_height, OUTPUT_WIDTH, height,
+                                   lowered_window, max_zoom)
+    return make_panel("facecam", lowered_crop, 0, band, OUTPUT_WIDTH, height)
+
+
 def plan_stack(source_width, source_height, facecam, layout_settings, face=None, hide_facecam=None,
                text_heights=None):
     """
@@ -720,6 +769,12 @@ def plan_stack(source_width, source_height, facecam, layout_settings, face=None,
         chosen = clear or option
     rows, crop = chosen
     camera = make_panel("facecam", crop, 0, 0, OUTPUT_WIDTH, face_height)
+    if face is not None:
+        # The head reaching the top of a webcam at the top of the stream (draft 156).
+        lowered = lowered_stack_panel(box, face, crop, source_width, source_height, face_height,
+                                      (rows["window_top"], rows["window_bottom"]), layout_settings.stack_max_zoom)
+        if lowered is not None:
+            camera = lowered
     game_width = round_to_even(min(source_width, source_height * OUTPUT_WIDTH / game_height))
     game_crop_height = round_to_even(min(source_height, game_width * game_height / OUTPUT_WIDTH))
     game_crop = {"x": round_to_even((source_width - game_width) / 2),
@@ -1163,7 +1218,9 @@ def text_positions(plan, caption_height=CAPTION_BLOCK_HEIGHT, hook_height=HOOK_B
     """
     if plan.get("gameplay_mode") == GAMEPLAY_STACK:
         chosen = plan.get("text_rows", {})
-        rows = stack_text_rows(facecam_panel(plan)["height"], caption_height, hook_height,
+        # The seam is the facecam panel's bottom (the panel may start lower: lowered_stack_panel()).
+        camera = facecam_panel(plan)
+        rows = stack_text_rows(camera["top"] + camera["height"], caption_height, hook_height,
                                chosen.get("hook_below", False), chosen.get("captions_below", False))
         return {"hook_y": rows["hook_y"], "caption_y": rows["caption_y"]}
     if plan["mode"] == SPLIT:

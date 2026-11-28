@@ -317,3 +317,37 @@ def test_stack_moves_the_hook_when_the_face_sits_high():
     plan = plan_stack(1920, 1080, box, LayoutSettings(), face, text_heights=(133, 150))
     positions = text_positions(plan, 133, 150)
     assert positions["hook_y"] > positions["caption_y"] > 0   # hook under the captions, over the game
+
+
+def test_stack_lowers_the_facecam_when_the_head_reaches_the_top_of_the_stream():
+    """Regression (draft 156): Jason's Valorant webcam is at the very top of the stream and he sat up
+    out of it; the crop cannot go higher, so the panel moves down 78 rows (bottom still on the seam)
+    and the face keeps the check's 4% margin from the top of the screen."""
+    from src.video.clip_layout import (FACE_SCREEN_MARGIN, build_video_filter, plan_stack, text_covering_pictures,
+                                       text_positions, verify_plan)
+    box = {"x": 0, "y": 0, "width": 532, "height": 296}
+    face = {"x": 180, "y": 0, "width": 110, "height": 150}
+    plan = plan_stack(1920, 1080, box, LayoutSettings(), face, text_heights=(133, 150))
+    verify_plan(plan, 1920, 1080, face)
+    camera, game = plan["panels"]
+    assert camera["top"] == 78 and camera["top"] + camera["height"] == game["top"] == 864
+    assert camera["crop"]["y"] == 0 and contains(camera["crop"], padded_face(face, 1920, 1080))
+    assert plan["face_on_screen"]["top"] >= 1920 * FACE_SCREEN_MARGIN
+    positions = text_positions(plan, 133, 150)
+    assert text_covering_pictures(plan, positions, 133, 150) == []
+    assert "pad=1080:1920:0:78:black" in build_video_filter(plan, 30)
+
+
+def test_stack_keeps_the_facecam_at_the_top_when_the_face_has_room():
+    """A face lower in a top-edge webcam (Adin) keeps the panel at the top of the screen (no black strip)."""
+    from src.video.clip_layout import plan_stack
+    box, face = STACK_CASES["adin (webcam at the very top)"]
+    plan = plan_stack(1920, 1080, box, LayoutSettings(), face, text_heights=(133, 150))
+    assert plan["panels"][0]["top"] == 0
+
+
+def test_the_layout_and_the_check_use_the_same_face_margin():
+    """The stack layout lowers its panel by the same margin the layout check asks for."""
+    from src.clips.layout_check import SCREEN_MARGIN
+    from src.video.clip_layout import FACE_SCREEN_MARGIN
+    assert SCREEN_MARGIN == FACE_SCREEN_MARGIN

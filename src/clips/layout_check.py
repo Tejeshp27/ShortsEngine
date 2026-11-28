@@ -79,7 +79,10 @@ CHECK_POINTS = (("start", 0.0), ("20%", 0.2), ("40%", 0.4), ("60%", 0.6), ("80%"
 # Faces are checked this many times per second across the whole clip.
 FACE_CHECK_FPS = 4
 # In the facecam panel, a face must stay this share of the screen size away
-# from every screen edge (4% = 43 pixels sideways, 77 pixels up/down).
+# from every screen edge (4% = 43 pixels sideways, 77 pixels up/down); the
+# stack layout plans with the same number (clip_layout.FACE_SCREEN_MARGIN; kept
+# as its own number here so a long-running job with an older clip_layout loaded
+# can still import this file).
 SCREEN_MARGIN = 0.04
 # The face detector can miss a face that is really there (motion blur, a hand
 # over it). A face counts as missing for the clip only when it is missed in

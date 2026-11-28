@@ -33,7 +33,21 @@ committed; the STATUS section at the end of that file has the details and number
 - Golden set re-run: 19/23 at first (the camera-only webcam rule refused real webcams next to
   huge game faces and in gameplay→IRL clips); rule replaced by "a steady face in the middle
   of the picture is never a webcam" (`facecam.in_middle_of_picture`). **23/23 golden pass.**
-**984 tests pass.**
+- Fixes from re-rendering the 27 waiting drafts (each with a regression test, golden 23/23 after):
+  (1) a lean inside the webcam counts in the stack crop's face area (`face_area(..., webcam_box)`;
+  draft 144 cut StableRonaldo's chin: 22 cut frames → 3); (2) a streamer who moves too much to be
+  "steady" is still found when a webcam-sized face is in the saved box in ≥30% of frames
+  (`faces_inside_box`/`median_face`; draft 156 showed Jason's whole picture), and inside the box a
+  face at the usual SIZE counts anywhere — but not while a camera-sized face is on screen
+  (`has_camera_sized_face`: crowd faces in Jason's box turned an IRL part into split in the golden
+  run); (3) stack: when the head reaches the top of a webcam at the stream's top edge, the facecam
+  panel starts 78 rows lower (`clip_layout.lowered_stack_panel`, `FACE_SCREEN_MARGIN` 4% = the
+  check's margin), so the face is not under the app's tabs (draft 156: 41 flagged frames → 21).
+- Known: a frameless ("head") webcam guess can land on a person sitting still at the side of an IRL
+  room (DUB, draft 178: a couch); such boxes are never approved automatically and the clip is
+  flagged. Wrong automatic proposals removed: Lacy (toy; a photo in a watched video), Jason (other
+  people's webcams), Kai (masked man in an IRL wide shot), DUB (couch).
+**990 tests pass.**
 
 ### Earlier: recording off, quiet jobs, disk clean-up (2026-11-27 late night)
 
