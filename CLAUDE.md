@@ -21,6 +21,15 @@ profile `config/clip_ranking/v4.yaml` (minimum score 62→55, payoff floor 0.55�
 `analysis.max_clips_per_recording` 3→5. Train: proven kept 9/31 → 21/31, clips 34→72.
 **Held-out test: proven kept 5/9 → 7/9, clips 15 → 27**, one borderline moment the owner
 had rejected came back (counted 3x: three re-cuts). Roll back: profile → v3, cap → 3.
+**Approved webcam boxes are now protected (same night):** the live pipeline had
+overwritten Jason's and Lacy's approved boxes (a friend's webcam in Jason's new
+Valorant stream layout; the plush toy again). Now an approved box is never replaced
+automatically: a clip whose webcam is elsewhere shows the whole picture, is flagged,
+and the guess is saved as `proposed_facecam`. Streamers with several stream layouts
+get extra approved boxes in `other_facecams` (`facecam.add_approved_box`); Jason has
+his GTA box (right edge) and his Valorant box (top-left). The stack crop now stays
+inside the webcam whenever the face still fits between the text. The 27 waiting
+drafts (131-157) were re-rendered with the research layouts and approved boxes.
 
 ### Earlier: research layouts + model benchmark (2026-11-27 evening)
 

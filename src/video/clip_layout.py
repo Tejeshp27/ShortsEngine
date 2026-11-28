@@ -637,15 +637,24 @@ def stack_face_crop(box, face, source_width, source_height, panel_width, panel_h
                      panel_width / max_zoom, padded["width"] * 1.05)
     crop_width = min(crop_width, source_width, source_height * shape)
     crop_height = crop_width / shape
-    # 3. Place the face's centre at the window's centre; stay in the webcam box if it fits.
+    # 3. Place the crop: centred on the face, but moved to stay inside the webcam
+    #    box when the face still sits between the text there (regression: Jason's
+    #    face sits low in his Valorant webcam and centring it pulled the chat panel
+    #    under the webcam into the picture).
+    zoom = panel_height / crop_height
     window_center = (window[0] + window[1]) / 2 / panel_height
     left = padded["x"] + padded["width"] / 2 - crop_width / 2
     top = padded["y"] + padded["height"] / 2 - crop_height * window_center
-    area = {"x": 0, "y": 0, "width": source_width, "height": source_height}
+    # Tops (and lefts) that keep the padded face between the text rows (and inside the crop).
+    face_top_limit = padded["y"] - window[0] / zoom
+    face_bottom_limit = padded["y"] + padded["height"] - window[1] / zoom
     if crop_width <= box["width"] and crop_height <= box["height"]:
-        area = box
-    left = keep_between(left, area["x"], area["x"] + area["width"] - crop_width)
-    top = keep_between(top, area["y"], area["y"] + area["height"] - crop_height)
+        inside_top = (max(box["y"], face_bottom_limit), min(box["y"] + box["height"] - crop_height, face_top_limit))
+        inside_left = (max(box["x"], padded["x"] + padded["width"] - crop_width),
+                       min(box["x"] + box["width"] - crop_width, padded["x"]))
+        if inside_top[0] <= inside_top[1] and inside_left[0] <= inside_left[1]:
+            top = keep_between(top, inside_top[0], inside_top[1])
+            left = keep_between(left, inside_left[0], inside_left[1])
     # Moving the crop inside the box/picture must not push the face out of it.
     left = keep_between(left, padded["x"] + padded["width"] - crop_width, padded["x"])
     top = keep_between(top, padded["y"] + padded["height"] - crop_height, padded["y"])

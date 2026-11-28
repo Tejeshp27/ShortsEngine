@@ -247,3 +247,44 @@ def test_no_webcam_box_is_detected_from_camera_only_footage(tmp_path):
     choice = facecam.choose_box(samples, None, settings, "irl.mp4", 1920, 1080, "lacy")
     assert choice["box"] is None and "Camera-only" in choice["notes"][0]
     assert facecam.load_profile(settings.framing.profiles_directory, "lacy") is None
+
+
+def test_an_approved_box_is_never_replaced_automatically(tmp_path):
+    """Regression (Jason's and Lacy's approved boxes were overwritten by a face in a video / a toy):
+    the approved box stays; the new guess is only a proposal; the clip shows the whole picture."""
+    settings = layout_settings(tmp_path)
+    box = {"left": 0.8, "top": 0.3, "right": 1.0, "bottom": 0.7}
+    facecam.save_profile(settings.framing.profiles_directory,
+                         {"username": "jasontheween", "facecam": box, "approved": True, "found_by": "head"})
+    profile = facecam.load_profile(settings.framing.profiles_directory, "jasontheween")
+    elsewhere = steady_samples_at(webcam_face(x=0.05, y=0.5))
+    choice = facecam.choose_box(elsewhere, profile, settings, "clip.mp4", 1920, 1080, "jasontheween")
+    assert choice["box"] is None and "approved box" in choice["needs_review"][0]
+    saved = facecam.load_profile(settings.framing.profiles_directory, "jasontheween")
+    assert saved["approved"] and saved["facecam"] == pytest.approx(box)
+    assert saved["proposed_facecam"]["x"] < 0.2 and saved["proposed_from"] == "clip.mp4"
+
+
+def steady_samples_at(face, count=6):
+    """Samples 2 s apart that all show the same face."""
+    samples = []
+    for number in range(count):
+        samples.append(sample(number * 2.0, [face]))
+    return samples
+
+
+def test_a_streamer_can_have_several_approved_layouts(tmp_path):
+    """Jason streams GTA with his webcam at the right edge and Valorant with it top-left: both approved boxes work."""
+    settings = layout_settings(tmp_path)
+    directory = settings.framing.profiles_directory
+    gta = {"left": 0.8, "top": 0.3, "right": 1.0, "bottom": 0.7}
+    valorant = {"left": 0.0, "top": 0.0, "right": 0.28, "bottom": 0.27}
+    facecam.save_profile(directory, {"username": "jasontheween", "facecam": gta, "approved": True, "found_by": "head"})
+    facecam.add_approved_box(directory, "jasontheween", valorant)
+    profile = facecam.load_profile(directory, "jasontheween")
+    assert profile["other_facecams"] == [pytest.approx(valorant)]
+    top_left = steady_samples_at(webcam_face(x=0.10, y=0.08))
+    choice = facecam.choose_box(top_left, profile, settings, "valorant.mp4", 1920, 1080, "jasontheween")
+    assert choice["box"] == pytest.approx(valorant) and choice["needs_review"] == []
+    right_edge = steady_samples_at(webcam_face(x=0.88, y=0.45))
+    assert facecam.choose_box(right_edge, profile, settings, "gta.mp4", 1920, 1080, "jasontheween")["box"] == pytest.approx(gta)

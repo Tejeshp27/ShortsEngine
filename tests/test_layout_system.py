@@ -250,11 +250,12 @@ def test_irl_clip_does_not_use_the_saved_webcam_box(tmp_path):
 
 
 def test_moved_webcam_is_detected_again_and_the_old_box_kept(tmp_path):
-    """Regression (Jason moved his camera): no face in the saved box → re-detect, keep the old box, ask for review."""
+    """Regression (Jason moved his camera): no face in a NOT-yet-approved saved box → re-detect, keep the
+    old box, ask for review. (An approved box is never replaced: see test_layout_detection.py.)"""
     settings = layout_settings(tmp_path)
     old = {"left": 0.777, "top": 0.56, "right": 1.0, "bottom": 0.825}
     facecam.save_profile(settings.framing.profiles_directory,
-                         {"username": "jasontheween", "facecam": old, "approved": True, "found_by": "hand"})
+                         {"username": "jasontheween", "facecam": old, "approved": False, "found_by": "hand"})
     profile = facecam.load_profile(settings.framing.profiles_directory, "jasontheween")
     moved = webcam_face(x=0.9, y=0.2)
     samples = steady_samples(moved)

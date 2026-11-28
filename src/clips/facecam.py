@@ -348,9 +348,12 @@ def find_streamer_face(samples, full_camera_face_height, saved_box=None):
         dict or None: The median face box, or None when there is no webcam face.
     """
     faces = steady_webcam_faces(samples, full_camera_face_height)
-    if saved_box is not None:
+    saved_boxes = saved_box if isinstance(saved_box, list) else [saved_box]
+    for box in saved_boxes:
+        if box is None:
+            continue
         for face in faces:
-            if face_inside(face, saved_box):
+            if face_inside(face, box):
                 return face
     if faces:
         return faces[0]
@@ -989,7 +992,13 @@ def load_profile(directory, username):
                                  (camera_only_style, CAMERA_ONLY_STYLES, "camera_only_style")):
         if value not in allowed:
             raise ValueError(f"{path}: {name} must be one of {', '.join(allowed)}.")
+    proposed = data.get("proposed_facecam") or None
+    others = []
+    for values in data.get("other_facecams") or []:
+        others.append(box_from_yaml(values, path))
     return {"username": data.get("username", username), "default_layout": layout, "facecam": facecam,
+            "other_facecams": others,
+            "proposed_facecam": proposed, "proposed_from": str(data.get("proposed_from") or ""),
             "facecam_type": facecam_type, "hide_facecam_in_gameplay": hide, "gameplay_mode": gameplay_mode,
             "camera_only_style": camera_only_style, "layout_reason": str(data.get("layout_reason") or ""),
             "approved": bool(data.get("approved", False)), "approved_at": str(data.get("approved_at") or ""),
@@ -1095,6 +1104,19 @@ def profile_text(profile):
         f"detected_at: \"{profile.get('detected_at', '')}\"      # the day it was measured",
         f"source_size: \"{profile.get('source_size', '')}\"      # the picture size it was measured on",
     ]
+    others = profile.get("other_facecams") or []
+    if others:
+        lines.append("other_facecams:                      # more approved webcam boxes (the streamer uses several stream layouts)")
+        for other in others:
+            values = box_as_yaml_values(other)
+            lines.append(f"  - {{x: {values['x']:.4f}, y: {values['y']:.4f}, width: {values['width']:.4f}, "
+                         f"height: {values['height']:.4f}}}")
+    proposed = profile.get("proposed_facecam")
+    if proposed:
+        lines.append("proposed_facecam:                    # a NEW box seen in a later clip (not used); check with layout-preview --redetect")
+        for key in ("x", "y", "width", "height"):
+            lines.append(f"  {key}: {float(proposed[key]):.4f}")
+        lines.append(f"proposed_from: \"{profile.get('proposed_from', '')}\"   # the clip it was seen in")
     previous = profile.get("previous_facecam")
     if previous:
         lines.append("previous_facecam:                    # the box used before the last automatic re-detection")
@@ -1173,6 +1195,29 @@ def approve_profile(directory, username):
     return save_profile(directory, profile)
 
 
+def add_approved_box(directory, username, box):
+    """
+    Add another approved webcam box to a streamer's profile (a second stream layout).
+
+    Args:
+        directory (str): The profiles folder.
+        username (str): The streamer's login.
+        box (dict): {"left", "top", "right", "bottom"} fractions.
+
+    Returns:
+        Path: The updated profile file.
+
+    Raises:
+        ValueError: When the streamer has no approved profile yet.
+    """
+    profile = load_profile(directory, username)
+    if profile is None or not profile["approved"] or profile["facecam"] is None:
+        raise ValueError(f"Approve {username}'s main webcam box first (layout-preview, layout-approve).")
+    profile["other_facecams"] = list(profile.get("other_facecams") or []) + [box]
+    profile["proposed_facecam"] = None
+    return save_profile(directory, profile)
+
+
 def new_profile(username, detection, source, source_width, source_height, old_profile=None):
     """
     Build a profile from a fresh detection (not approved yet).
@@ -1243,8 +1288,16 @@ def choose_box(samples, profile, settings, source, source_width, source_height, 
         saved = profile["facecam"]
     # The streamer's steady webcam face in THIS clip (None for IRL / camera-hidden clips).
     face = None
+    saved_boxes = []
+    if saved is not None:
+        saved_boxes = [saved] + list(profile.get("other_facecams") or [])
     if samples:
-        face = find_streamer_face(samples, threshold, saved)
+        face = find_streamer_face(samples, threshold, saved_boxes)
+    # A streamer can use several stream layouts: use the saved box the face is in.
+    for box in saved_boxes[1:]:
+        if face is not None and face_inside(face, box):
+            saved = box
+            break
     if saved is not None and (not samples or (face is not None and face_inside(face, saved))):
         notes.append(f"Used the saved facecam box ({profile['path']}).")
         if not profile["approved"]:
@@ -1264,6 +1317,18 @@ def choose_box(samples, profile, settings, source, source_width, source_height, 
         notes.append("Camera-only footage: no webcam box was detected from it.")
         return {"box": None, "face": None, "found_by": "", "notes": notes, "needs_review": needs_review}
     detection = detect_facecam_box(samples, threshold, framing_settings.facecam_padding)
+    if profile is not None and profile["approved"] and saved is not None:
+        # An APPROVED box is never replaced automatically (regression: a face in a
+        # video on screen and a toy replaced Jason's and Lacy's approved boxes). The
+        # new guess is kept as a proposal for the owner; this clip shows the whole picture.
+        profile["proposed_facecam"] = box_as_yaml_values(detection["box"])
+        profile["proposed_from"] = str(source)
+        save_profile(directory, profile)
+        notes.append("The webcam was not found in the approved box; a proposed new box was saved for the owner.")
+        needs_review.append(f"The webcam in this clip is not inside {username}'s approved box, so the whole "
+                            f"picture is shown. If the webcam really moved, check `layout-preview {username} "
+                            f"--redetect` and approve it.")
+        return {"box": None, "face": None, "found_by": "", "notes": notes, "needs_review": needs_review}
     save_profile(directory, new_profile(username, detection, source, source_width, source_height, profile))
     if saved is not None:
         notes.append("The saved facecam box no longer matched (the face is elsewhere); a new box was detected.")
