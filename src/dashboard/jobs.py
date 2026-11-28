@@ -188,6 +188,8 @@ def paid_ai_steps(config, kind, payload):
     if kind in ("autopilot", "autopilot_weekly"):
         # One judge call per clip (src/clips/judge.py): ~6,000 tokens with the contact sheet.
         calls = int((config.get("autopilot") or {}).get("max_judge_calls", 40))
+        if payload.get("clips"):
+            calls = min(calls, int(payload["clips"]))   # only the clips waiting to be judged
         for index in range(calls):
             steps.append(("clip_judge", 12000))
     if kind == "discover" and payload.get("rank"):

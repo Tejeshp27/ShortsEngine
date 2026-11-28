@@ -234,6 +234,14 @@ def manage_live_channels():
     return results
 
 
+# Channel → time before which no autopilot job is tried again (after the
+# daily spending limit refused one), so the log is not filled every tick.
+AUTOPILOT_RETRY_AT = {}
+
+# Seconds to wait after a refused autopilot job.
+AUTOPILOT_RETRY_SECONDS = 1800
+
+
 def autopilot_job_active(channel):
     """
     Check whether an autopilot job is already queued or running for a channel.
@@ -277,22 +285,27 @@ def queue_autopilot_jobs():
             config = channel_config(channel)
             if config.get("type") != "clips" or autopilot_settings(config)["mode"] == "off":
                 continue
-            if autopilot_job_active(channel):
+            if autopilot_job_active(channel) or time.time() < AUTOPILOT_RETRY_AT.get(channel, 0):
                 continue
             from src.clips.weekly import due_week
             kind = ""
+            payload = {}
+            waiting = clips_to_judge(channel)
             if due_week(channel):
                 kind = "autopilot_weekly"
-            elif clips_to_judge(channel):
+            elif waiting:
                 kind = "autopilot"
+                # Reserve money only for the clips waiting (the job's spending allowance).
+                payload = {"clips": len(waiting)}
             if not kind:
                 continue
-            job_id, created = jobs.enqueue_job(channel, kind, {}, False, uuid.uuid4().hex)
+            job_id, created = jobs.enqueue_job(channel, kind, payload, False, uuid.uuid4().hex)
             if created:
                 jobs.launch_job(job_id)
                 started.append(job_id)
         except Exception as error:
-            # A job already running, or the daily spending limit: try again on the next tick.
+            # Usually the daily spending limit: try again in half an hour, not every tick.
+            AUTOPILOT_RETRY_AT[channel] = time.time() + AUTOPILOT_RETRY_SECONDS
             event("autopilot_deferred", channel=channel, error=safe_error(error))
     return started
 

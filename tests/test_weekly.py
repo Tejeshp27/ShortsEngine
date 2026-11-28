@@ -121,3 +121,11 @@ def test_weekly_job_has_a_spending_allowance():
               "llm": {"clip_judge_max_tokens": 400, "taste_guide_max_tokens": 3000},
               "autopilot": {"max_judge_calls": 10}}
     assert 0 < estimate_job(config, "autopilot_weekly", {}) < 1.0
+
+
+def test_judging_job_reserves_only_for_the_clips_waiting():
+    """Three clips waiting → an allowance for three judge calls, not the 40-call maximum."""
+    from src.dashboard.jobs import estimate_job
+    config = {"type": "clips", "models": {"clip_judge": "claude-haiku-4-5", "clip_pick": "claude-haiku-4-5"},
+              "llm": {"clip_judge_max_tokens": 400}, "autopilot": {"max_judge_calls": 40}}
+    assert estimate_job(config, "autopilot", {"clips": 3}) < estimate_job(config, "autopilot", {}) / 5

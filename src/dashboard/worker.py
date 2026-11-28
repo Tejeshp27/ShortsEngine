@@ -760,8 +760,11 @@ def run_job(job_id):
         cost_tracker = None
     max_calls = config.get("llm", {}).get("max_calls_per_run", 5)
     if job["kind"] in ("autopilot", "autopilot_weekly"):
-        # Judge calls (+1 for the weekly taste-guide proposal).
-        max_calls = int((config.get("autopilot") or {}).get("max_judge_calls", 40)) + 1
+        # Judge calls (+1 for the weekly taste-guide proposal), no more than the allowance covers.
+        max_calls = int((config.get("autopilot") or {}).get("max_judge_calls", 40))
+        if job["payload"].get("clips"):
+            max_calls = min(max_calls, int(job["payload"]["clips"]))
+        max_calls += 1
     llm = LLMClient(dry_run=bool(job["dry_run"]), max_calls=max_calls, cost_tracker=cost_tracker)
 
     try:
