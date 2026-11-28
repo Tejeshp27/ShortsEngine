@@ -252,7 +252,7 @@ class LLMClient:
         self.total_output_tokens = 0
         self.total_cost = 0.0
 
-    def ask(self, model, system_prompt, user_message, max_tokens, purpose, effort=None):
+    def ask(self, model, system_prompt, user_message, max_tokens, purpose, effort=None, images=None):
         """
         Send one question to the AI model and return its text answer.
 
@@ -264,6 +264,9 @@ class LLMClient:
             purpose (str): A short label for logs, e.g. "ranking" or "writing".
             effort (str): Optional "low", "medium" or "high" — how much the
                           model thinks. Lower is cheaper.
+            images (list[dict] or None): Pictures sent before the text, each
+                          {"media_type": "image/png", "data": base64 text}
+                          (e.g. a clip's contact sheet for the autopilot judge).
 
         Returns:
             str: The model's answer as plain text.
@@ -272,7 +275,12 @@ class LLMClient:
             CallLimitReached: If this run already used up its allowed calls.
             LLMError: If the API call fails or the model refuses.
         """
-        cache_key = make_cache_key(model, system_prompt, user_message, max_tokens, effort)
+        images = images or []
+        # Pictures are part of the question: a different picture must not reuse an old answer.
+        picture_marks = ""
+        for image in images:
+            picture_marks += "\n[image " + hashlib.sha256(image["data"].encode("ascii")).hexdigest() + "]"
+        cache_key = make_cache_key(model, system_prompt, user_message + picture_marks, max_tokens, effort)
         cache_file = os.path.join(LLM_CACHE_FOLDER, f"{cache_key}.json")
 
         # 1. Free: reuse a saved answer if we've asked this exact question before.
@@ -306,12 +314,13 @@ class LLMClient:
         if self.cost_tracker:
             if model not in self.pricing:
                 raise LLMError(f"Add a price for {model} to config/pricing.yaml before paying for it.")
-            maximum_input = len((system_prompt + user_message).encode("utf-8")) + 1024
+            # A picture costs at most about 1,600 tokens (Anthropic shrinks big ones); 2,000 is a safe bound.
+            maximum_input = len((system_prompt + user_message).encode("utf-8")) + 1024 + 2000 * len(images)
             maximum = calculate_cost(self.pricing, model, 0, max_tokens,
                                      cache_write_tokens=maximum_input)
             self.pending_event = self.cost_tracker.reserve(purpose, model, maximum)
         try:
-            text, usage = self._call_api(model, system_prompt, user_message, max_tokens, effort)
+            text, usage = self._call_api(model, system_prompt, user_message, max_tokens, effort, images)
         except Exception:
             # A refusal still consumes tokens. A lost network response leaves
             # the reserved estimate marked uncertain for the Money page.
@@ -352,7 +361,7 @@ class LLMClient:
               f"at most ${estimated_cost:.4f})")
         return f"[DRY RUN placeholder for {purpose} — no API call was made]"
 
-    def _call_api(self, model, system_prompt, user_message, max_tokens, effort):
+    def _call_api(self, model, system_prompt, user_message, max_tokens, effort, images=None):
         """
         Make the real call to Anthropic's Messages API.
 
@@ -382,6 +391,14 @@ class LLMClient:
             }],
             "messages": [{"role": "user", "content": user_message}],
         }
+        if images:
+            # Pictures first, then the question (Anthropic's recommended order).
+            content = []
+            for image in images:
+                content.append({"type": "image", "source": {"type": "base64", "media_type": image["media_type"],
+                                                            "data": image["data"]}})
+            content.append({"type": "text", "text": user_message})
+            request["messages"] = [{"role": "user", "content": content}]
         # Not all models support the effort parameter (e.g. Haiku 4.5 does not).
         # We store this in pricing.yaml so we don't hardcode model names here.
         model_config = self.pricing.get(model, {})

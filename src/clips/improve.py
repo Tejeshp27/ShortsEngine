@@ -66,6 +66,11 @@ def clip_for_video(video_id):
     return (dict(video) if video else None), (dict(clip) if clip else None)
 
 
+# Words of each recording already read in this run (reading every transcript
+# file again for each clip made the judge test take minutes).
+WORDS_READ = {}
+
+
 def recording_words(recording_id):
     """
     Return a recording's cached Whisper words, or [] when they are gone.
@@ -80,10 +85,11 @@ def recording_words(recording_id):
 
     if recording_id is None:
         return []
-    for recording in moment_benchmark.live_recordings():
-        if recording["id"] == recording_id:
-            return recording["words"]
-    return []
+    if not WORDS_READ:
+        for recording in moment_benchmark.live_recordings():
+            WORDS_READ[recording["id"]] = recording["words"]
+        WORDS_READ.setdefault(None, [])   # marks "already read" even when nothing is cached
+    return WORDS_READ.get(recording_id, [])
 
 
 def clip_transcript(video, clip, words=None):

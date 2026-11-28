@@ -253,7 +253,7 @@ def clip_pipeline_version(clip):
     if not clip:
         return ""
     decision = json.loads(clip.get("decision_json") or "{}")
-    return str(decision.get("profile_version") or "")
+    return str((decision.get("selection") or {}).get("profile_version") or "")
 
 
 def video_facts(connection, video_id):
