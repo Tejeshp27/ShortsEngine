@@ -28,6 +28,14 @@ Fable 5.2 2, Opus 5.5 0, Sonnet 5.5 0. So scout Sonnet 5.5, editor Haiku 4.5
 the pipeline's API calls.
 **939 tests pass** (+23 golden with `pytest -m golden`, all passing). Supervisor and
 dashboard restarted so new clips use the research layouts.
+**Webcam boxes approved (owner asked, 2026-11-27):** Claude checked every preview
+first. Jason, Adin, Marlon approved as saved; StableRonaldo's and Lacy's auto-saved
+boxes were WRONG (on a chat panel / on a plush toy behind Lacy in IRL footage), so
+they and Kai were re-detected from gameplay footage, checked, then approved. Fix:
+`facecam.camera_only_share` — no webcam box is detected from footage where a big
+camera-only face is on screen in ≥50% of frames. iShowSpeed, Adapt, DDG and DUB have
+no footage yet, so no box to approve; their first gameplay clip will be flagged
+"needs review" until the owner approves the detected box. **940 tests pass.**
 
 ### Earlier: clip master plan completed (2026-11-27)
 

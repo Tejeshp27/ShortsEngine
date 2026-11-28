@@ -4,18 +4,23 @@
 username: lacy                     # the streamer's login (as in channels/*.yaml)
 default_layout: split                   # split = detect per clip (facecam on top when visible); fit/full/face_crop = always that layout
 facecam:                             # the webcam box as shares of the stream picture (0 to 1), padding included
-  x: 0.0451                         # left edge (0 = left side of the picture)
-  y: 0.0438                         # top edge (0 = top of the picture)
-  width: 0.1796                     # box width (1 = the whole picture width)
-  height: 0.3186                    # box height (1 = the whole picture height)
-found_by: head                       # border = the webcam's frame was found; head = head and shoulders (no frame); hand = typed in
-facecam_type: cutout                   # box = webcam with a frame; cutout = person with no frame (green screen), cropped with padding; none
+  x: 0.0000                         # left edge (0 = left side of the picture)
+  y: 0.0000                         # top edge (0 = top of the picture)
+  width: 0.2727                     # box width (1 = the whole picture width)
+  height: 0.2729                    # box height (1 = the whole picture height)
+found_by: border                       # border = the webcam's frame was found; head = head and shoulders (no frame); hand = typed in
+facecam_type: box                   # box = webcam with a frame; cutout = person with no frame (green screen), cropped with padding; none
 hide_facecam_in_gameplay: default   # blur = cover the small webcam in the gameplay (face not shown twice); keep = leave it; default = channel setting
 gameplay_mode: stack                    # full = the WHOLE stream (default); focus / stack = OPT-IN crops (stack: face fills the top, game fills the bottom; face never cut)
 camera_only_style: face_crop                # IRL / camera-only parts: fit = whole picture; face_crop = OPT-IN full-screen crop around the people; default = channel setting
 layout_reason: "Owner chose the research layouts on 2026-11-27 (docs/LAYOUT_RESEARCH.md): stack for gameplay, follow-crop for IRL"   # why this layout was chosen (docs/LAYOUT_RESEARCH.md)
-approved: false                      # true once you checked the preview; until then every clip using it is marked needs review
-approved_at: ""      # the day the owner approved this layout
-detected_from: "cache/clips/recordings/4d6dec63b438cf0eceae909e3dc1cbcf85d694f65fc68821d581cbe2ea1f2812.mp4"   # the video the box was measured on
+approved: true                      # true once you checked the preview; until then every clip using it is marked needs review
+approved_at: "2026-11-27"      # the day the owner approved this layout
+detected_from: "cache/clips/excerpts/clip_7863.mp4"   # the video the box was measured on
 detected_at: "2026-11-27"      # the day it was measured
 source_size: "1920x1080"      # the picture size it was measured on
+previous_facecam:                    # the box used before the last automatic re-detection
+  x: 0.5450
+  y: 0.4452
+  width: 0.1470
+  height: 0.2495

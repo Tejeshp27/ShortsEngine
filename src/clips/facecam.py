@@ -79,6 +79,9 @@ FOLLOW_PADDING = 0.3
 # The followed crop may cut to another person at most once per this many seconds.
 MIN_CUT_GAP = 2.5
 VALID_LAYOUTS = (SPLIT, FIT, FULL, FACE_CROP)
+# A new webcam box is never detected from footage where a big camera-only face
+# is on screen in at least this share of the checked frames.
+CAMERA_ONLY_SHARE = 0.5
 # Profile choices (see profile_text()).
 FACECAM_TYPES = ("box", "cutout", "none")
 HIDE_CHOICES = ("default", "blur", "keep")
@@ -372,6 +375,28 @@ def matching_faces(samples, reference):
                 found.append(face)
                 break
     return found
+
+
+def camera_only_share(samples, full_camera_face_height):
+    """
+    Measure how often a big face (the camera pointed at the person) is on screen.
+
+    Args:
+        samples (list[dict]): From read_samples().
+        full_camera_face_height (float): Faces at least this tall are camera-only shots.
+
+    Returns:
+        float: Share of samples (0-1) with such a face.
+    """
+    if not samples:
+        return 0.0
+    count = 0
+    for sample in samples:
+        for face in sample["faces"]:
+            if face["h"] >= full_camera_face_height:
+                count += 1
+                break
+    return count / len(samples)
 
 
 def companion_faces(samples, face, full_camera_face_height):
@@ -1231,6 +1256,12 @@ def choose_box(samples, profile, settings, source, source_width, source_height, 
         # No steady webcam face (camera-only shot, or the webcam is hidden): no box for this clip.
         if saved is not None:
             notes.append("No webcam face in this clip; the saved box was kept for later clips.")
+        return {"box": None, "face": None, "found_by": "", "notes": notes, "needs_review": needs_review}
+    if camera_only_share(samples, threshold) >= CAMERA_ONLY_SHARE:
+        # The camera points at the streamer (IRL / Just Chatting): a small steady
+        # "face" here is a toy, a poster or a face in a video, not a webcam overlay.
+        # (Regression: Lacy's box was saved on a plush toy behind him.)
+        notes.append("Camera-only footage: no webcam box was detected from it.")
         return {"box": None, "face": None, "found_by": "", "notes": notes, "needs_review": needs_review}
     detection = detect_facecam_box(samples, threshold, framing_settings.facecam_padding)
     save_profile(directory, new_profile(username, detection, source, source_width, source_height, profile))

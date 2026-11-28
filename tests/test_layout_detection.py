@@ -234,3 +234,16 @@ def test_moving_crop_formula_matches_the_python_rule():
     formula = track_expression(points)
     assert formula.startswith("if(lt(t,0.50),100,")
     assert track_x_at(points, 1.5) == 200 and track_x_at(points, 3.0) == 900 and track_x_at(points, 0.0) == 100
+
+
+def test_no_webcam_box_is_detected_from_camera_only_footage(tmp_path):
+    """Regression (Lacy's box saved on a plush toy): with the camera on the streamer most of the time,
+    a small steady face in the background is not a webcam, so no box is detected or saved."""
+    settings = layout_settings(tmp_path)
+    toy = webcam_face(x=0.55, y=0.45)
+    samples = []
+    for number in range(8):
+        samples.append(sample(number * 2.0, [toy, {"x": 0.35, "y": 0.3, "w": 0.2, "h": 0.4, "score": 0.9}]))
+    choice = facecam.choose_box(samples, None, settings, "irl.mp4", 1920, 1080, "lacy")
+    assert choice["box"] is None and "Camera-only" in choice["notes"][0]
+    assert facecam.load_profile(settings.framing.profiles_directory, "lacy") is None
