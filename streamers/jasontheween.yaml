@@ -21,6 +21,7 @@ detected_at: "2026-11-27"      # the day it was measured
 source_size: "1920x1080"      # the picture size it was measured on
 other_facecams:                      # more approved webcam boxes (the streamer uses several stream layouts)
   - {x: 0.0000, y: 0.0000, width: 0.2770, height: 0.2740}
+  - {x: 0.6910, y: 0.0000, width: 0.3090, height: 0.3080}
 previous_facecam:                    # the box used before the last automatic re-detection
   x: 0.8675
   y: 0.3790

@@ -219,6 +219,27 @@ def face_inside(face, box, tolerance=0.01):
             and box["top"] - tolerance <= center_y <= box["bottom"] + tolerance)
 
 
+def whole_face_inside(face, box, tolerance=0.01):
+    """
+    Check whether a whole face (all four edges, not only its centre) lies inside a box.
+
+    Args:
+        face (dict): {"x", "y", "w", "h"} fractions.
+        box (dict): {"left", "top", "right", "bottom"} fractions.
+        tolerance (float): How far an edge may stick out and still count.
+
+    Returns:
+        bool: True when no edge of the face is cut off by the box.
+
+    Example:
+        A face from y 0.17 to 0.36 in a box that ends at y 0.31 -> False (the chin is cut).
+    """
+    return (box["left"] - tolerance <= face["x"]
+            and face["x"] + face["w"] <= box["right"] + tolerance
+            and box["top"] - tolerance <= face["y"]
+            and face["y"] + face["h"] <= box["bottom"] + tolerance)
+
+
 def similar_face(face, reference):
     """
     Check whether a face is the same size and place as the streamer's usual face.
@@ -1425,8 +1446,10 @@ def choose_box(samples, profile, settings, source, source_width, source_height, 
     if samples:
         face = find_streamer_face(samples, threshold, saved_boxes)
     # A streamer can use several stream layouts: use the saved box the face is in.
+    # The WHOLE face must fit: these boxes can overlap, and Jason's webcam sits lower in
+    # one layout, where a box approved for another layout would cut off his chin.
     for box in saved_boxes[1:]:
-        if face is not None and face_inside(face, box):
+        if face is not None and whole_face_inside(face, box):
             saved = box
             break
     if saved is not None and (not samples or (face is not None and face_inside(face, saved))):
@@ -1440,6 +1463,13 @@ def choose_box(samples, profile, settings, source, source_width, source_height, 
         # No steady webcam face (camera-only shot, or the webcam is hidden): no box for this clip.
         if saved is not None:
             notes.append("No webcam face in this clip; the saved box was kept for later clips.")
+        return {"box": None, "face": None, "found_by": "", "notes": notes, "needs_review": needs_review}
+    if profile is not None and profile.get("default_layout", SPLIT) != SPLIT:
+        # The owner set one fixed layout without a webcam panel (e.g. DUB, who streams
+        # IRL), so a guess must not be saved. Regression: a person standing still at the
+        # side of an IRL room was saved as DUB's webcam after every clip.
+        notes.append(f"A webcam-like face was seen, but {username}'s profile always uses "
+                     f"{profile['default_layout']}, so no webcam box was looked for.")
         return {"box": None, "face": None, "found_by": "", "notes": notes, "needs_review": needs_review}
     detection = detect_facecam_box(samples, threshold, framing_settings.facecam_padding)
     if profile is not None and profile["approved"] and saved is not None:

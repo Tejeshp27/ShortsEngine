@@ -2,14 +2,14 @@
 # Check the box: python -m src.clips --channel twitch_clips layout-preview notquitelikedub
 # Approve it:    python -m src.clips --channel twitch_clips layout-approve notquitelikedub
 username: notquitelikedub                     # the streamer's login (as in channels/*.yaml)
-default_layout: split                   # split = detect per clip (facecam on top when visible); fit/full/face_crop = always that layout
+default_layout: fit                   # split = detect per clip (facecam on top when visible); fit/full/face_crop = always that layout
 facecam: null                        # no webcam box known yet
 found_by: hand                       # border = the webcam's frame was found; head = head and shoulders (no frame); hand = typed in
 facecam_type: none                   # box = webcam with a frame; cutout = person with no frame (green screen), cropped with padding; none
 hide_facecam_in_gameplay: default   # blur = cover the small webcam in the gameplay (face not shown twice); keep = leave it; default = channel setting
 gameplay_mode: stack                    # full = the WHOLE stream (default); focus / stack = OPT-IN crops (stack: face fills the top, game fills the bottom; face never cut)
 camera_only_style: face_crop                # IRL / camera-only parts: fit = whole picture; face_crop = OPT-IN full-screen crop around the people; default = channel setting
-layout_reason: "Owner chose the research layouts on 2026-11-27 (docs/LAYOUT_RESEARCH.md): stack for gameplay, follow-crop for IRL"   # why this layout was chosen (docs/LAYOUT_RESEARCH.md)
+layout_reason: "Owner 2026-11-28: DUB streams IRL with no webcam, so no webcam panel (follow-crop via camera_only_style); change back to split if DUB streams gameplay"   # why this layout was chosen (docs/LAYOUT_RESEARCH.md)
 approved: false                      # true once you checked the preview; until then every clip using it is marked needs review
 approved_at: ""      # the day the owner approved this layout
 detected_from: ""   # the video the box was measured on

@@ -249,6 +249,49 @@ def test_irl_clip_does_not_use_the_saved_webcam_box(tmp_path):
     assert facecam.load_profile(settings.framing.profiles_directory, "jasontheween")["approved"]
 
 
+def test_fixed_layout_profile_never_saves_a_webcam_guess(tmp_path):
+    """Regression (DUB): with a fixed IRL layout, a still person at the side is not saved as a webcam."""
+    settings = layout_settings(tmp_path)
+    directory = settings.framing.profiles_directory
+    facecam.save_profile(directory, {"username": "dub", "default_layout": "fit", "facecam": None,
+                                     "approved": False, "found_by": "hand"})
+    profile = facecam.load_profile(directory, "dub")
+    choice = facecam.choose_box(steady_samples(webcam_face()), profile, settings, "irl.mp4", 1920, 1080, "dub")
+    assert choice["box"] is None and choice["face"] is None and choice["needs_review"] == []
+    assert "always uses fit" in choice["notes"][0]
+    assert facecam.load_profile(directory, "dub")["facecam"] is None
+
+
+def test_split_profile_without_a_box_still_detects_the_webcam(tmp_path):
+    """The fixed-layout rule does not switch detection off for the normal (split) profile."""
+    settings = layout_settings(tmp_path)
+    directory = settings.framing.profiles_directory
+    facecam.save_profile(directory, {"username": "ddg", "default_layout": "split", "facecam": None,
+                                     "approved": False, "found_by": "hand"})
+    profile = facecam.load_profile(directory, "ddg")
+    choice = facecam.choose_box(steady_samples(webcam_face()), profile, settings, "game.mp4", 1920, 1080, "ddg")
+    assert choice["box"] is not None and "not approved" in choice["needs_review"][0]
+
+
+def test_extra_box_is_only_used_when_the_whole_face_fits(tmp_path):
+    """Regression (Jason, draft 165): a webcam lower on screen must not use a box that cuts off the chin."""
+    settings = layout_settings(tmp_path)
+    directory = settings.framing.profiles_directory
+    main = {"left": 0.8726, "top": 0.3903, "right": 1.0, "bottom": 0.6804}
+    top_right = {"left": 0.691, "top": 0.0, "right": 1.0, "bottom": 0.308}
+    facecam.save_profile(directory, {"username": "jason", "facecam": main, "approved": True, "found_by": "head",
+                                     "other_facecams": [top_right]})
+    profile = facecam.load_profile(directory, "jason")
+    high = webcam_face(x=0.80, y=0.12, w=0.05, h=0.12)
+    choice = facecam.choose_box(steady_samples(high), profile, settings, "a.mp4", 1920, 1080, "jason")
+    assert choice["box"] == pytest.approx(top_right, abs=0.001) and choice["needs_review"] == []
+    low = webcam_face(x=0.80, y=0.17, w=0.07, h=0.19)   # its centre is inside the box, its chin is not
+    assert facecam.face_inside(low, top_right) and not facecam.whole_face_inside(low, top_right)
+    choice = facecam.choose_box(steady_samples(low), profile, settings, "b.mp4", 1920, 1080, "jason")
+    assert choice["box"] is None and "approved box" in choice["needs_review"][0]
+    assert facecam.load_profile(directory, "jason")["other_facecams"] == [pytest.approx(top_right, abs=0.001)]
+
+
 def test_moved_webcam_is_detected_again_and_the_old_box_kept(tmp_path):
     """Regression (Jason moved his camera): no face in a NOT-yet-approved saved box → re-detect, keep the
     old box, ask for review. (An approved box is never replaced: see test_layout_detection.py.)"""
