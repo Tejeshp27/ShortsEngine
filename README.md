@@ -49,6 +49,49 @@ AI integration, OAuth, database design, data pipelines, Docker, and CI/CD.
 
 ## Architecture
 
+**Clips channel (the main one): from a live stream to a reviewed, posted clip.**
+
+```
+ approved streamers (permission in channels/<name>.yaml; revoked = switched off everywhere)
+        │
+        ▼
+ live recorder ──► 30-min pieces ──► Whisper words + sound labels + chat bursts
+        │                                   │
+        │                                   ▼
+        │                 local ranking ──► scout (Sonnet) ──► editor (Haiku): keep / reject + start/end
+        │                                   │
+        ▼                                   ▼
+ raw footage deleted            trim ─► captions ─► layout (face never cut) ─► FFmpeg render
+ (short excerpt kept)                               │
+                                                    ▼
+                  ┌──────────────── quality gate (every render) ────────────────┐
+                  │ layout check + contact sheet · audio · captions · content   │
+                  │ content safety filter: slurs · personal info on screen ·    │
+                  │ music · NSFW frames  (a hit → "needs review", never auto)   │
+                  └──────────────────────────────┬───────────────────────────────┘
+                                                 ▼
+                    review queue  ◄── owner: clip page or fast review (/review)
+                     │        ▲                 │ decisions + reasons + edits
+                     │        └── autopilot judge (shadow mode) learns from them;
+                     │            frozen taste test fails if it agrees less
+                     ▼
+              upload gate (one function, every upload): approved · permission · credit ·
+              quality + safety · not the same moment twice · post text fits the platform ·
+              channel not paused by the account health monitor · daily limit
+                     │
+                     ▼
+        YouTube Shorts / TikTok drafts (official APIs) ──► daily statistics
+                     │                                          │
+                     ▼                                          ▼
+        account health monitor (removed / claimed / reach drop → pause + alert)   feedback to ranking
+
+ Around it, running 24/7: supervisor (launchd) · job queue with retries and backoff ·
+ daily database backups (keep 14) · cleanup of old renders · daily spending cap ·
+ Health page + alert banner (/health)
+```
+
+**News channel (the original pipeline).**
+
 ```
 RSS feeds ──► dedupe + filter ──► Claude Haiku (rank) ──► Claude Sonnet (write)
                                                                     │
@@ -393,6 +436,80 @@ python -m src.clips.judge test               # the judge's honest held-back test
 python -m src.clips.weekly                   # write this week's learning report now
 ```
 
+### Safety, reliability and operations (added 2026-11-29)
+
+Everything in this section runs on this computer for free (the one optional paid
+part, an AI second opinion for hate speech, is off by default).
+
+- **Content safety filter** (`src/clips/safety.py`, `safety:` in the channel YAML,
+  word lists in `config/safety.yaml`). Runs on every finished clip before the
+  autopilot judge: slurs and hateful phrases in everything that was said; emails,
+  phone numbers, addresses, card numbers, IP addresses and private messages readable
+  on screen (local text reading with OpenCV, `src/clips/screen_text.py`); music that
+  plays for 5+ seconds (`safety.music_action`: `review`, `mute` or `skip`); and
+  adult pictures (local classifier, `src/clips/nsfw.py`). A hit never deletes a
+  clip: it stays in the review queue with the reason, and autopilot can neither
+  approve nor discard it. A model file that is missing is reported as
+  "not available", never hidden. Each check has its own on/off switch; on
+  `twitch_clips` the owner switched the slur and adult-picture checks off on
+  2026-11-29 (what a streamer says or shows on their own stream is fine to post),
+  so personal information and music are the two checks that run there.
+- **Frozen taste test** (`src/clips/taste_test.py`, `tests/taste/`). A locked set of
+  the owner's past decisions; the judge is scored on it (agreement and precision)
+  and the command exits with code 1 when agreement is lower than the last saved result.
+- **Fast review page** (`/review`). One clip at a time, built for a phone: swipe
+  right or tap to approve, swipe left for the reject reasons, one tap per reason,
+  keyboard shortcuts on a desktop. It saves through the same function as the normal
+  clip page, so every review rule holds.
+- **Health page** (`/health`) and a banner on every page: supervisor heartbeat, disk,
+  power, failed jobs, spending, backups, account tokens, stuck uploads, posting
+  pauses, clip supply, streamer permissions, safety filter.
+- **Retries with backoff** (`src/dashboard/retries.py`). Free, repeat-safe jobs
+  (re-cutting a clip, finding clips, statistics) are retried automatically with a
+  doubling wait; posting and paid jobs never are. Scheduled jobs that keep failing
+  are tried less often.
+- **Daily database backups** (`src/storage/backups.py`, newest 14 kept, each one
+  verified) and **cleanup of old renders** (`src/clips/cleanup.py`: only files no
+  record points to, moved to the Trash, never anything waiting for review).
+- **Daily spending cap.** `jobs.daily_limit_usd` in `config/dashboard.yaml` now
+  pauses every paid call (jobs, supervisor and command line) once reached.
+- **Account health monitor** (`src/analytics/account_health.py`). Daily, official
+  APIs only: removed posts, copyright rejections, restrictions and a sudden drop in
+  reach pause that channel's posting until the owner resumes it on the Health page.
+- **Permissions, supply and duplicates.** A streamer marked `permission_revoked` in
+  the channel YAML is switched off everywhere (`src/clips/permissions.py` shows the
+  tracker and edits the YAML without losing comments); the Health page warns when
+  the pool of approved clips runs low (`src/clips/supply.py`); the same moment is
+  never uploaded to a platform twice (`src/clips/duplicates.py`).
+- **Post text check and posting times.** Title, caption, credit and hashtags are
+  checked against each platform's limits (`src/clips/post_text.py`,
+  `config/platform_rules.yaml`) before upload; the Analytics page suggests posting
+  times from past posts (`src/analytics/posting_times.py`; suggestions only).
+
+```bash
+python -m src.clips.safety --channel twitch_clips --waiting      # safety-check every waiting draft
+python -m src.clips.taste_test run                               # frozen taste test (free; --live asks the judge again)
+python -m src.clips.permissions --channel twitch_clips           # the permission tracker
+python -m src.clips.post_text --channel twitch_clips --waiting   # check every draft's post text
+python -m src.analytics.posting_times --channel twitch_clips     # posting-time suggestions
+python -m src.analytics.account_health                           # the daily account check, now
+python -m src.storage.backups                                    # today's database backup, now
+python -m src.clips.cleanup                                      # preview the cleanup (--apply to act)
+```
+
+**Settings added (every one is commented where it lives):**
+
+| File | Section | What it controls |
+|---|---|---|
+| `channels/<name>.yaml` | `safety:` | which safety checks run, frame sampling, NSFW and music limits, `music_action` |
+| `channels/<name>.yaml` | `supply:` | posts per day, the low-pool warning, duplicate limits |
+| `channels/<name>.yaml` | `streamers: … permission_revoked*` | a streamer who took permission back |
+| `channels/<name>.yaml` | `models.clip_safety` | the optional hate-speech second opinion's model |
+| `config/safety.yaml` | — | slurs, hateful phrases, casual words, private-message markers |
+| `config/platform_rules.yaml` | — | each platform's text limits |
+| `config/runtime.yaml` | `retries:` `backups:` `cleanup:` `health:` `account_health:` | the reliability features |
+| `config/review_reasons.yaml` | `short:` per reason | the fast review page's button labels |
+
 ---
 
 ## Dashboard
@@ -452,21 +569,23 @@ The login rules are in `src/dashboard/auth.py`, with tests in `tests/test_dashbo
 shortsengine/
   channels/             # one YAML config per channel (news.yaml, twitch_clips.yaml)
   streamers/            # per-streamer layout profiles (webcam box, default layout, approved)
-  config/               # shared settings (model price list)
+  config/               # shared settings: prices, dashboard limits, runtime (retries, backups, cleanup,
+                        # health), review reasons, safety word lists, platform text rules
   src/
     sources/            # RSS, web news search and the official Twitch API
     generation/         # Claude script writing (llm.py, prompts.py, ranking.py, writer.py)
     video/              # voiceover (tts.py), captions, Pillow frames, FFmpeg render
       animation/        # animated video engine: storyboard, footage, scenes, renderer
     publishing/         # TikTok, Instagram, Facebook and YouTube clients, scheduler
-    clips/              # clips channel: permissions, find/download, Whisper, moment pick, CLI
-    storage/            # SQLite schema, all queries in one place, cost reports
-    analytics/          # metrics collector, feedback loop
-    dashboard/          # FastAPI web app: login (auth.py), pages (app.py), templates/, static/
+    clips/              # clips channel: record, rank, edit, layout, quality gate, safety filter,
+                        # judge/autopilot, taste test, permissions, supply, duplicates, cleanup
+    storage/            # SQLite schema, all queries in one place, cost reports, daily backups
+    analytics/          # metrics collector, feedback loop, account health monitor, posting times
+    dashboard/          # FastAPI web app: login, pages, job queue + retries, health, fast review
     main.py             # command-line entry point
   assets/fonts/         # Montserrat font (open licence) used for on-screen text
   docs/                 # deployment guide, resume bullets
-  tests/                # 25+ pytest tests
+  tests/                # 1,100+ offline pytest tests, golden layout set (tests/golden), taste test set (tests/taste)
   Dockerfile            # containerised build
   docker-compose.yml    # dashboard + pipeline services
   .github/workflows/    # GitHub Actions CI
@@ -533,8 +652,9 @@ sources:
 ## Running tests
 
 ```bash
-pytest -v                       # ~930 fast offline tests
-pytest -m golden                # golden layout tests: renders 14 real clips (several minutes)
+pytest -v                       # 1,100+ fast offline tests (under a minute)
+pytest -m golden                # golden layout tests: renders 23 real clips (long: 1-3 hours)
+python -m src.clips.taste_test run   # frozen taste test: fails if the judge agrees with the owner less than before
 ```
 
 Tests cover the whole pipeline offline (database, captions, layouts, detection,

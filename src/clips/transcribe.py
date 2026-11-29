@@ -157,11 +157,15 @@ def remove_sound_labels(words):
 
     Example:
         [{"word": "PLAYING]"}, {"word": "What?"}]  → [{"word": "What?"}]
+        [{"word": "good."}, {"word": "mumbling)-"}]  → [{"word": "good."}]
     """
     kept = []
     inside_label = False
     for word in words:
-        text = word["word"]
+        # Whisper glues a dash onto a word where the speaker changes ("mumbling)-",
+        # "-[music"). The dash is set aside so the bracket is still found: three real
+        # drafts showed "MUMBLING)", "CREAKS)" and "CHATTER]" as captions (2026-11-29).
+        text = word["word"].strip("-–—")
         if inside_label:
             if "]" in text or ")" in text:
                 inside_label = False

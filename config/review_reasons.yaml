@@ -16,39 +16,51 @@
 reasons:
   - code: boring              # saved in the database
     label: "Boring or weak moment"   # shown on the review page
+    short: "Boring"   # a few words for the fast review page's one-tap buttons
     stage: selection          # pipeline stage that causes it
   - code: needs_context
     label: "Needs too much context"
+    short: "Needs context"
     stage: selection
   - code: bad_start
     label: "Bad start"
+    short: "Bad start"
     stage: editing
   - code: bad_end
     label: "Bad ending"
+    short: "Bad ending"
     stage: editing
   - code: too_long
     label: "Too long"
+    short: "Too long"
     stage: editing
   - code: too_short
     label: "Too short"
+    short: "Too short"
     stage: editing
   - code: layout
     label: "Layout / face / crop problem"
+    short: "Layout / face"
     stage: layout
   - code: captions
     label: "Caption error"
+    short: "Captions"
     stage: captions
   - code: hook
     label: "Bad hook text"
+    short: "Hook text"
     stage: editing            # the hook is written with the moment by the editor model
   - code: audio
     label: "Audio problem"
+    short: "Audio"
     stage: audio
   - code: repeat
     label: "Too similar to a recent clip"
+    short: "Repeat"
     stage: selection
   - code: other
     label: "Other"
+    short: "Other"
     stage: other
 
 # Kinds of change an "approved with edits" decision can record. Changes made in

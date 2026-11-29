@@ -1,0 +1,97 @@
+{# templates/review.html — the fast review page: one clip at a time, built for a phone
+   (routes: src/dashboard/review_routes.py, behaviour: static/review.js, look: static/review.css).
+   It does not use the sidebar frame (base.html): on a phone every pixel goes to the clip.
+   The autopilot judge's score is deliberately not on this page. #}
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="robots" content="noindex, nofollow">
+  <title>Fast review — ShortsEngine</title>
+  <link rel="stylesheet" href="/static/style.css">
+  <link rel="stylesheet" href="/static/review.css">
+</head>
+<body class="fast-review">
+<header class="fr-top">
+  <a href="/videos" class="fr-back" aria-label="Back to the review queue">← Queue</a>
+  <span class="fr-progress" data-progress aria-live="polite">{{ items|length }} waiting</span>
+  <span class="fr-pace" data-pace title="Your average time per clip in this session"></span>
+  <button type="button" class="fr-help-button" data-help-toggle aria-expanded="false" aria-controls="fr-help">Keys</button>
+</header>
+
+{% if channels|length > 1 %}<nav class="fr-channels" aria-label="Channel">{% for key in channels %}<a href="/review?channel={{ key }}" {% if key == channel %}aria-current="page"{% endif %}>{{ key }}</a>{% endfor %}</nav>{% endif %}
+
+<div class="fr-help" id="fr-help" data-help hidden>
+  <strong>Keyboard</strong>
+  <ul>
+    <li><kbd>A</kbd> or <kbd>→</kbd> approve</li>
+    <li><kbd>R</kbd> or <kbd>←</kbd> show the reject reasons</li>
+    <li><kbd>1</kbd>–<kbd>9</kbd>, <kbd>0</kbd>, <kbd>-</kbd>, <kbd>=</kbd> reject with that reason</li>
+    <li><kbd>Space</kbd> play / pause · <kbd>M</kbd> sound on / off</li>
+    <li><kbd>S</kbd> skip for now · <kbd>B</kbd> back to the last clip · <kbd>E</kbd> open the full page to edit</li>
+  </ul>
+  <strong>Phone</strong>
+  <ul><li>Swipe right = approve. Swipe left = reject reasons, then tap one.</li></ul>
+</div>
+
+<main class="fr-main" data-review data-token="{{ form_token }}">
+{% if items %}
+  {# The clip. One <video> element is reused for every clip: after the first tap, phones then allow sound. #}
+  <section class="fr-card" data-card>
+    <video class="fr-video" data-video playsinline controls preload="auto"></video>
+    <div class="fr-swipe-hint fr-swipe-approve" data-hint-approve aria-hidden="true">Approve</div>
+    <div class="fr-swipe-hint fr-swipe-reject" data-hint-reject aria-hidden="true">Reject…</div>
+    <button type="button" class="fr-sound" data-sound hidden>Tap for sound</button>
+  </section>
+
+  <section class="fr-info">
+    <h1 class="fr-title" data-title></h1>
+    <p class="fr-meta" data-meta></p>
+    <ul class="fr-warnings" data-warnings hidden></ul>
+    <p class="fr-earlier" data-earlier hidden></p>
+  </section>
+
+  <section class="fr-actions" aria-label="Your decision">
+    <button type="button" class="btn btn-primary fr-approve" data-approve>Approve <span aria-hidden="true">→</span></button>
+    <fieldset class="fr-reasons" data-reasons>
+      <legend>Or reject with one tap</legend>
+      <div class="fr-reason-grid">
+      {% for reason in reasons %}<button type="button" class="fr-reason" data-reason="{{ reason.code }}" title="{{ reason.label }}"><span class="fr-key" aria-hidden="true">{{ ['1','2','3','4','5','6','7','8','9','0','-','='][loop.index0] if loop.index0 < 12 else '' }}</span>{{ reason.short }}</button>
+      {% endfor %}</div>
+      <label class="checkbox fr-several"><input type="checkbox" data-several> More than one reason</label>
+      <button type="button" class="btn btn-red fr-reject-several" data-reject-several hidden>Reject</button>
+    </fieldset>
+    <details class="fr-note">
+      <summary>Add a note (optional)</summary>
+      <input type="text" data-note maxlength="2000" autocomplete="off" aria-label="Note for this clip" placeholder="What was good, or what was wrong">
+    </details>
+    <div class="fr-secondary">
+      <button type="button" class="btn btn-small" data-back disabled>← Back</button>
+      <button type="button" class="btn btn-small" data-skip>Skip for now</button>
+      <a class="btn btn-small" data-edit href="#">Edit this clip</a>
+    </div>
+  </section>
+
+  <section class="fr-done" data-done hidden>
+    <h1>Queue done</h1>
+    <p data-summary></p>
+    <p><a class="btn btn-primary" href="/acceptance">See the Acceptance page</a> <a class="btn" href="/videos?status=approved">Approved clips</a></p>
+  </section>
+
+  <div class="fr-toast" data-toast role="status" aria-live="polite" hidden></div>
+  {# The next clip is loaded quietly here so it starts at once. #}
+  <video data-preload preload="auto" muted hidden></video>
+  {# The queue as data for static/review.js. tojson escapes it safely for a script block. #}
+  <script type="application/json" id="review-data">{{ items|tojson }}</script>
+{% else %}
+  <section class="fr-done">
+    <h1>Nothing is waiting</h1>
+    <p>{% if channel %}Every clip of {{ channel }} has a decision.{% else %}There is no clips channel yet.{% endif %} New drafts appear here as the pipeline makes them.</p>
+    <p><a class="btn btn-primary" href="/videos">Review queue</a> <a class="btn" href="/acceptance">Acceptance</a></p>
+  </section>
+{% endif %}
+</main>
+<script src="/static/review.js" defer></script>
+</body>
+</html>

@@ -74,6 +74,15 @@ CAPTION_LINGER_SECONDS = 0.4
 # The payoff push-in grows to its full size over this many seconds, then holds.
 PUNCH_SECONDS = 0.3
 
+# How long each FFmpeg child may take to stop after the last frame was handed over.
+# The decoder only has to notice that nobody reads it any more, so it gets a short wait.
+# The encoder still has real work left: it holds back its newest frames (to compare them
+# with each other) and then moves the file's index to the front ("faststart"). Jobs run at
+# background priority, so on a busy Mac that took longer than the old 20 seconds, and a
+# finished render was thrown away one second of video before the end (draft 169, 2026-11-28).
+DECODER_STOP_SECONDS = 20
+ENCODER_FINISH_SECONDS = 900
+
 # Where the credit tag sits: the top-left corner, below the apps' top
 # tabs ("Following | For You") and inside the side margin.
 CREDIT_LEFT = SAFE_LEFT
@@ -830,6 +839,27 @@ def encoder_command(audio_path, duration, output_path, frame_rate, encoding, aud
     return command
 
 
+def wait_or_stop(process, seconds):
+    """
+    Wait for a helper program to finish, and stop it by force if it takes too long.
+
+    Args:
+        process (subprocess.Popen): The running program (an FFmpeg decoder or encoder).
+        seconds (float): How long to wait before giving up on it.
+
+    Returns:
+        bool: True when it finished by itself, False when it had to be stopped.
+    """
+    try:
+        process.wait(timeout=seconds)
+        return True
+    except subprocess.TimeoutExpired:
+        # A stuck program must never keep a render job alive for ever.
+        process.kill()
+        process.wait()
+        return False
+
+
 def remove_files(paths):
     """
     Delete temporary files that exist (and ignore ones that don't).
@@ -1192,12 +1222,8 @@ def render_clip_video(clip_path, start, end, words, hook_title, credit_text,
             except (BrokenPipeError, OSError):
                 pass
         decoder.stdout.close()
-        for process in (decoder, encoder):
-            try:
-                process.wait(timeout=20)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
+        wait_or_stop(decoder, DECODER_STOP_SECONDS)
+        wait_or_stop(encoder, ENCODER_FINISH_SECONDS)
         log_file.close()
         remove_files(audio["temporary"])
 

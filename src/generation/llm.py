@@ -47,6 +47,10 @@ class OutOfCreditsError(LLMError):
     """Raised when Anthropic refuses a call because the account has no credits left."""
 
 
+class DailyCapReached(LLMError):
+    """Raised instead of making a paid call once today's spending cap is used up."""
+
+
 # While this file exists the dashboard shows an "out of API credits" banner.
 # Parts of the clip pipeline quietly fall back to free local scoring when an
 # AI call fails, so without this alert an empty balance would go unnoticed.
@@ -55,6 +59,23 @@ CREDIT_ALERT_PATH = os.path.join("cache", "alerts", "out_of_credits.json")
 # Words in Anthropic's error message when the balance is empty
 # ("Your credit balance is too low to access the Anthropic API...").
 CREDIT_ERROR_WORDS = "credit balance"
+
+
+def stop_if_daily_cap_reached():
+    """
+    Refuse a paid call when today's spending cap is used up.
+
+    Raises:
+        DailyCapReached: With the amounts, so logs and job pages say why AI
+                         steps were skipped.
+    """
+    from src.storage.finance import daily_cap_status
+
+    status = daily_cap_status()
+    if status["reached"]:
+        raise DailyCapReached(f"Today's spending cap is reached (${status['spent']:.2f} of "
+                              f"${status['limit']:.2f}): paid calls are paused until midnight UTC. "
+                              "Change jobs.daily_limit_usd in config/dashboard.yaml to raise it.")
 
 
 def is_out_of_credits_message(message):
@@ -239,6 +260,9 @@ class LLMClient:
         self.max_calls = max_calls
         self.use_cache = use_cache
         self.api_client = api_client
+        # The daily spending cap is checked before every REAL paid call. A client that was
+        # handed a ready-made API object (the tests' fake) never pays, so it is not checked.
+        self.checks_daily_cap = api_client is None
         self.pricing = load_pricing()
         self.cost_tracker = cost_tracker
         self.pending_event = None
@@ -290,6 +314,13 @@ class LLMClient:
             self.cache_hits += 1
             print(f"  [{purpose}] Using cached answer — $0.00")
             return saved["text"]
+
+        # 1b. Daily cap: once today's recorded spending reaches the limit in
+        # config/dashboard.yaml, EVERY paid call is paused until the next UTC day,
+        # whoever asks (a browser job, the supervisor or the command line).
+        # Cached answers (above) and dry runs cost nothing, so they still work.
+        if self.checks_daily_cap and not self.dry_run:
+            stop_if_daily_cap_reached()
 
         # 2. Spending guard: refuse to go over the per-run limit.
         if self.calls_made >= self.max_calls:

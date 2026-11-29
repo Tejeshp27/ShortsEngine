@@ -640,3 +640,32 @@ def test_a_long_unbreakable_word_shrinks_to_stay_inside_the_safe_area():
         left, _, right, _ = layer.getbbox()
         safe = layout_check.DEFAULT_SAFE_ZONE
         assert left >= safe["left"] and right <= 1080 - safe["right"]     # the outline included
+
+
+def test_with_several_approved_boxes_the_strongest_face_wins_not_the_first_box():
+    """
+    Regression (draft 166): a tiny drawn face in the FIRST approved box (a game card) must not win
+    over the streamer's real, bigger webcam face that sits in another approved box in more frames.
+    """
+    from src.clips import facecam
+    gta_box = {"left": 0.8726, "top": 0.3903, "right": 1.0, "bottom": 0.6804}
+    valorant_box = {"left": 0.0, "top": 0.0, "right": 0.277, "bottom": 0.274}
+    drawn = {"x": 0.932, "y": 0.44, "w": 0.014, "h": 0.03, "score": 0.9}   # card art: tiny, in 12 of 30 frames
+    real = {"x": 0.077, "y": 0.10, "w": 0.068, "h": 0.12, "score": 0.9}    # the webcam: bigger, in every frame
+    samples = []
+    for number in range(30):
+        faces = [dict(real, x=real["x"] + 0.002 * (number % 3))]
+        if number < 12:
+            faces.append(dict(drawn))
+        samples.append({"time": number * 2.0, "faces": faces})
+    chosen = facecam.find_streamer_face(samples, 0.3, [gta_box, valorant_box])
+    assert chosen is not None and facecam.face_inside(chosen, valorant_box)
+    assert not facecam.face_inside(chosen, gta_box)
+    # With only the first box approved nothing changes: its face is still used.
+    only_first = facecam.find_streamer_face(samples, 0.3, [gta_box])
+    assert only_first is not None and facecam.face_inside(only_first, gta_box)
+    # And when the streamer really is in the first box (a GTA clip), the first box still wins.
+    gta_face = {"x": 0.91, "y": 0.45, "w": 0.045, "h": 0.08, "score": 0.9}
+    gta_samples = [{"time": number * 2.0, "faces": [dict(gta_face)]} for number in range(30)]
+    chosen = facecam.find_streamer_face(gta_samples, 0.3, [gta_box, valorant_box])
+    assert facecam.face_inside(chosen, gta_box)

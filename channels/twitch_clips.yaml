@@ -46,6 +46,8 @@ models:
                                   # Stronger models were stricter and dropped the moments audiences loved.
   clip_judge: "claude-haiku-4-5"  # Phase 10 judge: predicts whether the owner approves a finished clip (src/clips/judge.py);
                                   # reads the transcript, scores, QA results and the contact sheet image (~1 cent per clip)
+  clip_safety: "claude-haiku-4-5" # optional second opinion for the safety filter's hate-speech check
+                                  # (only used when safety.hate_speech_model is true; ~0.1 cent per clip)
 
 # Spending guards for each run.
 llm:
@@ -74,6 +76,9 @@ llm:
 #     permission_note: "Said yes in a Twitch DM"  # how and where they agreed
 #     permission_date: "2026-11-17"               # the day they agreed (YYYY-MM-DD)
 #     permission_proof: "permissions/examplestreamer.png"  # optional: your screenshot (permissions/ is git-ignored)
+#     permission_revoked: true                    # ONLY when they take it back: nothing new of theirs is fetched,
+#     permission_revoked_date: "2026-12-01"       #   rendered or posted any more (the entry stays as a record).
+#     permission_revoked_note: "Asked in a DM"    #   Easiest: python -m src.clips.permissions --channel twitch_clips revoke NAME --note "..."
 #     (webcam position and layout live in streamers/<username>.yaml, made by the
 #      layout-preview command; see the framing: section below)
 #     display_name: "Example Streamer"  # optional: the name used in every hook title (default: the username)
@@ -407,6 +412,36 @@ qa:
   minimum_score: 60           # clips below this QA score (0-100) are rejected (skipped, never regenerated in a loop)
   flag_below: 75              # clips below this are kept but flagged for your review
   min_caption_confidence: 0.6 # captions below this confidence fail the caption check
+
+# Clip supply and duplicates (src/clips/supply.py, src/clips/duplicates.py). The Health page warns
+# before the pool of approved clips runs dry, and the same moment is never uploaded twice.
+supply:
+  posts_per_day: 5            # how many clips this channel posts on a normal day
+  warn_below_days: 2          # warn when the approved, not-yet-posted clips cover fewer days than this
+  duplicate_overlap: 0.5      # same recording: two clips are the same moment when they share this much of the shorter one
+  duplicate_words: 0.6        # any recording: ...or when this share of their three-word phrases match
+
+# Content safety filter (src/clips/safety.py). Runs on every finished clip, before the
+# autopilot judge. A hit never deletes a clip: it stays in your review queue with the reason,
+# and autopilot will not approve it on its own. Everything runs on this computer for free.
+# Check existing drafts by hand: python -m src.clips.safety --channel twitch_clips --waiting
+safety:
+  enabled: true               # run the filter (autopilot never approves an unchecked clip)
+  word_list: "config/safety.yaml"  # editable lists: slurs, hateful phrases, private-message markers
+  hate_speech: false          # true = look for the listed slurs and phrases in everything that was said.
+                              # OFF (owner, 2026-11-29): what a streamer says on their own stream is fine to post
+  hate_speech_model: false    # ALSO ask the cheap model (models.clip_safety); a paid call (~0.1 cent per clip), so off
+  personal_info: true         # read the text on sampled frames: emails, phone numbers, addresses, card numbers,
+                              # IP addresses, private messages (free local text reading, models/ocr, 11 MB)
+  nsfw: false                 # true = score sampled frames for adult content (free local classifier, models/nsfw, 23 MB).
+                              # OFF (owner, 2026-11-29): what a streamer shows on their own stream is fine to post
+  music: true                 # flag music that plays for several seconds (it may be copyrighted)
+  frame_every_seconds: 3      # one frame is read and scored every this many seconds (smaller = slower, more thorough)
+  nsfw_review_at: 0.7         # a frame scoring this or more (0-1) asks you to look (often skin tones or pink light)
+  nsfw_hit_at: 0.9            # a frame scoring this or more counts as a hit
+  music_threshold: 0.5        # a second counts as music at or above this chance from the sound model
+  music_min_seconds: 5        # shorter music (a sting, a jingle) is ignored
+  music_action: review        # review = flag the clip for you | mute = silence those seconds | skip = do not make the clip
 
 # Small edits seen in top clips (src/clips/production.py).
 effects:

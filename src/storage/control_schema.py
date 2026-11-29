@@ -166,6 +166,12 @@ ADDED_COLUMNS = [
     # Which streaming site a clip's streamer is on ("twitch" or "kick").
     # Listed here as well for databases whose clips table is older.
     ("clips", "platform", "TEXT NOT NULL DEFAULT 'twitch'"),
+    # Automatic retries (src/dashboard/retries.py): which try this job is (1 = the
+    # first), which failed job it repeats, and what was decided about retrying it
+    # ("" = not decided, "queued", or "gave up: why").
+    ("jobs", "attempt", "INTEGER NOT NULL DEFAULT 1"),
+    ("jobs", "retry_of", "TEXT NOT NULL DEFAULT ''"),
+    ("jobs", "retry_state", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 # Date-time columns that older versions saved in the computer's local

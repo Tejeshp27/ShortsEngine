@@ -221,6 +221,11 @@ def queue_due_channels(only_channel=None):
                 row = connection.execute("SELECT * FROM clip_automation WHERE channel=?", (channel,)).fetchone()
                 if not row["enabled"] or row["next_check"] > time.time():
                     continue
+                # Backoff: when the last cycles FAILED, wait longer each time before the
+                # next try instead of failing every poll for ever (src/dashboard/retries.py).
+                from src.dashboard.retries import scheduled_wait
+                if scheduled_wait(channel, "clip_pipeline") > 0:
+                    continue
                 connection.execute("UPDATE clip_automation SET next_check=? WHERE channel=?",
                                    (time.time() + settings.automation.poll_seconds, channel))
                 connection.commit()

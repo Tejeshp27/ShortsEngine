@@ -1,0 +1,92 @@
+{# templates/health.html — is everything still running? (src/dashboard/health.py) #}
+{% extends "base.html" %}
+{% block title %}Health{% endblock %}
+{% block content %}
+<h1>Health</h1>
+<p class="note">Everything on this page is read from this computer: nothing paid is called and nothing is changed. Checked {{ report.checked_at.replace('T', ' ')[:19] }} UTC. Limits are in <code>config/runtime.yaml</code>.</p>
+{% if report.status == 'ok' %}<div class="notice subtle"><strong>All checks pass.</strong></div>
+{% else %}<div class="alert" role="alert"><strong>{{ report.alerts|length }} thing{{ '' if report.alerts|length == 1 else 's' }} need{{ 's' if report.alerts|length == 1 else '' }} a look.</strong></div>{% endif %}
+<div class="table-wrap">
+<table>
+<thead><tr><th>Check</th><th>Status</th><th>Now</th><th>What it means</th></tr></thead>
+<tbody>{% for check in report.checks %}<tr>
+<td><strong>{{ check.name }}</strong></td>
+<td>{{ {'ok': '✓ OK', 'warn': '! Look', 'bad': '✗ Problem'}[check.status] }}</td>
+<td>{{ check.summary }}</td>
+<td>{% if not check.accounts %}{{ check.detail }}{% endif %}{% if check.accounts %}<ul>{% for account in check.accounts %}<li>{{ account.text }}</li>{% endfor %}</ul>{% endif %}</td>
+</tr>{% endfor %}</tbody>
+</table>
+</div>
+
+{# Account health monitor (src/analytics/account_health.py): paused channels and open findings. #}
+{% for check in report.checks if check.name == 'Posting' and (check.pauses or check.events) %}
+<h2>Account findings</h2>
+{% for pause in check.pauses %}<div class="alert" role="alert"><strong>Posting is paused for {{ pause.channel }}</strong> since {{ pause.paused_at.replace('T', ' ')[:16] }} UTC. {{ pause.reason }}
+<form class="inline" method="post" action="/health/resume-posting">
+<input type="hidden" name="form_token" value="{{ form_token }}">
+<input type="hidden" name="channel" value="{{ pause.channel }}">
+<button class="btn btn-small">I have checked the platform: resume posting</button>
+</form></div>{% endfor %}
+{% if check.events %}<div class="table-wrap">
+<table>
+<thead><tr><th>Found (UTC)</th><th>Channel</th><th>Platform</th><th>What</th><th>Video</th><th>Detail</th></tr></thead>
+<tbody>{% for event in check.events %}<tr>
+<td>{{ event.found_at.replace('T', ' ')[:16] }}</td>
+<td>{{ event.channel }}</td>
+<td>{{ event.platform }}</td>
+<td>{{ event.kind.replace('_', ' ') }}</td>
+<td>{% if event.video_id %}<a href="/video/{{ event.video_id }}">video {{ event.video_id }}</a>{% else %}—{% endif %}</td>
+<td>{{ event.detail }}</td>
+</tr>{% endfor %}</tbody>
+</table>
+</div>{% endif %}
+{% endfor %}
+
+{# The permission tracker (src/clips/permissions.py): the record is the channel YAML. #}
+{% for check in report.checks if check.name == 'Permissions' and check.rows %}
+<h2>Streamer permissions</h2>
+<p class="note">The record lives in the channel YAML. A streamer marked <strong>revoked</strong> is switched off everywhere: nothing new is fetched, rendered or posted. To revoke: <code>python -m src.clips.permissions --channel NAME revoke STREAMER --note "how you were told"</code>.</p>
+<div class="table-wrap">
+<table>
+<thead><tr><th>Streamer</th><th>Platform</th><th>Status</th><th>Granted</th><th>Proof note</th><th>Proof file</th><th>Waiting</th><th>Approved</th><th>Posted</th></tr></thead>
+<tbody>{% for row in check.rows %}<tr>
+<td><strong>{{ row.display_name }}</strong><br><span class="note">{{ row.username }}</span></td>
+<td>{{ row.platform }}</td>
+<td>{% if row.status == 'revoked' %}<strong>✗ revoked</strong>{% if row.revoked_date %} {{ row.revoked_date }}{% endif %}{% if row.revoked_note %}<br><span class="note">{{ row.revoked_note }}</span>{% endif %}{% elif row.status == 'active' %}✓ active{% else %}switched off{% endif %}</td>
+<td>{{ row.granted }}</td>
+<td>{{ row.note }}</td>
+<td>{% if row.proof_exists %}✓ on file{% elif row.proof %}✗ file missing{% else %}—{% endif %}</td>
+<td>{{ row.waiting }}</td>
+<td>{{ row.approved }}</td>
+<td>{{ row.posted }}</td>
+</tr>{% endfor %}</tbody>
+</table>
+</div>
+{% endfor %}
+
+<h2>Jobs that failed or were interrupted</h2>
+<p class="note">Free, repeat-safe jobs (re-cutting a clip, finding clips, collecting statistics) are retried automatically with a growing wait. Posting and paid jobs are never repeated automatically.</p>
+{% if problem_jobs %}<div class="table-wrap">
+<table>
+<thead><tr><th>When (UTC)</th><th>Job</th><th>Try</th><th>Result</th><th>Retry</th><th>Error</th></tr></thead>
+<tbody>{% for job in problem_jobs %}<tr>
+<td>{{ job.updated_at.replace('T', ' ')[:16] }}</td>
+<td><a href="/jobs/{{ job.id }}">{{ job.kind.replace('_', ' ') }}</a> · {{ job.channel }}</td>
+<td>{{ job.attempt }}</td>
+<td>{{ job.status }}</td>
+<td>{{ job.retry_state or 'not retried' }}</td>
+<td>{{ job.error[:160] }}</td>
+</tr>{% endfor %}</tbody>
+</table>
+</div>{% else %}<div class="panel empty">No job has failed.</div>{% endif %}
+
+<h2>Daily database backups</h2>
+{% if backups %}<div class="table-wrap">
+<table>
+<thead><tr><th>File</th><th>Size</th></tr></thead>
+<tbody>{% for backup in backups %}<tr><td>{{ backup.name }}</td><td>{{ backup.megabytes }} MB</td></tr>{% endfor %}</tbody>
+</table>
+</div>
+<p class="note">To restore: stop the dashboard and the supervisor, then copy one of these files over <code>shortsengine.db</code>.</p>
+{% else %}<div class="panel empty">No daily backup yet. The supervisor makes the first one within a day.</div>{% endif %}
+{% endblock %}

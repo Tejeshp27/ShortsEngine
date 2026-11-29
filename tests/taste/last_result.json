@@ -1,0 +1,54 @@
+{
+ "ran_at": "2026-11-29T07:03:45+00:00",
+ "source": "saved",
+ "sample": false,
+ "fingerprint": "0527f9df3646",
+ "decisions": 37,
+ "owner_approved": 9,
+ "judged": 37,
+ "unanswered": [],
+ "agreement": 0.7567567567567568,
+ "approve_threshold": 0.8,
+ "precision": 1.0,
+ "would_approve": 1,
+ "table": [
+  {
+   "threshold": 0.6,
+   "passing": 16,
+   "owner_approved": 8,
+   "precision": 0.5
+  },
+  {
+   "threshold": 0.7,
+   "passing": 16,
+   "owner_approved": 8,
+   "precision": 0.5
+  },
+  {
+   "threshold": 0.8,
+   "passing": 1,
+   "owner_approved": 1,
+   "precision": 1.0
+  },
+  {
+   "threshold": 0.9,
+   "passing": 0,
+   "owner_approved": 0,
+   "precision": null
+  }
+ ],
+ "scoring": {
+  "highlight_score": {
+   "pairs": 252,
+   "share": 0.5813492063492064,
+   "approved_mean": 85.6,
+   "rejected_mean": 85.4
+  },
+  "qa_score": {
+   "pairs": 21,
+   "share": 0.3333333333333333,
+   "approved_mean": 97.8,
+   "rejected_mean": 100.0
+  }
+ }
+}

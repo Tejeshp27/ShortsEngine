@@ -29,13 +29,20 @@ def ready_config(**autopilot_options):
     return config
 
 
+CLEAR_SAFETY = {"status": "clear", "problems": [], "checks": [
+    {"name": "hate_speech", "status": "clear", "detail": "", "evidence": []},
+    {"name": "personal_info", "status": "clear", "detail": "", "evidence": []},
+    {"name": "music", "status": "clear", "detail": "", "evidence": []},
+    {"name": "nsfw", "status": "clear", "detail": "", "evidence": []}]}
+
+
 def make_clip_ready(video_id, root):
-    """Give the test clip a video file, a passed quality gate and recorded value added."""
+    """Give the test clip a video file, a passed quality gate, a clean safety check and recorded value added."""
     path = root / "output" / "videos" / "twitch_clips" / f"clip{video_id}.mp4"
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(b"video")
     decision = {"output": {"value_added": ["context line on screen", "word-by-word captions"]},
-                "framing": {"check_passed": True, "needs_review": []}}
+                "framing": {"check_passed": True, "needs_review": []}, "safety": CLEAR_SAFETY}
     execute("UPDATE videos SET video_path=? WHERE id=?", (str(path), video_id))
     execute("UPDATE clips SET quality_json=?, decision_json=?, platform='twitch' WHERE video_id=?",
             (json.dumps({"passed": True, "warnings": []}), json.dumps(decision), video_id))

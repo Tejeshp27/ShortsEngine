@@ -20,7 +20,7 @@
 
 from datetime import date
 
-from typing import Literal
+from typing import Literal, Optional
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
@@ -67,6 +67,11 @@ class ApprovedStreamer(BaseModel):
         permission_note: How and where they agreed, e.g. "Said yes in a Twitch DM".
         permission_date: The day they agreed.
         permission_proof: Optional path to your screenshot of the agreement.
+        permission_revoked: True once the streamer took their permission back. From
+                      then on nothing new is fetched, recorded, rendered or posted
+                      for them (the entry stays in the file as a record).
+        permission_revoked_date: The day they took it back (optional).
+        permission_revoked_note: How you were told, e.g. "Asked in a DM to stop" (optional).
         display_name: The name viewers know them by, used in every hook title
                       (e.g. "Kai Cenat"); empty uses the username.
     """
@@ -76,6 +81,9 @@ class ApprovedStreamer(BaseModel):
     permission_note: str = Field(min_length=5, max_length=500)
     permission_date: date
     permission_proof: str = ""
+    permission_revoked: bool = False
+    permission_revoked_date: Optional[date] = None
+    permission_revoked_note: str = Field(default="", max_length=500)
     enabled: bool = True
     recording_directory: str = ""
     display_name: str = Field(default="", max_length=40)
@@ -526,6 +534,59 @@ class QASettings(BaseModel):
     min_caption_confidence: float = Field(default=0.6, ge=0, le=1)
 
 
+class SafetySettings(BaseModel):
+    """
+    The content safety filter (src/clips/safety.py). It runs on every finished clip
+    before the autopilot judge; a hit keeps the clip in the owner's review queue.
+
+    enabled: Run the filter. Autopilot never approves a clip the filter has not checked.
+    word_list: The editable lists of slurs, phrases and private-message markers.
+    hate_speech: Look for listed slurs and hateful phrases in the clip's words.
+    hate_speech_model: Also ask the cheap AI model (`models.clip_safety`); a paid call, so off by default.
+    personal_info: Read the text on sampled frames and look for emails, phone numbers,
+        addresses, card numbers, IP addresses and private messages.
+    nsfw: Score sampled frames with the local adult-content classifier.
+    music: Flag music that plays for several seconds in a row (it may be copyrighted).
+    frame_every_seconds: Gap between the frames that are read and scored.
+    nsfw_review_at: A frame at or above this score (0-1) asks for a review ("please look").
+    nsfw_hit_at: A frame at or above this score counts as a hit.
+    music_threshold: A second counts as music at or above this chance (0-1) from the sound model.
+    music_min_seconds: Music shorter than this is ignored (stings, jingles).
+    music_action: What to do with a clip that has such music: "review" (flag it for the owner),
+        "mute" (silence those seconds in the clip) or "skip" (do not make the clip; the reason is logged).
+    """
+    enabled: bool = False
+    word_list: str = "config/safety.yaml"
+    hate_speech: bool = True
+    hate_speech_model: bool = False
+    personal_info: bool = True
+    nsfw: bool = True
+    music: bool = True
+    frame_every_seconds: float = Field(default=3.0, ge=0.5, le=30)
+    nsfw_review_at: float = Field(default=0.7, ge=0, le=1)
+    nsfw_hit_at: float = Field(default=0.9, ge=0, le=1)
+    music_threshold: float = Field(default=0.5, ge=0.05, le=1)
+    music_min_seconds: float = Field(default=5.0, ge=1, le=120)
+    music_action: str = Field(default="review", pattern=r"^(review|mute|skip)$")
+
+
+class SupplySettings(BaseModel):
+    """
+    The clip pool warning (src/clips/supply.py): is there enough to post?
+
+    posts_per_day: How many clips this channel posts on a normal day.
+    warn_below_days: Warn when the clips that are approved and ready cover fewer days than this.
+    duplicate_overlap: Two clips cut from the same recording count as the same moment when
+        they share at least this share (0-1) of the shorter clip's time.
+    duplicate_words: Two clips count as the same moment when at least this share (0-1) of
+        their three-word phrases match (catches the same words from another recording).
+    """
+    posts_per_day: float = Field(default=5, gt=0, le=100)
+    warn_below_days: float = Field(default=2, ge=0, le=30)
+    duplicate_overlap: float = Field(default=0.5, gt=0, le=1)
+    duplicate_words: float = Field(default=0.6, gt=0, le=1)
+
+
 class HookTitleSettings(BaseModel):
     """Validate opening title duration, size, word limit and optional model generation; missing YAML uses defaults.
 
@@ -578,6 +639,8 @@ class ClipChannelSettings(BaseModel):
     trimming: TrimSettings = TrimSettings(enabled=False)
     titles: TitleSettings = TitleSettings()
     qa: QASettings = QASettings()
+    safety: SafetySettings = SafetySettings()
+    supply: SupplySettings = SupplySettings()
     effects: EffectSettings = EffectSettings()
     packaging: PackagingSettings = PackagingSettings()
 
@@ -675,7 +738,8 @@ def load_clip_settings(config):
     sections = {}
     known_sections = ["streamers", "clips", "discovery", "transcription", "layout", "encoding",
                       "audio", "bleep", "source", "captions", "hook_title", "credit", "analysis", "automation",
-                      "live_recording", "framing", "ranking", "trimming", "titles", "qa", "effects", "packaging"]
+                      "live_recording", "framing", "ranking", "trimming", "titles", "qa", "effects", "packaging",
+                      "safety", "supply"]
     for key in known_sections:
         if config.get(key) is not None:
             sections[key] = config[key]
@@ -689,6 +753,12 @@ def load_clip_settings(config):
         raise ValueError("clips.moment_min_seconds must be smaller than clips.moment_max_seconds.")
     check_permission_dates(settings.streamers)
     check_no_repeats(settings.streamers)
+    # A streamer who took their permission back counts as switched off everywhere. Every
+    # place that fetches, records or posts already skips streamers with enabled=False, so
+    # setting it here means no place can forget the revoked flag.
+    for streamer in settings.streamers:
+        if streamer.permission_revoked:
+            streamer.enabled = False
     expected_weights = {"entertainment", "hook", "audience", "clarity", "audio", "visual"}
     if set(settings.analysis.weights) != expected_weights:
         raise ValueError("analysis.weights must contain entertainment, hook, audience, clarity, audio and visual.")
@@ -763,6 +833,13 @@ def find_approved_streamer(settings, username, channel_key="twitch_clips", platf
     for streamer in settings.streamers:
         if streamer.username.lower() != wanted:
             continue
+        if streamer.permission_revoked and (platform is None or streamer.platform == platform):
+            # Checked here as well as in load_clip_settings(), with its own clear message.
+            when = f" on {streamer.permission_revoked_date}" if streamer.permission_revoked_date else ""
+            raise StreamerNotApproved(
+                f"'{username}' took their permission back{when}, so nothing of theirs may be fetched, "
+                f"rendered or posted (permission_revoked in channels/{channel_key}.yaml)."
+            )
         if streamer.enabled and (platform is None or streamer.platform == platform):
             return streamer
     where = ""

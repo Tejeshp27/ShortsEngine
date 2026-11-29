@@ -299,6 +299,10 @@ def queue_autopilot_jobs():
                 payload = {"clips": len(waiting)}
             if not kind:
                 continue
+            # Backoff after failed runs: wait longer each time (src/dashboard/retries.py).
+            from src.dashboard.retries import scheduled_wait
+            if scheduled_wait(channel, kind) > 0:
+                continue
             job_id, created = jobs.enqueue_job(channel, kind, payload, False, uuid.uuid4().hex)
             if created:
                 jobs.launch_job(job_id)
@@ -334,6 +338,13 @@ def tick(publishing=False):
         jobs = queue_due_channels()
         jobs.extend(queue_autopilot_jobs())
     live = manage_live_channels()
+    # Housekeeping that is due: retries for failed jobs, the daily database backup,
+    # tidying old renders (src/clips/maintenance.py). It reports instead of raising.
+    from src.clips.maintenance import run_due_maintenance
+    maintenance = run_due_maintenance(busy=status["active_jobs"] > 0 or publishing, root=ROOT)
+    jobs.extend(maintenance.get("retries", []))
+    if len(maintenance) > 1 or maintenance["errors"]:
+        event("maintenance", **maintenance)
     status.update({"pid": os.getpid(), "updated_at": time.time(), "alive": True,
                    "low_disk": low_disk, "free_gb": round(free, 2), "new_jobs": jobs,
                    "publishing_check_running": publishing, "live_recording": live})

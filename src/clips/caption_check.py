@@ -132,17 +132,35 @@ def find_repeat_loops(words, max_repeats=2):
     return remove
 
 
+# Marks Whisper adds that must not be drawn as captions:
+#   music notes around sung words ("outside♪♪"): the caption font has no such
+#     character, so they showed as empty boxes (draft 171);
+#   double quote marks around something read aloud ('"Give', 'something."'):
+#     captions show one to three words at a time, so half a pair of quote marks
+#     looks like a typing mistake (drafts 160 and 170). Apostrophes are kept.
+SYMBOLS_NOT_DRAWN = "♪♫♬♩\"“”„«»"
+
+
 def tidy_word(word):
     """
-    Remove leftover joining dashes Whisper puts between speakers ("party.-", "this?-").
+    Remove marks that must not be drawn: joining dashes Whisper puts between
+    speakers ("party.-", "this?-"), music notes and double quote marks.
 
     Args:
         word (dict): A timed word.
 
     Returns:
-        dict: A copy with tidy text (unchanged when nothing needed fixing).
+        dict: A copy with tidy text (unchanged when nothing needed fixing). The
+              text can end up empty (a word that was only notes); the caller
+              leaves such a word out.
+
+    Example:
+        "outside♪♪" → "outside";  '"Give' → "Give";  'something."' → "something."
     """
-    text = re.sub(r"(?<=[.!?,])[-–—]+$", "", word["word"])
+    text = word["word"]
+    for symbol in SYMBOLS_NOT_DRAWN:
+        text = text.replace(symbol, "")
+    text = re.sub(r"(?<=[.!?,])[-–—]+$", "", text)
     text = re.sub(r"^[-–—]+(?=\w)", "", text)
     text = re.sub(r"[-–—]+$", "", text) if len(text) > 1 else text
     if text == word["word"]:
@@ -190,6 +208,7 @@ def check_captions(words, sounds, sound_offset=0.0):
     removed_hallucinations = 0
     removed_unheard = 0
     removed_repeats = 0
+    removed_symbols = 0
     shortened = 0
     unheard_run = []
     for index, word in enumerate(words):
@@ -211,7 +230,12 @@ def check_captions(words, sounds, sound_offset=0.0):
         else:
             removed_unheard += len(unheard_run)
         unheard_run = []
-        word, was_shortened = shorten_long_word(tidy_word(word))
+        word = tidy_word(word)
+        if not plain(word["word"]):
+            # Nothing sayable is left (the word was only music notes or quote marks).
+            removed_symbols += 1
+            continue
+        word, was_shortened = shorten_long_word(word)
         if was_shortened:
             shortened += 1
         kept.append(word)
@@ -233,6 +257,9 @@ def check_captions(words, sounds, sound_offset=0.0):
         notes.append(f"removed {removed_unheard} word(s) where no speech was heard")
     if shortened:
         notes.append(f"shortened {shortened} stretched word time(s) so captions do not linger")
+    if removed_symbols:
+        # Not counted against the confidence: nothing that was said went missing.
+        notes.append(f"left out {removed_symbols} caption(s) that were only symbols (music notes, quote marks)")
     report = {"words_in": len(words), "words_out": len(kept), "removed_hallucinations": removed_hallucinations,
               "removed_repeats": removed_repeats, "removed_unheard": removed_unheard,
               "shortened_words": shortened, "confidence": round(max(0.0, confidence), 2), "notes": notes}

@@ -239,6 +239,7 @@ def apply_bleeps(samples, spans, tone_hz, volume, sample_rate=SAMPLE_RATE):
     Args:
         samples (numpy.ndarray): Shape (samples, channels), from read_samples().
         spans (list[dict]): [{"start": s, "end": s}, ...] from profanity.bleep_spans().
+            A span with "mute": True is silenced with no beep at all.
         tone_hz (int): The beep's pitch, e.g. 1000.
         volume (float): Beep loudness compared with the replaced voice.
         sample_rate (int): Samples per second.
@@ -257,7 +258,10 @@ def apply_bleeps(samples, spans, tone_hz, volume, sample_rate=SAMPLE_RATE):
             continue
         original = samples[first:last]
         speech_rms = float(np.sqrt(np.mean(original ** 2)))
-        amplitude = beep_amplitude(speech_rms, volume)
+        # A span marked "mute" is silenced without a beep whatever the bleep volume is
+        # (the safety filter mutes music this way; see safety.music_mute_spans).
+        span_volume = 0.0 if span.get("mute") else volume
+        amplitude = beep_amplitude(speech_rms, span_volume)
         if amplitude > 0:
             levels.append(round(20 * math.log10(amplitude), 1))
         else:

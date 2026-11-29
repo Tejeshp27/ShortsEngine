@@ -90,3 +90,17 @@ def test_missing_model_keeps_every_word(monkeypatch):
     words = [{"word": "hi", "start": 0, "end": 1}]
     marked, note = speaker_filter.mark_speakers(words, "v.mp4", 0, 5, "twitch", "kai", 0.6)
     assert marked == words and "unavailable" in note
+
+
+def test_a_label_tail_with_a_joining_dash_is_removed():
+    """
+    Regression (drafts 139, 147, 169 on 2026-11-29): Whisper glued a speaker-change dash onto the
+    end of a sound label, so "mumbling)-", "creaks)-" and "chatter]-" were shown as captions.
+    """
+    words = [{"word": w} for w in ["That", "was", "pretty", "good.", "mumbling)-", "Yo,", "creaks)-",
+                                   "chatter]-", "-(door", "slams)-", "right?", "-[music", "playing]", "Okay."]]
+    kept = [w["word"] for w in remove_sound_labels(words)]
+    assert kept == ["That", "was", "pretty", "good.", "Yo,", "right?", "Okay."]
+    # Ordinary words with a joining dash are still kept for the caption check to tidy.
+    spoken = [{"word": w} for w in ["party.-", "-Yeah", "well-known"]]
+    assert [w["word"] for w in remove_sound_labels(spoken)] == ["party.-", "-Yeah", "well-known"]

@@ -392,7 +392,7 @@ def value_added_list(signals, hook_text, caption_words, layout, trim, spans, pun
     return added
 
 
-def write_qa_file(video_path, qa_record, layout_report, value_added, credit):
+def write_qa_file(video_path, qa_record, layout_report, value_added, credit, safety_record=None):
     """
     Save the quality-gate results next to the video as <video>.qa.json.
 
@@ -402,6 +402,7 @@ def write_qa_file(video_path, qa_record, layout_report, value_added, credit):
         layout_report (dict): From layout_check.check_layout().
         value_added (list[str]): From value_added_list().
         credit (dict): {"text", "in_caption"}.
+        safety_record (dict or None): From safety.run_safety_checks() (None = filter off).
 
     Returns:
         str: The written path.
@@ -411,6 +412,8 @@ def write_qa_file(video_path, qa_record, layout_report, value_added, credit):
     for key in ("passed", "problems", "checks", "frames", "face_timeline"):
         layout_part[key] = layout_report.get(key)
     record = {"qa": qa_record, "layout": layout_part, "value_added": value_added, "credit": credit}
+    if safety_record:
+        record["safety"] = safety_record
     with open(path, "w", encoding="utf-8") as handle:
         json.dump(record, handle, indent=2, ensure_ascii=False, default=str)
     return path
@@ -443,6 +446,61 @@ def layout_record(layout, layout_report, video_path):
             "contact_sheet": contact_sheet_path(video_path)}
 
 
+def run_safety_filter(config, settings, clip, source, start, end, words, sounds, trim):
+    """
+    Run the content safety filter for a clip that is about to be rendered.
+
+    Args:
+        config (dict): Channel YAML (for the optional AI second opinion's model name).
+        settings (ClipChannelSettings): Checked settings (its `safety` section).
+        clip (dict): The clip row.
+        source (str): The footage the clip is cut from.
+        start (float): The clip's start in the source, after trimming.
+        end (float): The clip's end.
+        words (list[dict]): The source's timed words (every voice).
+        sounds (list[dict]): Per-second sound chances for the source.
+        trim (dict): From trimming.plan_trim() (its kept "ranges").
+
+    Returns:
+        tuple: (safety record, mute spans). The record is {} when the filter is
+               off. Mute spans ({"start", "end", "mute": True}, in the finished
+               clip's seconds) are only filled for `safety.music_action: mute`.
+
+    Raises:
+        QARejected: For `safety.music_action: skip` when the clip has music.
+                    The reason is saved first, so nothing disappears silently.
+    """
+    from src.clips import safety
+    from src.clips.decisions import save_part
+    from src.clips.qa import QARejected
+
+    if not settings.safety.enabled:
+        return {}, []
+    record = safety.run_safety_checks(source, start, end, words_in(words, start, end), sounds, settings.safety,
+                                      None, (config.get("models") or {}).get("clip_safety", ""))
+    music = None
+    for check in record["checks"]:
+        if check["name"] == "music" and check["status"] in safety.REVIEW_STATUSES:
+            music = check
+    if music is None or settings.safety.music_action == "review":
+        return record, []
+    if settings.safety.music_action == "skip":
+        save_part(clip["id"], "safety", record)
+        raise QARejected("Skipped by the safety filter (safety.music_action: skip): " + music["detail"])
+    # "mute": silence the music in the finished clip. The check then counts as handled.
+    spans = []
+    for span in safety.music_mute_spans(record, start, trim["ranges"]):
+        spans.append(dict(span, mute=True))
+    seconds = 0.0
+    for span in spans:
+        seconds += span["end"] - span["start"]
+    music["status"] = "clear"
+    music["detail"] = f"Music was muted for {seconds:.0f} s of the clip (safety.music_action: mute)."
+    record["problems"] = safety.review_reasons(record)
+    record["status"] = "review" if record["problems"] else "clear"
+    return record, spans
+
+
 def produce_clip(config, settings, clip, moment, words, video_path, notes_path):
     """
     Make one finished clip with the new editing path; save it and its records.
@@ -464,6 +522,7 @@ def produce_clip(config, settings, clip, moment, words, video_path, notes_path):
         ValueError: When the technical gate fails (as before).
     """
     from src.clips import facecam as facecam_module
+    from src.clips import safety as safety_module
     from src.clips.caption_check import check_captions
     from src.clips.decisions import save_part, write_decision_file
     from src.clips.editing import cut_and_join, remap_words
@@ -542,6 +601,11 @@ def produce_clip(config, settings, clip, moment, words, video_path, notes_path):
                                              details["height"], clip["streamer"], settings,
                                              metadata.get("layout_override"))
 
+    # 5b. Content safety filter (safety.py): slurs, personal information on screen, music and
+    # adult pictures. It looks at the footage the clip is cut from (full size, so small text is
+    # readable) and at every voice's words, before the render because music can change the render.
+    safety_record, mute_spans = run_safety_filter(config, settings, clip, source, start, end, words, sounds, trim)
+
     # 6. Render (to a temporary name), then check the layout on the finished frames.
     hook_text = metadata.get("hook_text") or moment["hook_title"]
     temporary_path = os.path.splitext(video_path)[0] + ".rendering.mp4"
@@ -555,7 +619,7 @@ def produce_clip(config, settings, clip, moment, words, video_path, notes_path):
         punch = punch_settings(payoff, start, trim["ranges"], render_end - render_start, settings.effects)
         render_info = render_clip_video(render_source, render_start, render_end, caption_words, hook_text,
                                         clip["credit_text"], settings, temporary_path, layout=layout,
-                                        bleep_spans=spans, sound_labels=labels, punch=punch)
+                                        bleep_spans=spans + mute_spans, sound_labels=labels, punch=punch)
         final_seconds = render_end - render_start
         layout_report = check_rendered_layout(temporary_path, render_source, render_start, layout, details,
                                               final_seconds, settings, temporary_sheet)
@@ -568,13 +632,15 @@ def produce_clip(config, settings, clip, moment, words, video_path, notes_path):
         caption = publishing_caption(clip, moment["hook_title"], config.get("publishing", {}).get("hashtags", []))
         qa = evaluate(temporary_path, export_report, render_info, layout_report, signals, caption_report,
                       shown_words, trim_for_qa, titles, final_seconds, profile, settings.qa,
-                      post_caption=caption, credit_text=clip["credit_text"])
+                      post_caption=caption, credit_text=clip["credit_text"], safety_record=safety_record)
     finally:
         if cleanup and os.path.exists(cleanup):
             os.remove(cleanup)
 
     # 7. Record everything, whatever the result.
     needs_review = list(layout["needs_review"]) + list(layout_report["problems"])
+    # A safety hit never rejects the clip: it goes to the owner with the reason written on it.
+    needs_review += safety_module.review_reasons(safety_record)
     report = dict(export_report)
     report["render"] = render_info
     report["render"]["path"] = video_path
@@ -583,6 +649,9 @@ def produce_clip(config, settings, clip, moment, words, video_path, notes_path):
     report["qa"] = {"score": qa["score"], "passed": qa["passed"], "flagged": qa["flagged"],
                     "critical_failures": qa["critical_failures"]}
     report["needs_review"] = needs_review
+    if safety_record:
+        report["safety"] = safety_record["status"]
+        save_part(clip["id"], "safety", safety_record)
     for reason in needs_review:
         # A warning also stops automatic approval (automation.py approves only warning-free clips).
         report["warnings"].append("Needs review: " + reason)
@@ -623,7 +692,7 @@ def produce_clip(config, settings, clip, moment, words, video_path, notes_path):
     write_decision_file(video_path, record)
     write_qa_file(video_path, qa_record, layout_report, value_added,
                   {"text": clip["credit_text"], "in_caption": clip["credit_text"] in caption,
-                   "on_screen": settings.credit.enabled})
+                   "on_screen": settings.credit.enabled}, safety_record)
     caption = publishing_caption(get_clip(clip["id"]), moment["hook_title"],
                                  config.get("publishing", {}).get("hashtags", []))
     notes_moment = dict(moment)

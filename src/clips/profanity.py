@@ -93,6 +93,28 @@ def load_word_list(path):
 
     with open(path, "r", encoding="utf-8") as file:
         data = yaml.safe_load(file) or {}
+    word_list = build_word_list(data)
+    if not word_list["whole"] and not word_list["inside"]:
+        raise ValueError(f"The profanity list {path} has no words.")
+
+    _loaded_lists[cache_key] = word_list
+    return word_list
+
+
+def build_word_list(data):
+    """
+    Prepare a word list for matching from already-read YAML data.
+
+    The content safety filter (src/clips/safety.py) keeps its own lists in
+    the same format and uses this to get the same matching rules.
+
+    Args:
+        data (dict): {"words": [...], "match_inside": [...], "allow": [...], "suffixes": [...]}
+                     (every key is optional).
+
+    Returns:
+        dict: The same shape load_word_list() returns.
+    """
     suffixes = []
     for suffix in data.get("suffixes", []):
         suffixes.append(re.escape(str(suffix).lower()))
@@ -112,10 +134,6 @@ def load_word_list(path):
         add_plain_forms(word_list["forms"], root, data.get("suffixes", []))
     for allowed in data.get("allow", []):
         word_list["allow"].add(str(allowed).lower())
-    if not word_list["whole"] and not word_list["inside"]:
-        raise ValueError(f"The profanity list {path} has no words.")
-
-    _loaded_lists[cache_key] = word_list
     return word_list
 
 

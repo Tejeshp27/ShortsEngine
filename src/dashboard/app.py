@@ -120,6 +120,21 @@ def autopilot_alert_list():
 
 
 templates.env.globals["autopilot_alerts"] = autopilot_alert_list
+
+
+def health_banner_alerts():
+    """
+    Give the health warnings for the banner on every page (see src/dashboard/health.py).
+
+    Returns:
+        list[dict]: Checks that need a look ({"name", "status", "summary", "detail"});
+                    [] when everything is fine.
+    """
+    from src.dashboard.health import banner_alerts
+    return banner_alerts()
+
+
+templates.env.globals["health_alerts"] = health_banner_alerts
 templates.env.globals["review_reason_config"] = review_reason_config
 templates.env.globals["pending_review_edits"] = pending_review_edits
 
@@ -705,6 +720,60 @@ SAVED_MESSAGES = {
 }
 
 
+def post_text_checks(video, clip):
+    """
+    Check a clip's post text against the rules of every platform it goes to.
+
+    Args:
+        video (dict): The video row.
+        clip (dict): Its clips row.
+
+    Returns:
+        list[dict]: One entry per platform with "platform", "errors" and "warnings"
+                    (see src/clips/post_text.py); [] when the settings cannot be read.
+    """
+    from src.clips.post_text import post_text_report
+    from src.dashboard.settings import channel_config
+
+    try:
+        config = channel_config(video["channel"])
+        return post_text_report(dict(video), dict(clip), config, clip_posting_destinations(video))
+    except ValueError:
+        return []
+
+
+def player_time_offset(clip, edit):
+    """
+    Work out how the video player's clock lines up with the saved footage's clock.
+
+    The time boxes on the clip page count seconds in the SAVED FOOTAGE (the clip row's
+    start_seconds / end_seconds). The decision log's times can count from the start of the
+    whole recording instead: the footage is cut down to a short excerpt after the first
+    render, and the log is not rewritten. So the log is only used for how much quiet was
+    trimmed off the start, which is the same on both clocks.
+
+    Args:
+        clip (dict): The clips row.
+        edit (dict): The "edit" part of the clip's decision log.
+
+    Returns:
+        float or None: Seconds to add to the player's time to get the time in the saved
+                       footage. None when pauses were cut out of the clip (the two clocks
+                       then do not run side by side) or the times are not known.
+
+    Example:
+        The clip starts at 30.5 s of the saved footage and 1.5 s of quiet was trimmed:
+        the player's 0:00 is 32.0 s of the footage, so this returns 32.0.
+    """
+    if edit.get("cuts") != 0 or edit.get("final_start") is None or clip.get("start_seconds") is None:
+        return None
+    chosen_start = edit.get("chosen_start")
+    if chosen_start is None:
+        chosen_start = edit["final_start"]
+    trimmed_from_start = edit["final_start"] - chosen_start
+    return round(clip["start_seconds"] + trimmed_from_start, 2)
+
+
 def clip_page_values(request, video, clip, clip_decision):
     """
     Work out the extra values only the clip review page (clip_detail.html) shows.
@@ -718,17 +787,18 @@ def clip_page_values(request, video, clip, clip_decision):
     Returns:
         dict: "queue" (position, previous/next), "saved_message", "active_job_id",
               "on_screen_text", "clip_seconds" (finished length or None),
-              "title_ideas" (other titles the title step considered) and
+              "title_ideas" (other titles the title step considered),
               "player_offset": seconds to add to the player's time to get the time
               in the saved footage, or None when pauses were cut out of the clip
-              (then the two clocks do not run side by side).
+              (then the two clocks do not run side by side), and
+              "safety": the content safety filter's record ({} = never checked) and
+              "same_moment": other live videos that show the same moment.
     """
+    from src.clips.duplicates import similar_videos
     from src.clips.maker import on_screen_text
 
     edit = clip_decision.get("edit") or {}
-    player_offset = None
-    if edit.get("cuts") == 0 and edit.get("final_start") is not None:
-        player_offset = edit["final_start"]
+    player_offset = player_time_offset(clip, edit)
     ideas = []
     for idea in (clip_decision.get("titles") or {}).get("title_candidates", {}).get("youtube", []):
         text = str(idea.get("text") or "").strip()
@@ -742,6 +812,12 @@ def clip_page_values(request, video, clip, clip_decision):
         "clip_seconds": edit.get("final_seconds"),
         "title_ideas": ideas,
         "player_offset": player_offset,
+        # The content safety filter's four checks (src/clips/safety.py); {} = never checked.
+        "safety": clip_decision.get("safety") or {},
+        # Other waiting/approved/posted videos of the same moment (src/clips/duplicates.py).
+        "same_moment": similar_videos(video["id"]),
+        # The title/caption checked against each platform's rules (src/clips/post_text.py).
+        "post_text_checks": post_text_checks(video, clip),
     }
 
 
@@ -991,6 +1067,7 @@ def analytics_page(request: Request, channel: str = None):
     Add ?channel=news to the address to show one channel only.
     """
     summary = get_metrics_summary(channel=channel)
+    posting_times = posting_time_reports(channel)
 
     # The longest bar belongs to the video with the most views; the
     # others are drawn in proportion to it.
@@ -1013,7 +1090,32 @@ def analytics_page(request: Request, channel: str = None):
             "date": (item["created_at"] or "")[:10],
         })
 
-    return render_page(request, "analytics.html", {"rows": rows})
+    return render_page(request, "analytics.html", {"rows": rows, "posting_times": posting_times})
+
+
+def posting_time_reports(channel=None):
+    """
+    Build the posting-time suggestions for the Analytics page (src/analytics/posting_times.py).
+
+    Args:
+        channel (str or None): Only this channel; None = every channel that has a schedule.
+
+    Returns:
+        list[dict]: One report per channel; channels whose settings cannot be read are skipped.
+                    These are suggestions only: nothing here changes a setting.
+    """
+    from src.analytics.posting_times import suggest
+    from src.dashboard.settings import channel_config, list_channels
+
+    reports = []
+    for item in list_channels():
+        if channel and item["key"] != channel:
+            continue
+        try:
+            reports.append(suggest(item["key"], channel_config(item["key"])))
+        except (ValueError, KeyError):
+            continue
+    return reports
 
 
 # ---------------------------------------------------------------------------
@@ -1081,6 +1183,10 @@ def create_app():
     app.include_router(clip_router)
     from src.dashboard.acceptance_routes import router as acceptance_router
     app.include_router(acceptance_router)
+    from src.dashboard.health_routes import router as health_router
+    app.include_router(health_router)
+    from src.dashboard.review_routes import router as review_router
+    app.include_router(review_router)
     app.add_exception_handler(ValueError, input_error_page)
     app.add_exception_handler(sqlite3.IntegrityError, database_conflict_page)
     return app

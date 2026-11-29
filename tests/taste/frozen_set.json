@@ -1,0 +1,360 @@
+{
+ "sample": false,
+ "channel": "twitch_clips",
+ "frozen_at": "2026-11-29T05:59:13+00:00",
+ "share": 0.3,
+ "note": "Locked set of the owner's review decisions for the frozen taste test. Do not edit by hand; use `python -m src.clips.taste_test freeze --force` to replace it (that also resets the baseline).",
+ "fingerprint": "0527f9df3646",
+ "decisions": [
+  {
+   "video_id": 95,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "Marlon RUSHES to mysterious store for statue intel",
+   "streamer": "marlon",
+   "decided_at": "2026-11-20T18:12:18+00:00"
+  },
+  {
+   "video_id": 96,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "Marlon CUTS CRAZY with DJ JC from Icy",
+   "streamer": "marlon",
+   "decided_at": "2026-11-20T18:13:01+00:00"
+  },
+  {
+   "video_id": 97,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "Jason LOSES IT at the club over drinks",
+   "streamer": "jasontheween",
+   "decided_at": "2026-11-20T18:52:16+00:00"
+  },
+  {
+   "video_id": 98,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "Jason debates PHONE TIME vs FRIEND TIME showdown",
+   "streamer": "jasontheween",
+   "decided_at": "2026-11-20T18:53:02+00:00"
+  },
+  {
+   "video_id": 99,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "Jason Orders Polar Bear Costume for LA Underpass",
+   "streamer": "jasontheween",
+   "decided_at": "2026-11-20T18:53:51+00:00"
+  },
+  {
+   "video_id": 100,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "StableRonaldo CONFUSED by unexpected armor mechanic",
+   "streamer": "stableronaldo",
+   "decided_at": "2026-11-20T19:13:18+00:00"
+  },
+  {
+   "video_id": 101,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "StableRonaldo Discovers He Has The SAME Hairline",
+   "streamer": "stableronaldo",
+   "decided_at": "2026-11-20T19:14:01+00:00"
+  },
+  {
+   "video_id": 102,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "StableRonaldo tries COPPER BROWN hair and can't decide",
+   "streamer": "stableronaldo",
+   "decided_at": "2026-11-20T19:15:11+00:00"
+  },
+  {
+   "video_id": 103,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "Jason's camping trip takes UNEXPECTED turn",
+   "streamer": "jasontheween",
+   "decided_at": "2026-11-20T19:56:26+00:00"
+  },
+  {
+   "video_id": 104,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "Jason gets AMBUSHED in chaotic car confrontation",
+   "streamer": "jasontheween",
+   "decided_at": "2026-11-20T19:57:46+00:00"
+  },
+  {
+   "video_id": 105,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "Jason attempts BIZARRE parking lot setup",
+   "streamer": "jasontheween",
+   "decided_at": "2026-11-20T19:58:53+00:00"
+  },
+  {
+   "video_id": 106,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "StableRonaldo discovers something UNEXPECTED in bed",
+   "streamer": "stableronaldo",
+   "decided_at": "2026-11-20T20:09:53+00:00"
+  },
+  {
+   "video_id": 107,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "StableRonaldo COMMITS to Family Goal Instead",
+   "streamer": "stableronaldo",
+   "decided_at": "2026-11-20T20:10:57+00:00"
+  },
+  {
+   "video_id": 108,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "StableRonaldo OVERPREPARED for this disaster",
+   "streamer": "stableronaldo",
+   "decided_at": "2026-11-20T20:11:58+00:00"
+  },
+  {
+   "video_id": 109,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "StableRonaldo explores MYSTERY Japanese house with jacuzzi",
+   "streamer": "stableronaldo",
+   "decided_at": "2026-11-20T21:12:33+00:00"
+  },
+  {
+   "video_id": 111,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "StableRonaldo's Peak Lifestyle Interrupted by Mystery Mission",
+   "streamer": "stableronaldo",
+   "decided_at": "2026-11-20T21:14:42+00:00"
+  },
+  {
+   "video_id": 113,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "StableRonaldo CONFUSED by unexpected lizard moment",
+   "streamer": "stableronaldo",
+   "decided_at": "2026-11-20T22:12:01+00:00"
+  },
+  {
+   "video_id": 114,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "StableRonaldo finds adorable dog in beautiful city",
+   "streamer": "stableronaldo",
+   "decided_at": "2026-11-20T22:13:32+00:00"
+  },
+  {
+   "video_id": 10,
+   "decision": "approved",
+   "reasons": [],
+   "title": "Kai Cenat Praises Game NPCs Then Admits The Flaw",
+   "streamer": "kaicenat",
+   "decided_at": "2026-11-20T23:29:27+00:00"
+  },
+  {
+   "video_id": 110,
+   "decision": "approved",
+   "reasons": [],
+   "title": "StableRonaldo LOST on Wrong Island",
+   "streamer": "stableronaldo",
+   "decided_at": "2026-11-21T00:01:27+00:00"
+  },
+  {
+   "video_id": 12,
+   "decision": "approved",
+   "reasons": [],
+   "title": "StableRonaldo Discovers Hidden Gas Mechanic Mid-Game",
+   "streamer": "stableronaldo",
+   "decided_at": "2026-11-21T00:07:38+00:00"
+  },
+  {
+   "video_id": 116,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "StableRonaldo FLIPS through car colors",
+   "streamer": "stableronaldo",
+   "decided_at": "2026-11-21T00:18:26+00:00"
+  },
+  {
+   "video_id": 119,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "StableRonaldo REACTS to Real Estate Agent's Dark Humor",
+   "streamer": "stableronaldo",
+   "decided_at": "2026-11-21T00:30:12+00:00"
+  },
+  {
+   "video_id": 120,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "StableRonaldo PRANKS with fake actors in trunk",
+   "streamer": "stableronaldo",
+   "decided_at": "2026-11-21T00:30:50+00:00"
+  },
+  {
+   "video_id": 118,
+   "decision": "approved",
+   "reasons": [],
+   "title": "StableRonaldo CONFUSED at Pizza Oven House Tour",
+   "streamer": "stableronaldo",
+   "decided_at": "2026-11-21T01:28:05+00:00"
+  },
+  {
+   "video_id": 117,
+   "decision": "approved",
+   "reasons": [],
+   "title": "StableRonaldo CONVINCED car repair is a SCAM",
+   "streamer": "stableronaldo",
+   "decided_at": "2026-11-21T01:28:19+00:00"
+  },
+  {
+   "video_id": 115,
+   "decision": "approved",
+   "reasons": [],
+   "title": "StableRonaldo Customizes Car, REGRETS Twitter Take",
+   "streamer": "stableronaldo",
+   "decided_at": "2026-11-21T01:29:34+00:00"
+  },
+  {
+   "video_id": 121,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "StableRonaldo: Lucia tells him to dig a hole 💀",
+   "streamer": "stableronaldo",
+   "decided_at": "2026-11-21T02:03:25+00:00"
+  },
+  {
+   "video_id": 123,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "StableRonaldo: Friend said he's not fat then bragged about thirst traps",
+   "streamer": "stableronaldo",
+   "decided_at": "2026-11-21T02:05:17+00:00"
+  },
+  {
+   "video_id": 122,
+   "decision": "approved",
+   "reasons": [],
+   "title": "StableRonaldo: not balding bro i'm going through a growth spurt",
+   "streamer": "stableronaldo",
+   "decided_at": "2026-11-21T02:26:11+00:00"
+  },
+  {
+   "video_id": 124,
+   "decision": "approved_with_edits",
+   "reasons": [],
+   "title": "StableRonaldo defends himself with TikTok thirst traps",
+   "streamer": "stableronaldo",
+   "decided_at": "2026-11-21T02:29:34+00:00"
+  },
+  {
+   "video_id": 125,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "Lacy reveals she's been running a secret giveaway",
+   "streamer": "lacy",
+   "decided_at": "2026-11-21T03:55:59+00:00"
+  },
+  {
+   "video_id": 126,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "Marlon agrees to break into TSS without hesitation",
+   "streamer": "marlon",
+   "decided_at": "2026-11-21T06:21:56+00:00"
+  },
+  {
+   "video_id": 127,
+   "decision": "approved",
+   "reasons": [],
+   "title": "speed roasts opponent big rat a** up bro 😭",
+   "streamer": "ishowspeed",
+   "decided_at": "2026-11-25T21:12:54+00:00"
+  },
+  {
+   "video_id": 128,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "jason: marlin can't escape this roast 😭",
+   "streamer": "jasontheween",
+   "decided_at": "2026-11-26T02:31:53+00:00"
+  },
+  {
+   "video_id": 130,
+   "decision": "rejected",
+   "reasons": [
+    "unknown"
+   ],
+   "title": "stableronaldo defends chill streams, asks about doofenshmirtz 😭",
+   "streamer": "stableronaldo",
+   "decided_at": "2026-11-26T02:40:35+00:00"
+  },
+  {
+   "video_id": 129,
+   "decision": "approved",
+   "reasons": [],
+   "title": "stableronaldo: the michael jackson excuse goes too far 😭",
+   "streamer": "stableronaldo",
+   "decided_at": "2026-11-28T00:00:10+00:00"
+  }
+ ]
+}

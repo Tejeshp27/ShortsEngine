@@ -276,6 +276,15 @@ found in his approved box; Jason's head rose to the top of the screen in the sta
 layout); all fixed with regression tests, golden still 23 of 23, 990 offline tests pass
 (details in CLAUDE.md "Latest").
 
+**Additions (2026-11-29).** Hard rule 8: the content safety filter (`src/clips/safety.py`)
+checked the clip and found nothing; a flagged or unchecked clip goes to the owner's queue
+before the judge is asked (never approved, never discarded). Posting is also refused while
+the account health monitor has paused the channel, when the same moment is already on the
+platform, or when the post text breaks a platform rule (all in `scheduler.claim_delivery`).
+The **frozen taste test** (`python -m src.clips.taste_test run`) scores the judge on a locked
+set of 37 decisions and fails when agreement drops below the saved baseline (76%). The fast
+review page (`/review`) never receives the judge's score.
+
 **Known limits.** The test sets are tiny and the old decisions have no reasons;
 the judge's precision will only become trustworthy after the owner reviews ~100
 clips with reasons. The $2/day limit in `config/dashboard.yaml` covers the

@@ -169,6 +169,10 @@ def claim_delivery(video_id, platform):
     Successful or uncertain uploads are never sent again automatically. A crash
     or network error can happen after acceptance, so uncertain sends need review.
     """
+    # A channel paused by the account health monitor posts nothing (scheduled, autopilot or
+    # "Post now") until the owner resumes it on the Health page (src/analytics/account_health.py).
+    if channel_posting_pause(video_id):
+        return False
     conn = get_connection()
     try:
         conn.execute("BEGIN IMMEDIATE")
@@ -190,6 +194,13 @@ def claim_delivery(video_id, platform):
             from src.clips.autopilot import posting_block_reason
             if posting_block_reason(video_id, config):
                 return False   # an auto-approved clip in its veto window, or a hard rule failed
+            from src.clips.duplicates import find_posted_duplicate
+            if find_posted_duplicate(video_id, platform):
+                return False   # the same moment is already on this platform as another video
+            from src.clips.post_text import upload_block_reason
+            video_row = conn.execute("SELECT * FROM videos WHERE id=?", (video_id,)).fetchone()
+            if video_row is not None and upload_block_reason(dict(video_row), dict(clip), config, platform):
+                return False   # the title/caption breaks a platform rule (too long, no credit...)
             zone = ZoneInfo(config.get("schedule", {}).get("timezone", "UTC"))
             day = datetime.now(zone).date().isoformat()
             reserved = conn.execute("SELECT 1 FROM clip_publish_limits WHERE channel=? AND day=? AND video_id=?",
@@ -215,6 +226,29 @@ def claim_delivery(video_id, platform):
         return cursor.rowcount == 1
     finally:
         conn.close()
+
+
+def channel_posting_pause(video_id):
+    """
+    Look up whether the channel of a video has its posting paused.
+
+    Args:
+        video_id (int): The video about to be uploaded.
+
+    Returns:
+        dict or None: The pause ({"channel", "reason", "paused_at"}), or None
+        when the channel may post (or the video does not exist).
+    """
+    from src.analytics.account_health import posting_pause
+
+    conn = get_connection()
+    try:
+        video = conn.execute("SELECT channel FROM videos WHERE id=?", (video_id,)).fetchone()
+    finally:
+        conn.close()
+    if video is None:
+        return None
+    return posting_pause(video["channel"])
 
 
 def delivery_block_reason(video_id, platform):
@@ -243,6 +277,10 @@ def delivery_block_reason(video_id, platform):
         video = conn.execute("SELECT status FROM videos WHERE id=?", (video_id,)).fetchone()
         if video is None:
             return "the video no longer exists"
+        paused = channel_posting_pause(video_id)
+        if paused:
+            return (f"posting is paused for {paused['channel']} since {paused['paused_at'][:16].replace('T', ' ')} UTC: "
+                    f"{paused['reason']} Check the platform, then press Resume posting on the Health page")
         if video["status"] != "approved":
             return f"the video is '{video['status']}', not approved"
         if conn.execute("SELECT 1 FROM jobs WHERE video_id=? AND status IN ('queued', 'running')",
@@ -266,6 +304,16 @@ def delivery_block_reason(video_id, platform):
             blocked = posting_block_reason(video_id, config)
             if blocked:
                 return blocked
+            from src.clips.duplicates import find_posted_duplicate
+            duplicate = find_posted_duplicate(video_id, platform)
+            if duplicate:
+                return (f"the same moment was already sent to this platform as video {duplicate['video_id']} "
+                        f"(\"{duplicate['title'][:60]}\"): {duplicate['why']}. The same moment is never posted twice")
+            from src.clips.post_text import upload_block_reason
+            video_row = conn.execute("SELECT * FROM videos WHERE id=?", (video_id,)).fetchone()
+            text_problem = upload_block_reason(dict(video_row), dict(clip), config, platform)
+            if text_problem:
+                return text_problem + " Change the title or caption on the clip's page"
             settings = load_clip_settings(config)
             timezone_name = config.get("schedule", {}).get("timezone", "UTC")
             day = datetime.now(ZoneInfo(timezone_name)).date().isoformat()

@@ -642,3 +642,26 @@ and every voice's swearing is still bleeped. If the filter would hide more than 
 words, it keeps them all and says so in the quality report (`voice_check`). Whisper sound
 labels such as "[MUSIC PLAYING]" are always removed.
 
+## Safety, permissions and operations (2026-11-29)
+
+- **Content safety filter.** Every finished clip is checked for slurs, personal information
+  readable on screen, music and adult pictures (`safety:` in the channel YAML,
+  `config/safety.yaml`). A hit keeps the clip in the review queue with the reason; it is
+  never approved automatically. Each check has its own switch; on `twitch_clips` the slur
+  (`hate_speech`) and adult-picture (`nsfw`) checks are OFF by the owner's choice
+  (2026-11-29: what a streamer says or shows on their own stream is fine), so only
+  personal information and music flag a clip. Check drafts by hand:
+  `python -m src.clips.safety --channel twitch_clips --waiting`.
+- **Permission taken back.** `python -m src.clips.permissions --channel twitch_clips revoke
+  NAME --note "how you were told"` marks the streamer revoked in the YAML: nothing new of
+  theirs is fetched, rendered or posted. `restore NAME` undoes it. Update the permissions
+  table in CLAUDE.md in the same change.
+- **Same moment twice.** A clip is not uploaded to a platform that already has the same
+  moment (same recording and overlapping time, or mostly the same words). The clip page
+  says which other video it matches.
+- **Post text.** Title, caption, credit and hashtags are checked against
+  `config/platform_rules.yaml` before upload; the clip page shows the result.
+- **Fast review.** `/review` shows one clip at a time (swipe, tap or keys).
+- **Health.** `/health` shows the supervisor, disk, jobs, spending, backups, tokens, posting
+  pauses, clip supply and permissions. Settings: `config/runtime.yaml`.
+

@@ -265,6 +265,36 @@ def spent_today(connection):
     return row["total"]
 
 
+def daily_cap_status():
+    """
+    Compare today's recorded spending with the daily cap.
+
+    Used by the AI client before every paid call (src/generation/llm.py) and
+    by the Health page, so "the cap is reached" means the same thing everywhere.
+
+    Returns:
+        dict: {"spent": dollars today (UTC), "limit": the cap from
+               config/dashboard.yaml, "reached": True when spent >= limit}.
+               When the database cannot be read (a brand-new install), the cap
+               counts as not reached and "spent" is 0.
+    """
+    import sqlite3
+
+    # Imported here because the dashboard package imports this file (see check_job_may_spend).
+    from src.dashboard.settings import job_settings
+
+    limit = float(job_settings().daily_limit_usd)
+    try:
+        connection = get_connection()
+        try:
+            spent = float(spent_today(connection))
+        finally:
+            connection.close()
+    except sqlite3.Error:
+        spent = 0.0
+    return {"spent": spent, "limit": limit, "reached": spent >= limit - ROUNDING_TOLERANCE}
+
+
 class CostTracker:
     """
     Records the cost of each paid call in one run and enforces a budget.

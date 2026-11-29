@@ -13,6 +13,10 @@
 #   captions (20) caption confidence, reading speed, text kept off the pictures
 #   content (30)  strong opening, a real payoff, not padded, clean ending,
 #                 title grounded in what was said, length fits the moment type
+#   safety (0)    the content safety filter's results (safety.py): slurs,
+#                 personal information on screen, music, adult pictures.
+#                 No points: a failed one sends the clip to the owner's
+#                 review queue and blocks automatic approval.
 #
 # "Critical" failures reject the clip; others lower the score. A clip
 # below qa.minimum_score is rejected, below qa.flag_below it is flagged
@@ -133,7 +137,8 @@ def add_layout_check(checks, group, name, layout_report):
 
 
 def evaluate(video_path, export_report, render_info, layout_report, candidate, caption_report, caption_words,
-             trim, titles, final_seconds, profile, qa_settings, post_caption=None, credit_text=""):
+             trim, titles, final_seconds, profile, qa_settings, post_caption=None, credit_text="",
+             safety_record=None):
     """
     Run every quality check on a finished clip and score it.
 
@@ -152,6 +157,9 @@ def evaluate(video_path, export_report, render_info, layout_report, candidate, c
         qa_settings (QASettings): Pass/flag thresholds.
         post_caption (str or None): The caption that will be posted (None = not checked).
         credit_text (str): The streamer credit, e.g. "twitch.tv/name"; it must be in the caption.
+        safety_record (dict or None): From safety.run_safety_checks(). Its checks are listed
+            in the gate under the group "safety". They carry no points (the score is about
+            quality) and never reject a clip; a failed one marks the clip "needs review".
 
     Returns:
         dict: {"score", "passed", "flagged", "checks", "critical_failures"}.
@@ -234,6 +242,11 @@ def evaluate(video_path, export_report, render_info, layout_report, candidate, c
         fits = lengths[0] - 3 <= final_seconds <= lengths[1] + 12
         add_check(checks, "content", "length_fits", fits, round(final_seconds, 1),
                   f"Length vs. {lengths[0]}-{lengths[1]} s preferred for {candidate.get('category')}.")
+
+    # --- safety ----------------------------------------------------------
+    if safety_record:
+        from src.clips.safety import qa_checks
+        checks.extend(qa_checks(safety_record))
 
     # --- score -----------------------------------------------------------
     group_scores = {}

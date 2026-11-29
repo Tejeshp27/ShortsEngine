@@ -346,10 +346,13 @@ def test_player_time_buttons_are_offered_only_when_no_pauses_were_cut(clip_porta
     from src.clips import store
     client, _, video_id = clip_portal
     clip = store.get_clip_for_video(video_id)
-    whole = {"edit": {"cuts": 0, "final_start": 5.5, "final_seconds": 29.5}}
-    store.update_clip(clip["id"], decision_json=json.dumps(whole))
+    # The log's times count from the start of the whole RECORDING (1000 s in); the form's
+    # count in the saved footage. Regression: the buttons used the recording's clock, so
+    # they filled in times far outside the footage for every clip that was never re-cut.
+    whole = {"edit": {"cuts": 0, "chosen_start": 1000.0, "final_start": 1001.5, "final_seconds": 29.5}}
+    store.update_clip(clip["id"], decision_json=json.dumps(whole), start_seconds=5.5)
     page = client.get(f"/video/{video_id}").text
-    assert 'data-player-offset="5.5"' in page and "Start where the video is paused" in page
+    assert 'data-player-offset="7.0"' in page and "Start where the video is paused" in page
     assert "30 seconds" in page   # the finished length, rounded, in the heading line
     with_cuts = {"edit": {"cuts": 2, "final_start": 5.5, "final_seconds": 24.0}}
     store.update_clip(clip["id"], decision_json=json.dumps(with_cuts))

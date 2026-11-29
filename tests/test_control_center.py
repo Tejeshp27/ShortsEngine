@@ -64,6 +64,10 @@ def portal(tmp_path, monkeypatch):
     monkeypatch.delenv("ACCOUNT_TOKEN_KEY", raising=False)
     monkeypatch.setattr(accounts, "api_json", Mock(side_effect=AssertionError("No live platform calls in tests")))
     monkeypatch.setattr(jobs, "launch_job", Mock())
+    # The page banner shows this computer's real health (battery, disk, backups); pages under
+    # test must not depend on that. tests/test_reliability.py tests the banner itself.
+    from src.dashboard import health
+    monkeypatch.setattr(health, "banner_alerts", lambda: [])
     create_tables()
     auth.set_password("tester", "test-password-12345")
     client = TestClient(create_app())

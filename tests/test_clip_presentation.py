@@ -206,3 +206,26 @@ def test_titles_always_name_the_streamer():
     assert title_with_name("PERFECT DRIVE TURNS INTO CHAOS", "StableRonaldo") == \
         "StableRonaldo: PERFECT DRIVE TURNS INTO CHAOS"
     assert title_with_name("ONE Roblox Question Set Jason OFF", "Jason") == "ONE Roblox Question Set Jason OFF"
+
+
+def test_encoder_gets_time_to_finish_but_a_stuck_program_is_stopped():
+    """
+    Regression (draft 169, 2026-11-28): the encoder was stopped 20 seconds after the last
+    frame while it was still writing the end of the file, so a finished render was lost.
+    """
+    import subprocess
+    import sys
+
+    # A program that needs a moment to finish is left alone and ends normally.
+    slow = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(0.5)"])
+    assert clip_render.wait_or_stop(slow, 10) is True
+    assert slow.returncode == 0
+
+    # A program that never finishes is stopped, so a render job cannot hang for ever.
+    stuck = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    assert clip_render.wait_or_stop(stuck, 0.2) is False
+    assert stuck.returncode != 0
+
+    # The encoder's allowance must cover a slow, background-priority finish.
+    assert clip_render.ENCODER_FINISH_SECONDS >= 300
+    assert clip_render.ENCODER_FINISH_SECONDS > clip_render.DECODER_STOP_SECONDS

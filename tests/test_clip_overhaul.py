@@ -531,6 +531,25 @@ def test_sound_labels_are_grouped_and_summarised():
     assert audio_events.event_marks(events, 0, 9) == [(6, "LAUGH")]
 
 
+def test_music_notes_and_half_quote_marks_are_not_drawn_as_captions():
+    """
+    Regression (drafts 171, 160, 170 on 2026-11-29): music notes around sung words showed as empty
+    boxes, and quote marks around something read aloud showed as stray marks on single-word captions.
+    """
+    from src.clips.caption_check import check_captions, tidy_word
+    cases = {"outside♪♪": "outside", "pieces?♪": "pieces?", "reverses♪-": "reverses", '"Give': "Give",
+             'something."': "something.", '"Why?"': "Why?", "“Bruh,": "Bruh,", "don't": "don't", "'Til": "'Til"}
+    for raw, shown in cases.items():
+        assert tidy_word({"word": raw, "start": 0.0, "end": 0.3})["word"] == shown, raw
+    words = []
+    for number, text in enumerate(["♪", "Lord,", "♪♪", "I'm", '"', "stepping", "up♪♪"]):
+        words.append({"word": text, "start": number * 0.4, "end": number * 0.4 + 0.3})
+    kept, report = check_captions(words, [])
+    assert [word["word"] for word in kept] == ["Lord,", "I'm", "stepping", "up"]
+    assert "only symbols" in " ".join(report["notes"])
+    assert report["removed_unheard"] == 0 and report["removed_hallucinations"] == 0   # nothing SAID was removed
+
+
 def test_whisper_joining_dashes_are_removed_from_captions():
     """Regression: 'party.-' and 'this?-' showed on screen; captions show 'party.' and 'this?'."""
     words = [{"word": "party.-", "start": 0, "end": 0.3}, {"word": "this?-", "start": 0.4, "end": 0.7},

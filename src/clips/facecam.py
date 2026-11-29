@@ -460,15 +460,18 @@ def find_streamer_face(samples, full_camera_face_height, saved_box=None):
     """
     faces = steady_webcam_faces(samples, full_camera_face_height)
     saved_boxes = saved_box if isinstance(saved_box, list) else [saved_box]
+    saved_boxes = [box for box in saved_boxes if box is not None]
+    if len(saved_boxes) > 1:
+        # Several approved boxes (one per stream layout): take the one with the best
+        # evidence instead of the first one that has any face in it.
+        best = best_face_in_saved_boxes(samples, faces, saved_boxes, full_camera_face_height)
+        if best is not None:
+            return best
     for box in saved_boxes:
-        if box is None:
-            continue
         for face in faces:
             if face_inside(face, box):
                 return face
     for box in saved_boxes:
-        if box is None:
-            continue
         # A streamer who moves a lot (leaning, standing up) has no single steady
         # place, but a webcam-sized face keeps showing up inside the saved box.
         # (Regression, draft 156: Jason's face was in his approved box in 16 of 17
@@ -485,6 +488,51 @@ def find_streamer_face(samples, full_camera_face_height, saved_box=None):
         if not in_middle_of_picture(face):
             return face
     return None
+
+
+def best_face_in_saved_boxes(samples, steady_faces, saved_boxes, full_camera_face_height):
+    """
+    Choose the streamer's face when the profile has several approved webcam boxes.
+
+    Each approved box belongs to one of the streamer's stream layouts, but only
+    one of them holds the webcam in THIS clip. The others can still contain a
+    face: a drawn character on a game card, a friend's small webcam. The
+    streamer's own webcam face is the one that is biggest and seen in the most
+    frames, so each box's candidate is scored by (frames seen) x (face area).
+
+    Regression (draft 166, 2026-11-28): Jason's first approved box (his GTA
+    layout) covered a Valorant character card. A tiny drawn face there, seen in
+    12 of 31 frames, won because that box was checked first, and the card art
+    was shown as his webcam, while his real webcam sat in another approved box.
+
+    Args:
+        samples (list[dict]): From read_samples().
+        steady_faces (list[dict]): From steady_webcam_faces().
+        saved_boxes (list[dict]): The approved boxes (two or more).
+        full_camera_face_height (float): Faces at least this tall are camera-only shots.
+
+    Returns:
+        dict or None: The best candidate's face, or None when no approved box
+        holds a webcam face (the caller then carries on as before).
+    """
+    best_face = None
+    best_score = 0.0
+    for box in saved_boxes:
+        candidates = []
+        for face in steady_faces:
+            if face_inside(face, box):
+                candidates.append((face, len(matching_faces(samples, face))))
+        # A streamer who moves too much to be "steady" still shows up in the box in many frames.
+        seen = faces_inside_box(samples, box, full_camera_face_height)
+        if samples and len(seen) >= MIN_FACE_SHARE * len(samples):
+            candidates.append((median_face(seen), len(seen)))
+        for face, frames in candidates:
+            score = frames * face["w"] * face["h"]
+            # ">" (not ">="): on a tie the earlier box wins, as before.
+            if score > best_score:
+                best_score = score
+                best_face = face
+    return best_face
 
 
 def matching_faces(samples, reference):

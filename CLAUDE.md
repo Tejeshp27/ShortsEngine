@@ -5,7 +5,60 @@
 Read this file at the start of every session before reviewing or changing code.
 Update this file whenever significant behavior or architecture changes.
 
-### Latest: clip review page rebuilt; edits now teach the pipeline (2026-11-28 evening)
+### Latest: overnight pass — safety filter, reliability, fast review, monitors (2026-11-29)
+
+Owner (asleep): work through 9 tasks alone; report in `docs/OVERNIGHT_REPORT.md` (read it
+first: per-task proof, questions for the owner, "how it works" notes). Nothing was committed.
+- **Content safety filter** `src/clips/safety.py` (+ `screen_text.py` OCR via OpenCV/PP-OCRv3,
+  `nsfw.py` open_nsfw ONNX, `local_models.py`, `config/safety.yaml`, YAML `safety:`): hate
+  speech, personal info on screen, music (`music_action` review|mute|skip), NSFW frames. Runs
+  in `production.run_safety_filter` before the render, rows in the quality gate (group
+  "safety", no points, never rejects), autopilot hard rule 8 and `autopilot.safety_block`
+  BEFORE the judge (a flagged clip is queued for the owner: never approved, never discarded,
+  no judge call). "Not checked" counts as blocked. Backfill: `python -m src.clips.safety
+  --channel X --waiting`. open_nsfw gives false alarms on skin tones/pink light (6 of 53).
+  **Owner decision 2026-11-29: slurs and adult content are NOT to be flagged** ("if a streamer
+  is saying it on stream then it will be ok"): `safety.hate_speech: false` and `safety.nsfw:
+  false` in `channels/twitch_clips.yaml`. Personal info and music still run. Do not switch
+  them back on or add similar checks without the owner asking. Bleeping is unchanged.
+- **Frozen taste test** `src/clips/taste_test.py`, locked set + baseline in `tests/taste/`
+  (37 real decisions, agreement 76%); exit code 1 when agreement drops.
+- **Reliability:** `src/dashboard/retries.py` (retries with backoff; only free repeat-safe
+  kinds; new `jobs` columns attempt/retry_of/retry_state), `src/storage/backups.py` (daily,
+  keep 14, `cache/backups/daily/`), `src/clips/cleanup.py` (untracked old renders → Trash),
+  `src/clips/maintenance.py` (run from `runtime.tick`), `llm.DailyCapReached` (the daily cap
+  now pauses every paid call), `/health` page + banner (`src/dashboard/health.py`).
+- **Fast review** `/review` (`review_routes.py`, `review.html`, `static/review.js|css`):
+  swipe/tap/keys, same `save_review` as the clip page, judge score never sent.
+- **Account health** `src/analytics/account_health.py`: daily official-API check (removed,
+  copyright, restricted, reach drop) → `posting_pauses`; `scheduler.claim_delivery` refuses
+  while paused; resume button on the Health page.
+- **Permissions/supply/duplicates:** `permission_revoked*` YAML keys (revoked → `enabled`
+  forced false in `load_clip_settings`), `src/clips/permissions.py` (tracker + comment-keeping
+  YAML edit), `supply.py` (low-pool warning), `duplicates.py` (same moment never uploaded twice).
+- **Post text:** `src/clips/post_text.py` + `config/platform_rules.yaml` (errors block the
+  upload), `src/analytics/posting_times.py` (suggestions only; not enough posts yet).
+- **Rules learned the hard way (keep):** (1) anything `runtime.tick` runs must take its folder
+  from the caller (`root=`): tests run the supervisor in a temp folder, and the first version
+  of the housekeeping reached the real project from a test. (2) `tests/conftest.py` removes
+  real keys and disables `.env` loading for every test: a test that called a CLI `main()`
+  loaded the real `.env` and later tests hit the free stock APIs for real. Never remove it.
+- Fixes: encoder got 20 s to finish (now 900, `clip_render.wait_or_stop`); the clip page's
+  player-time buttons used the recording's clock (`app.player_time_offset`).
+- **Caption and layout fixes from the "known, not fixed" list below:** sound-label tails with
+  a speaker dash ("mumbling)-", `transcribe.remove_sound_labels`), music notes drawn as empty
+  boxes and half quote marks on word captions (`caption_check.tidy_word`,
+  `SYMBOLS_NOT_DRAWN`), and draft 166's game-card art in the webcam panel: with several
+  approved boxes the one with the strongest face evidence wins (frames seen × face area,
+  `facecam.best_face_in_saved_boxes`), not the first box that has any face. It changed
+  exactly one of the 12 live multi-box clips (166).
+**1140 tests pass; golden 23/23 (re-run after the gate changed and again after the
+webcam-box rule changed).** $0 spent on AI tonight. Drafts replaced by better renders: 134,
+178, 179, 148, 172, 139, 147, 160, 166, 169, 170, 171 (old files in `output/backups/`).
+Still open: 165 needs its own webcam box (owner), 150 strip beside the webcam, 173/174
+couch at the end, 151 "herself" in the title.
+
+### Earlier: clip review page rebuilt; edits now teach the pipeline (2026-11-28 evening)
 
 Owner: review the 50 waiting drafts in the dashboard, learn from accepts, edits and rejects,
 and make the page after clicking a drafted clip much easier to use.
@@ -37,7 +90,17 @@ and make the page after clicking a drafted clip much easier to use.
   w 0.277, h 0.277; not approved); captions show "♪" as empty boxes (171) and a sound label
   "mumbling)" (139); stray quote marks (160, 170); player-time buttons are hidden for clips
   with dead-air cuts (the cut ranges are not saved). On battery the Mac sleeps and jobs stall.
-**1005 tests pass.** Nothing committed yet (owner has not asked).
+- **Same night, after the commit (golden set re-run: 23/23 pass):** (1) `clip_render` gave the
+  encoder only 20 s to finish after the last frame; at background priority on a busy Mac that
+  killed a finished render one second before its end (draft 169). Now `wait_or_stop` with
+  `ENCODER_FINISH_SECONDS` 900 (the decoder keeps 20 s). (2) The clip page's "where the video is
+  paused" buttons used the decision log's clock, which counts from the start of the whole
+  RECORDING for clips never re-cut, while the form counts in the saved excerpt
+  (`app.player_time_offset` now = `start_seconds` + quiet trimmed from the start).
+  Drafts 134, 178, 179 were replaced by re-renders that pass the gate (old files in
+  `output/backups/rerender-2026-11-28-evening/`); 180 was NOT replaced (the new render was
+  worse) and 165 waits for the owner's box decision.
+**1006 tests pass.** Commits dd022be and 3cf7543 are pushed; the two fixes above are not committed yet.
 
 ### Earlier: Phase 10 autopilot built, twitch_clips in shadow mode (2026-11-28)
 

@@ -61,6 +61,10 @@
 <ul>{% if clip_quality and not clip_quality.passed %}<li>The technical check failed (see "Why this clip and quality checks" below).</li>{% endif %}
 {% for warning in warnings %}<li>{{ warning|replace('Needs review: ', '') }}</li>{% endfor %}</ul>
 </div>{% endif %}
+{# Another live video shows the same moment (src/clips/duplicates.py): approve only one. #}
+{% if same_moment %}<div class="notice check-list"><strong>Same moment as another clip: approve only one</strong>
+<ul>{% for other in same_moment %}<li><a href="/video/{{ other.video_id }}">Video {{ other.video_id }}</a> ({{ other.status }}): {{ other.title[:70] }}. {{ other.why|capitalize }}.</li>{% endfor %}</ul>
+<p class="note">The same moment is never uploaded to a platform twice: the second one is refused when you try to post it.</p></div>{% endif %}
 {% if video.reviewer_notes %}<p class="notice subtle">Your last note: {{ video.reviewer_notes }}</p>{% endif %}
 
 {# 2a. The decision (clips waiting for review, and clips you may want to review again) #}
@@ -103,6 +107,11 @@
 {# 3. The words of the post: saved at once, the video does not change #}
 <section class="panel">
 <h2>Post title and caption</h2>
+{# The text checked against each platform's rules (src/clips/post_text.py). An error stops the upload. #}
+{% for check in post_text_checks if check.errors or check.warnings %}<div class="notice{% if not check.errors %} subtle{% endif %}"><strong>{{ platform_names.get(check.platform, check.platform) }}:</strong>
+{% if check.errors %}fix before posting:{% else %}worth a look:{% endif %}
+<ul>{% for error in check.errors %}<li><strong>{{ error }}</strong></li>{% endfor %}{% for warning in check.warnings %}<li>{{ warning }}</li>{% endfor %}</ul></div>{% endfor %}
+{% if post_text_checks and not (post_text_checks|selectattr('errors')|list) %}<p class="note">✓ The title, caption, credit and hashtags fit the rules of {% for check in post_text_checks %}{{ platform_names.get(check.platform, check.platform) }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
 <form method="post" action="/video/{{ video.id }}/metadata">
 <input type="hidden" name="form_token" value="{{ form_token }}">
 <div class="form-group">
@@ -187,6 +196,10 @@
 {% for problem in framing.get('check_problems', []) %}<p class="notice">{{ problem }}</p>{% endfor %}{% endif %}
 {% if clip_value_added %}<p class="note"><strong>Added to the raw stream:</strong> {{ clip_value_added|join(' · ') }}</p>{% endif %}
 <p class="note">Credit: <strong>{{ clip.credit_text }}</strong></p>
+{# The content safety filter (src/clips/safety.py): four checks, each with a plain status. #}
+{% if safety.get('checks') %}<p class="note"><strong>Safety checks</strong> (a flagged clip is never approved automatically):</p>
+<div class="table-wrap"><table><thead><tr><th>Check</th><th>Result</th><th>What was found</th></tr></thead><tbody>{% for check in safety.checks %}<tr><td>{{ check.name.replace('_', ' ') }}</td><td>{{ {'clear': '✓ clear', 'hit': '✗ found', 'uncertain': '? please look', 'not_available': '– could not run', 'off': 'off'}.get(check.status, check.status) }}</td><td>{{ check.detail }}{% for item in check.evidence[:5] %}{% if item.get('time') is not none %} · at {{ item.time }} s{% endif %}{% if item.get('from') is not none %} · {{ item.from }}–{{ item.to }} s{% endif %}{% endfor %}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="note"><strong>Safety checks:</strong> not run on this clip yet (it was made before the filter existed). Run <code>python -m src.clips.safety --channel {{ video.channel }} --video {{ video.id }}</code>.</p>{% endif %}
 {% if qa.get('checks') %}<div class="table-wrap"><table><thead><tr><th>Check</th><th>Result</th><th>Value</th></tr></thead><tbody>{% for check in qa.checks %}<tr><td>{{ check.group }} · {{ check.name }}{% if check.critical %} (must pass){% endif %}</td><td>{{ 'passed' if check.passed else 'FAILED' }}</td><td>{{ check.value }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
 </details>
 {% if has_layout_sheet %}<details>

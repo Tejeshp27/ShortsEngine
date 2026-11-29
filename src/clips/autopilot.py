@@ -236,6 +236,12 @@ def hard_rule_failures(video_id, config):
         similar = too_similar_to_recent(connection, video, clip)
         if similar:
             failures.append("too similar to a recent clip: " + similar)
+        # 8. The content safety filter checked the clip and found nothing (slurs, personal
+        #    information on screen, music, adult pictures). "Not checked" counts as a failure.
+        from src.clips import safety
+        blocked = safety.autopilot_block(safety.saved_record(clip))
+        if blocked:
+            failures.append("content safety: " + blocked)
         return failures
     finally:
         connection.close()
@@ -742,6 +748,36 @@ def clips_to_judge(channel):
     return ids
 
 
+def safety_block(video_id, config):
+    """
+    Ask the content safety filter whether a clip may be handled automatically.
+
+    A clip made before the filter existed (or by a channel that had it off)
+    has no safety record; it is checked now, on this computer, for free.
+
+    Args:
+        video_id (int): The video.
+        config (dict): The channel YAML.
+
+    Returns:
+        str: Why the clip must go to the owner's queue, or "" when the filter
+             checked it and found nothing.
+    """
+    from src.clips import safety
+    from src.clips.store import get_clip_for_video
+
+    clip = get_clip_for_video(video_id)
+    if clip is None:
+        return "not a clip video"
+    record = safety.saved_record(dict(clip))
+    if not record.get("checks") and (config.get("safety") or {}).get("enabled"):
+        try:
+            record = safety.check_existing_clip(video_id, config) or {}
+        except Exception as error:   # a broken check must never let a clip through unchecked
+            return f"the content safety filter failed ({error})"
+    return safety.autopilot_block(record)
+
+
 def run_autopilot(channel, config, llm):
     """
     Judge new clips and apply (in "on") or record (in "shadow") what autopilot decides.
@@ -769,6 +805,15 @@ def run_autopilot(channel, config, llm):
     # In production the judge may learn from every decision (the held-back split is for the honest test).
     pool = reviews.latest_decisions(channel)
     for video_id in clips_to_judge(channel)[:int(settings["max_judge_calls"])]:
+        # The content safety filter comes BEFORE the judge. A flagged clip goes to the owner's
+        # queue whatever the judge would say (never approved, never discarded), so no judge
+        # call is paid for it.
+        blocked = safety_block(video_id, config)
+        if blocked:
+            apply_action(video_id, channel, mode, "queue", None, "content safety: " + blocked, settings)
+            summary["actions"]["queue"] = summary["actions"].get("queue", 0) + 1
+            summary["safety_blocked"] = summary.get("safety_blocked", 0) + 1
+            continue
         try:
             result = judge.judge_video(video_id, config, llm, pool, mode=mode)
         except CallLimitReached:
