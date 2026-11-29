@@ -125,24 +125,6 @@ def report_done(channel, week):
 # 4. Learning from the owner's edits
 # ---------------------------------------------------------------------------
 
-def trim_shift(edit):
-    """
-    Read how far a trim edit moved the start and end, in seconds.
-
-    Args:
-        edit (dict): A "trim" edit with before/after like "12.00-40.00".
-
-    Returns:
-        tuple or None: (start shift, end shift); None when the values cannot be read.
-    """
-    try:
-        before_start, before_end = edit["before"].split("-")
-        after_start, after_end = edit["after"].split("-")
-        return float(after_start) - float(before_start), float(after_end) - float(before_end)
-    except (ValueError, AttributeError, KeyError):
-        return None
-
-
 def edit_patterns(decisions):
     """
     Turn repeated edits of the owner into proposed automatic rules.
@@ -155,40 +137,59 @@ def edit_patterns(decisions):
     """
     starts = []
     ends = []
-    hooks = []
+    texts = {"hook": [], "title": []}
     layouts = {}
     for decision in decisions:
         for edit in decision["edits"]:
             if edit["kind"] == "trim":
-                shift = trim_shift(edit)
+                shift = reviews.trim_shift(edit)
                 if shift is not None:
                     starts.append(shift[0])
                     ends.append(shift[1])
-            elif edit["kind"] == "hook" and edit.get("before") and edit.get("after"):
-                hooks.append((edit["before"], edit["after"]))
+            elif edit["kind"] in texts and edit.get("before") and edit.get("after"):
+                texts[edit["kind"]].append((edit["before"], edit["after"]))
             elif edit["kind"] == "layout" and edit.get("after"):
                 key = (decision.get("streamer") or "?", edit["after"])
                 layouts[key] = layouts.get(key, 0) + 1
     proposals = []
     proposals += shift_rule(starts, "start", "later", "earlier")
     proposals += shift_rule(ends, "end", "later", "earlier")
-    if len(hooks) >= MIN_EDITS_FOR_RULE:
-        changes = []
-        lower = 0
-        for before, after in hooks:
-            changes.append(len(after) - len(before))
-            lower += int(after == after.lower() and before != before.lower())
-        median_change = statistics.median(changes)
-        if abs(median_change) >= 5:
-            word = "shorter" if median_change < 0 else "longer"
-            proposals.append(f"Hook text: you made {len(hooks)} hooks {word} (median {abs(median_change):.0f} "
-                             f"characters) → propose a hook-length rule in titles.py.")
-        if lower >= MIN_EDITS_FOR_RULE:
-            proposals.append(f"Hook text: you switched {lower} hooks to lower case → propose lower-case hooks.")
+    proposals += text_rules(texts["hook"], "Hook text", "hook")
+    proposals += text_rules(texts["title"], "Post title", "title")
     for (streamer, layout), count in layouts.items():
         if count >= MIN_EDITS_FOR_RULE:
             proposals.append(f"Layout: you changed {streamer}'s clips to {layout} {count} times → propose that "
                              f"layout in streamers/{streamer}.yaml.")
+    return proposals
+
+
+def text_rules(changes, label, name):
+    """
+    Propose a length or letter-case rule when the owner rewrote a text the same way several times.
+
+    Args:
+        changes (list[tuple]): (old text, new text) pairs.
+        label (str): How the proposal starts, e.g. "Hook text".
+        name (str): "hook" or "title".
+
+    Returns:
+        list[str]: The proposals (empty when too few edits or no pattern).
+    """
+    if len(changes) < MIN_EDITS_FOR_RULE:
+        return []
+    proposals = []
+    lengths = []
+    lower = 0
+    for before, after in changes:
+        lengths.append(len(after) - len(before))
+        lower += int(after == after.lower() and before != before.lower())
+    median_change = statistics.median(lengths)
+    if abs(median_change) >= 5:
+        word = "shorter" if median_change < 0 else "longer"
+        proposals.append(f"{label}: you made {len(changes)} {name}s {word} (median {abs(median_change):.0f} "
+                         f"characters) → propose a {name}-length rule in titles.py.")
+    if lower >= MIN_EDITS_FOR_RULE:
+        proposals.append(f"{label}: you switched {lower} {name}s to lower case → propose lower-case {name}s.")
     return proposals
 
 

@@ -600,6 +600,11 @@ def edit_metadata(request: Request, video_id: int, title: str = Form(...), descr
         old_description = metadata.get("description", "")
         metadata.update({"youtube_title": title.strip(), "description": description.strip(), "platforms": destinations})
         connection.execute("UPDATE clips SET metadata_json=? WHERE id=?", (json.dumps(metadata), clip["id"]))
+        if metadata.get("hook_text"):
+            # Newer clips keep the on-screen text apart (hook_text); their hook_title is the post
+            # title, and the post caption starts with it. Regression: after a title edit the
+            # caption still began with the OLD title.
+            connection.execute("UPDATE clips SET hook_title=? WHERE id=?", (title.strip(), clip["id"]))
         connection.execute("UPDATE videos SET story_title=?, status='drafted', approved_at=NULL WHERE id=?",
                            (title.strip(), video_id))
         connection.commit()

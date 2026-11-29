@@ -641,6 +641,110 @@ def caption_to_paste(video, clip):
     return build_caption(video["story_title"], video["story_url"], config)
 
 
+def review_queue_position(video):
+    """
+    Find where a video sits among the videos that share its status and channel.
+
+    The order is the review queue's own (newest first), so "Next" on the clip
+    page opens the row under this one in the queue.
+
+    Args:
+        video (dict): The video row.
+
+    Returns:
+        dict: {"position": 3, "total": 50, "previous_id": 181 or None, "next_id": 179 or None};
+              position is 0 when the video is not in that list.
+
+    Example:
+        Drafts 180, 179, 178 (newest first): for 179 → position 2 of 3,
+        previous_id 180, next_id 178.
+    """
+    ids = []
+    for row in get_videos_by_status(video["status"], video["channel"]):
+        ids.append(row["id"])
+    place = {"position": 0, "total": len(ids), "previous_id": None, "next_id": None}
+    if video["id"] not in ids:
+        return place
+    index = ids.index(video["id"])
+    place["position"] = index + 1
+    if index > 0:
+        place["previous_id"] = ids[index - 1]
+    if index < len(ids) - 1:
+        place["next_id"] = ids[index + 1]
+    return place
+
+
+def active_job_for(video_id):
+    """
+    Find a job that is still working on a video (for example a re-cut).
+
+    Args:
+        video_id (int): The video.
+
+    Returns:
+        str or None: The job's ID, or None when nothing is running.
+    """
+    from src.storage.database import get_connection
+    connection = get_connection()
+    try:
+        row = connection.execute(
+            "SELECT id FROM jobs WHERE video_id = ? AND status IN ('queued', 'running') LIMIT 1", (video_id,)
+        ).fetchone()
+    finally:
+        connection.close()
+    if row is None:
+        return None
+    return row["id"]
+
+
+# What the clip page says after a decision moved you on to the next clip.
+SAVED_MESSAGES = {
+    "approved": "Saved: you approved the last clip. This is the next one.",
+    "approved_with_edits": "Saved: you approved the last clip with edits. This is the next one.",
+    "rejected": "Saved: you rejected the last clip. This is the next one.",
+}
+
+
+def clip_page_values(request, video, clip, clip_decision):
+    """
+    Work out the extra values only the clip review page (clip_detail.html) shows.
+
+    Args:
+        request (Request): The browser request (?saved=... after a decision).
+        video (dict): The video row.
+        clip (dict): Its clips row.
+        clip_decision (dict): The clip's decision log (decision_json).
+
+    Returns:
+        dict: "queue" (position, previous/next), "saved_message", "active_job_id",
+              "on_screen_text", "clip_seconds" (finished length or None),
+              "title_ideas" (other titles the title step considered) and
+              "player_offset": seconds to add to the player's time to get the time
+              in the saved footage, or None when pauses were cut out of the clip
+              (then the two clocks do not run side by side).
+    """
+    from src.clips.maker import on_screen_text
+
+    edit = clip_decision.get("edit") or {}
+    player_offset = None
+    if edit.get("cuts") == 0 and edit.get("final_start") is not None:
+        player_offset = edit["final_start"]
+    ideas = []
+    for idea in (clip_decision.get("titles") or {}).get("title_candidates", {}).get("youtube", []):
+        text = str(idea.get("text") or "").strip()
+        if text and text != video["story_title"] and text not in ideas and len(ideas) < 4:
+            ideas.append(text)
+    return {
+        "queue": review_queue_position(video),
+        "saved_message": SAVED_MESSAGES.get(request.query_params.get("saved", ""), ""),
+        "active_job_id": active_job_for(video["id"]),
+        "on_screen_text": on_screen_text(clip),
+        "clip_seconds": edit.get("final_seconds"),
+        "title_ideas": ideas,
+        "player_offset": player_offset,
+    }
+
+
 # Layouts the owner can choose when re-cutting a clip (value, label shown).
 LAYOUT_CHOICES = [
     ("auto", "Detect automatically (recommended)"),
@@ -657,9 +761,10 @@ def video_detail(request: Request, video_id: int):
 
     The page has the video player, the script, the source link, the
     approve/reject buttons, cost estimates for rendering and the history
-    of uploads and public posts. Videos made from a stream clip also get
-    a form to change the moment or hook title, and every video shows
-    the caption to paste into TikTok.
+    of uploads and public posts. A video made from a stream clip gets its
+    own page (clip_detail.html): previous/next clip, the decision next to
+    the player, and forms to change the title, caption, timing, on-screen
+    text and layout.
 
     Inputs:
         request: the incoming browser request.
@@ -684,7 +789,14 @@ def video_detail(request: Request, video_id: int):
         # Clip videos are re-cut (free) instead of re-rendered with a voice.
         render_estimate, channel_estimate = render_estimates(video["channel"])
 
-    return render_page(request, "video_detail.html", {
+    clip_decision = json.loads(clip.get("decision_json", "{}") or "{}") if clip else {}
+    template = "video_detail.html"
+    extras = {}
+    if clip:
+        template = "clip_detail.html"
+        extras = clip_page_values(request, video, clip, clip_decision)
+
+    return render_page(request, template, dict({
         "video": video,
         "source_url": safe_web_link(video["story_url"]),
         "script_text": read_text_file(video["script_path"]),
@@ -701,12 +813,12 @@ def video_detail(request: Request, video_id: int):
         "clip": clip,
         "clip_metadata": json.loads(clip.get("metadata_json", "{}") or "{}") if clip else {},
         "clip_quality": json.loads(clip.get("quality_json", "{}") or "{}") if clip else {},
-        "clip_decision": json.loads(clip.get("decision_json", "{}") or "{}") if clip else {},
+        "clip_decision": clip_decision,
         "clip_value_added": clip_value_added(clip) if clip else [],
         "layout_choices": LAYOUT_CHOICES,
         "clip_max_seconds": clip_max_seconds,
         "post_caption": caption_to_paste(video, clip),
-    })
+    }, **extras))
 
 
 def clip_posting_destinations(video):
@@ -789,10 +901,20 @@ def decide(request: Request, video_id: int, decision: str = Form(...), notes: st
         form_token: the secret token that proves the form came from our page.
 
     Returns:
-        A redirect to the review queue.
+        A redirect to the next video waiting for review (so a whole queue can be
+        reviewed without going back to the list), or to the review queue when
+        this was the last one or the video was not waiting for review.
     """
     require_form_token(request, form_token)
+    # Looked up BEFORE saving: afterwards this video has left the queue.
+    video = get_video_by_id(video_id)
+    next_id = None
+    if video and video["status"] == "drafted":
+        place = review_queue_position(video)
+        next_id = place["next_id"] or place["previous_id"]
     save_review(video_id, decision, reasons, notes, edit_kinds)
+    if next_id is not None:
+        return RedirectResponse(url=f"/video/{next_id}?saved={decision}", status_code=303)
     return RedirectResponse(url="/videos", status_code=303)
 
 

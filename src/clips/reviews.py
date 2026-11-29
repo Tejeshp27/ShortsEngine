@@ -193,6 +193,51 @@ def record_edit(video_id, kind, before, after):
     return True
 
 
+def trim_shift(edit):
+    """
+    Read how far a trim edit moved the start and end, in seconds.
+
+    Args:
+        edit (dict): A "trim" edit with before/after like "12.00-40.00".
+
+    Returns:
+        tuple or None: (start shift, end shift); None when the values cannot be read.
+    """
+    try:
+        before_start, before_end = edit["before"].split("-")
+        after_start, after_end = edit["after"].split("-")
+        return float(after_start) - float(before_start), float(after_end) - float(before_end)
+    except (ValueError, AttributeError, KeyError):
+        return None
+
+
+def describe_edit(edit, max_length=90):
+    """
+    Say in words what one of the owner's edits changed, for the models that learn from it.
+
+    Args:
+        edit (dict): {"kind", "before", "after"} from review_edits.
+        max_length (int): Longest old/new text shown.
+
+    Returns:
+        str: E.g. 'start 2.0 s later, end 3.5 s earlier' or 'title "old" → "new"'.
+    """
+    if edit["kind"] == "trim":
+        shift = trim_shift(edit)
+        if shift is None:
+            return "timing"
+        parts = []
+        for edge, seconds in (("start", shift[0]), ("end", shift[1])):
+            if abs(seconds) >= 0.05:
+                direction = "later" if seconds > 0 else "earlier"
+                parts.append(f"{edge} {abs(seconds):.1f} s {direction}")
+        return ", ".join(parts) or "timing"
+    name = edit["kind"].replace("_", " ")
+    if edit.get("before") and edit.get("after"):
+        return f'{name} "{edit["before"][:max_length]}" → "{edit["after"][:max_length]}"'
+    return name
+
+
 def pending_edits(video_id):
     """
     List the in-app changes made since the video's last decision.

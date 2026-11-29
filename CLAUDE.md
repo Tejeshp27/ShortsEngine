@@ -5,7 +5,41 @@
 Read this file at the start of every session before reviewing or changing code.
 Update this file whenever significant behavior or architecture changes.
 
-### Latest: Phase 10 autopilot built, twitch_clips in shadow mode (2026-11-28)
+### Latest: clip review page rebuilt; edits now teach the pipeline (2026-11-28 evening)
+
+Owner: review the 50 waiting drafts in the dashboard, learn from accepts, edits and rejects,
+and make the page after clicking a drafted clip much easier to use.
+- **Clip page** `src/dashboard/templates/clip_detail.html` (clips only; news videos keep
+  `video_detail.html`; the shared posting panel is `post_panel.html`). Previous / Next and
+  "Clip N of M" in the queue's order; the player stays in view, sized to the window; the
+  decision comes first (note, Approve, reject reasons as a grid, Reject); then "Post title and
+  caption" (title ideas as click-to-use chips) and "Change the video" (earlier/later buttons,
+  "where the video is paused" buttons when no pauses were cut, new length); checks, layout
+  sheet, notes and delete are folded. After a decision on a waiting clip the NEXT waiting clip
+  opens (`app.decide`, `review_queue_position`). Helpers in `static/dashboard.js`. The judge's
+  score is still never shown.
+- **Bugs fixed (each with a regression test):** the re-cut form edited `hook_title`, but newer
+  clips draw `metadata.hook_text`, so on-screen text edits changed nothing (`maker.on_screen_text`,
+  `save_new_moment`); untouched text was shortened to 11 words / lost its quotes; the time boxes
+  refused 0.01-second values (47 of 50 drafts could not be re-cut without retyping); a post-title
+  edit left the caption's first line on the OLD title (`clip_routes` now updates `hook_title` for
+  clips with `hook_text`).
+- **Learning from edits:** `reviews.describe_edit` puts WHAT changed (old → new title, "start
+  2.0 s later") in the editor's taste lines (`taste.review_verdicts`); the weekly job proposes
+  rules from repeated post-title edits too (`weekly.text_rules`).
+- **Layouts (owner approved both):** Jason has a third approved webcam box (top-right:
+  x 0.691, y 0, w 0.309, h 0.308); DUB is `default_layout: fit` (IRL, no webcam; the wrong
+  couch/guest box is gone). `facecam.choose_box`: a fixed-layout profile never saves a webcam
+  guess; an extra approved box is used only when the WHOLE face fits (`whole_face_inside`;
+  Jason's webcam sits lower in draft 165 and that box would cut his chin).
+- **Known, not fixed:** draft 166 passed the gate with game-card art in the webcam panel (a
+  drawn face matched Jason's box); draft 165 needs its own box (about x 0.723, y 0.109,
+  w 0.277, h 0.277; not approved); captions show "♪" as empty boxes (171) and a sound label
+  "mumbling)" (139); stray quote marks (160, 170); player-time buttons are hidden for clips
+  with dead-air cuts (the cut ranges are not saved). On battery the Mac sleeps and jobs stall.
+**1005 tests pass.** Nothing committed yet (owner has not asked).
+
+### Earlier: Phase 10 autopilot built, twitch_clips in shadow mode (2026-11-28)
 
 Owner: "do all in the md file" (docs/AUTOPILOT_PLAN.md). All five steps built, each
 committed; the STATUS section at the end of that file has the details and numbers.

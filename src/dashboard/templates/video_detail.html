@@ -1,4 +1,5 @@
-{# Review one script/video, render it, and record already-published platform IDs. #}
+{# templates/video_detail.html — review one script/video, render it, and record published posts.
+   Videos made from a stream clip use clip_detail.html instead (see app.video_detail). #}
 {% extends 'base.html' %}{% block title %}{{ video.story_title[:50] }}{% endblock %}{% block content %}
 <div class="page-heading">
 <div>
@@ -14,57 +15,14 @@
 </video>{% else %}<div class="empty">
 <strong>No rendered video yet</strong>Review the script, then make the video below.</div>{% endif %}
 {% if source_url %}<p class="note">
-<a href="{{ source_url }}" target="_blank" rel="noopener noreferrer">{{ 'Watch the original clip ↗' if clip else 'Read source article ↗' }}</a>
+<a href="{{ source_url }}" target="_blank" rel="noopener noreferrer">Read source article ↗</a>
 </p>{% endif %}
 {% if video.reviewer_notes %}<div class="notice">Review notes: {{ video.reviewer_notes }}</div>{% endif %}
-{% if clip %}<h2>Clip</h2>
-{% if clip.highlight_score is not none %}<p>Estimated highlight score: <strong>{{ clip.highlight_score }}/100</strong> · <a href="/clips/{{ video.channel }}">See signal breakdown</a></p>{% endif %}
-{% if clip_quality %}<p class="note">Technical quality: {{ 'passed' if clip_quality.passed else 'failed' }} · {{ clip_quality.duration }} seconds</p>{% if clip_quality.get('needs_review') %}<p class="notice"><strong>Needs review</strong> — check the layout before approving (reasons below).</p>{% endif %}{% for warning in clip_quality.get('warnings',[]) %}<p class="notice">{{ warning }}</p>{% endfor %}{% endif %}
-{% if clip %}{% set framing = clip_decision.get('framing', {}) %}{% set qa = clip_decision.get('qa', {}) %}<details><summary>Quality gate and layout{% if qa %} · QA {{ qa.get('score') }}{% endif %}{% if framing.get('confidence') is not none %} · layout confidence {{ '%.0f'|format(framing.get('confidence', 0) * 100) }}%{% endif %}</summary>
-{% if framing %}<p class="note"><strong>Layout:</strong> {% for segment in framing.get('segments', []) %}{{ segment.mode }} {{ '%.1f'|format(segment.start) }}–{{ '%.1f'|format(segment.end) }} s{% if not loop.last %}, {% endif %}{% endfor %}{% if framing.get('facecam_type') %} · webcam: {{ framing.facecam_type }}{% endif %}{% if framing.get('gameplay_mode') == 'focus' %} · <strong>focus crop (gameplay sides cut, opted in)</strong>{% endif %}{% if clip_metadata.get('layout_override') %} · chosen by hand: {{ clip_metadata.layout_override }}{% endif %}</p>
-{% if framing.get('face_timeline') %}<p class="note">Face check: {{ framing.face_timeline }}</p>{% endif %}
-{% for problem in framing.get('check_problems', []) %}<p class="notice">{{ problem }}</p>{% endfor %}{% endif %}
-{% if clip_value_added %}<p class="note"><strong>Added to the raw stream:</strong> {{ clip_value_added|join(' · ') }}</p>{% endif %}
-{% if qa.get('checks') %}<table><thead><tr><th>Check</th><th>Result</th><th>Value</th></tr></thead><tbody>{% for check in qa.checks %}<tr><td>{{ check.group }} · {{ check.name }}{% if check.critical %} (must pass){% endif %}</td><td>{{ 'passed' if check.passed else 'FAILED' }}</td><td>{{ check.value }}</td></tr>{% endfor %}</tbody></table>{% endif %}
-{% set ideas = clip_decision.get('titles', {}).get('title_candidates', {}).get('youtube', []) %}{% if ideas %}<p class="note"><strong>Title ideas</strong> (score): {% for idea in ideas[:5] %}{{ idea.text }} ({{ idea.score }}){% if not loop.last %} · {% endif %}{% endfor %}</p>{% endif %}
-</details>{% endif %}
-{% if has_layout_sheet %}<details><summary>Layout check: source frames next to finished frames</summary><p class="note">Six moments (start, 20%, 40%, 60%, 80%, end). The whole stream must be visible and the face never cut off. Yellow = the apps' safe zone, blue = text, green = faces found, red = webcam box.</p><img src="/media/layout-sheet/{{ relative|urlencode }}" alt="Layout contact sheet" style="max-width:100%;height:auto"></details>{% endif %}
-{% if video.status != 'posted' and not deliveries and not public_posts %}<details open><summary>Edit YouTube title and post caption</summary><form method="post" action="/video/{{ video.id }}/metadata"><input type="hidden" name="form_token" value="{{ form_token }}"><div class="form-group"><label>YouTube title<input name="title" maxlength="100" required value="{{ video.story_title }}"></label></div><div class="form-group"><label>Caption<textarea name="description" maxlength="1500" rows="4">{{ clip_metadata.get('description','') }}</textarea></label></div><label class="checkbox"><input type="checkbox" name="youtube" value="true" {% if 'youtube' in destinations %}checked{% endif %}> YouTube Shorts</label><label class="checkbox"><input type="checkbox" name="tiktok" value="true" {% if 'tiktok' in destinations %}checked{% endif %}> TikTok inbox</label><p class="note">The post starts with the title shown in the video, then this caption, then the streamer credit and hashtags (see "Final caption" below). At most 5 hashtags in total (TikTok's limit): yours first, then the channel's. Swear words are starred out. Saving returns the video to review. Use Re-cut below to change the text shown in the video.</p><button class="btn">Save</button></form></details>{% endif %}
-<p class="note">Credit: <strong>{{ clip.credit_text }}</strong> · Original clip {{ '%.1f'|format(clip.duration_seconds) }}s · Moment used {{ '%.1f'|format(clip.start_seconds or 0) }}s to {{ '%.1f'|format(clip.end_seconds or 0) }}s{% if clip.pick_reason %} · {{ clip.pick_reason }}{% endif %}</p>
-{% if video.status != 'posted' and not deliveries and not public_posts %}<details>
-<summary>Change the moment or hook title</summary>
-<p class="note">Times are seconds into the original clip. Re-cutting is free (no AI) and sends the video back to the review queue.</p>
-<form method="post" action="/video/{{ video.id }}/clip">
-<input type="hidden" name="form_token" value="{{ form_token }}">
-<input type="hidden" name="submission_id" value="{{ submission_id }}">
-<div class="form-row">
-<div class="form-group">
-<label for="clip-start">Start (s)</label>
-<input id="clip-start" name="start" type="number" step="0.1" min="0" max="{{ clip.duration_seconds }}" value="{{ clip.start_seconds or 0 }}" required>
-</div>
-<div class="form-group">
-<label for="clip-end">End (s)</label>
-<input id="clip-end" name="end" type="number" step="0.1" min="0" max="{{ clip.duration_seconds }}" value="{{ clip.end_seconds or clip.duration_seconds }}" required>
-</div>
-</div>
-<div class="form-group">
-<label for="clip-title">Hook title</label>
-<input id="clip-title" name="hook_title" maxlength="120" value="{{ clip.hook_title }}" required>
-</div>
-<div class="form-group">
-<label for="clip-layout">Layout</label>
-<select id="clip-layout" name="layout">{% for value, label in layout_choices %}<option value="{{ value }}" {% if clip_metadata.get('layout_override', 'auto') == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
-</div>
-{% if clip_max_seconds %}<p class="note">At most {{ '%g'|format(clip_max_seconds) }} seconds long.</p>{% endif %}
-<button class="btn">Re-cut clip</button>
-</form>
-</details>{% endif %}
-{% endif %}
 {% if video.status in ['drafted', 'failed', 'discarded'] %}{% set reason_config = review_reason_config() %}{% set edits_waiting = pending_review_edits(video.id) %}
 {% if video.status in ['failed', 'discarded'] %}<details>
-<summary>{% if video.status == 'discarded' %}Discarded by autopilot. Review it yourself{% else %}Changed your mind? Review this clip again{% endif %}</summary>{% endif %}
+<summary>{% if video.status == 'discarded' %}Discarded by autopilot. Review it yourself{% else %}Changed your mind? Review this video again{% endif %}</summary>{% endif %}
 <h2 id="review">Review decision</h2>
-<p class="note">{% if clip %}Watch it on your phone: faces not cut off, captions readable, credit visible.{% else %}Check the source, script, and on-screen claims.{% endif %} Approving does not post anything by itself: use "Post now" afterwards, or a channel posting schedule. Every decision is saved for the Acceptance page: tick every reason that applies, and add a short note when a clip is close.</p>
+<p class="note">Check the source, script, and on-screen claims. Approving does not post anything by itself: use "Post now" afterwards, or a channel posting schedule. Every decision is saved for the Acceptance page: tick every reason that applies, and add a short note when a video is close.</p>
 {% if edits_waiting %}<div class="notice">Changed in the app since the last review, so approving now counts as <strong>approved with edits</strong>:<ul>{% for edit in edits_waiting %}<li>{{ edit.kind.replace('_', ' ') }}: {{ edit.before or '—' }} → {{ edit.after or '—' }}</li>{% endfor %}</ul></div>{% endif %}
 <form method="post" action="/video/{{ video.id }}/decide">
 <input type="hidden" name="form_token" value="{{ form_token }}">
@@ -115,54 +73,9 @@
 </details>{% else %}<p class="note">Videos sent to a platform are kept, so their upload history and statistics stay accurate.</p>{% endif %}
 </section>
 <section>
-<h2>{{ 'Clip notes' if clip else 'Script and sources' }}</h2>{% if script_text %}<div class="script-box">{{ script_text }}</div>{% else %}<div class="panel empty">The script file could not be found.</div>{% endif %}</section>
+<h2>Script and sources</h2>{% if script_text %}<div class="script-box">{{ script_text }}</div>{% else %}<div class="panel empty">The script file could not be found.</div>{% endif %}</section>
 </div>
-<div class="section-heading">
-<h2>Public posts</h2>
-</div>
-<section class="panel">
-{% if video.status == 'approved' and has_video_file and destinations %}<h3>Post now</h3>
-<p class="note">Posts to: {{ destinations|join(', ') }}. Instagram and Facebook Reels go public immediately; TikTok lands in your TikTok inbox for you to post; YouTube uses the channel's configured privacy setting. Platforms that already succeeded are skipped.</p>
-<form method="post" action="/video/{{ video.id }}/publish">
-<input type="hidden" name="form_token" value="{{ form_token }}">
-<input type="hidden" name="submission_id" value="{{ submission_id }}">
-<label class="checkbox">
-<input type="checkbox" name="confirmed" value="true"> I understand this video will be posted publicly.</label>
-<label class="checkbox">
-<input type="checkbox" name="dry_run" value="true"> Dry run — show where it would post, send nothing</label>
-<button class="btn btn-primary">Post now</button>
-</form>{% endif %}
-{% if post_caption %}<h3>Final caption</h3>
-<p class="note">{% if clip %}Used as the YouTube description. {% endif %}{% if 'tiktok' in destinations %}TikTok drafts arrive without a caption (the API has no caption field for drafts), so copy this into the TikTok app before posting.{% endif %}</p>
-<textarea readonly rows="7" aria-label="Final caption">{{ post_caption }}</textarea>{% endif %}
-<p class="note">Record a post after you publish it in the platform app. A TikTok inbox upload is not a public post. These IDs let the daily collector find the video's statistics.</p>
-{% for post in public_posts %}<p>{{ platform_names[post.platform] }} · {% if post.platform == 'youtube' %}<a href="https://www.youtube.com/watch?v={{ post.post_id|urlencode }}" target="_blank" rel="noopener noreferrer">Watch published video ↗</a>{% else %}{{ post.post_id }}{% endif %} <span class="badge">Confirmed public</span>
-</p>{% endfor %}
-{% if video.status in ['approved', 'posted'] %}<details>
-<summary>Record an already-published post</summary>
-<form method="post" action="/video/{{ video.id }}/published">
-<input type="hidden" name="form_token" value="{{ form_token }}">
-<div class="form-row">
-<div class="form-group">
-<label for="post-platform">Platform</label>
-<select id="post-platform" name="platform">
-<option value="tiktok">TikTok</option>
-<option value="instagram">Instagram</option>
-<option value="youtube">YouTube</option>
-</select>
-</div>
-<div class="form-group">
-<label for="post-id">Public video / media ID</label>
-<input id="post-id" name="post_id" required>
-</div>
-</div>
-<label class="checkbox">
-<input type="checkbox" name="confirmed" value="true" required> I have already published this video and checked this post ID.</label>
-<button class="btn">Save public post ID</button>
-</form>
-</details>{% else %}<p class="muted">Approve this video before recording a public post.</p>{% endif %}
-{% if deliveries %}<details>
-<summary>Upload history</summary>{% for delivery in deliveries %}<p class="meta">{{ platform_names.get(delivery.platform, delivery.platform) }} · {{ delivery.status }} · {{ delivery.post_id or 'No returned ID' }}{% if delivery.platform == 'youtube' and delivery.status == 'succeeded' %} · <a href="https://www.youtube.com/watch?v={{ delivery.post_id|urlencode }}" target="_blank" rel="noopener noreferrer">Open upload ↗</a>{% endif %}</p>{% endfor %}</details>{% endif %}</section>
+{% include 'post_panel.html' %}
 {% if visual_plan %}<details class="panel">
 <summary>Visual plan</summary>
 <div class="table-wrap">

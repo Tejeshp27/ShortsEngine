@@ -129,3 +129,13 @@ def test_judging_job_reserves_only_for_the_clips_waiting():
     config = {"type": "clips", "models": {"clip_judge": "claude-haiku-4-5", "clip_pick": "claude-haiku-4-5"},
               "llm": {"clip_judge_max_tokens": 400}, "autopilot": {"max_judge_calls": 40}}
     assert estimate_job(config, "autopilot", {"clips": 3}) < estimate_job(config, "autopilot", {}) / 5
+
+
+def test_repeated_title_edits_become_a_proposed_rule():
+    """Post titles the owner keeps shortening are proposed as a rule, like on-screen hooks already were."""
+    decisions = []
+    for number in range(3):
+        decisions.append({"streamer": "x", "edits": [{"kind": "title", "after": "jason gets caught",
+                                                      "before": "jason gets caught lying about the whole thing"}]})
+    proposals = weekly.edit_patterns(decisions)
+    assert len(proposals) == 1 and proposals[0].startswith("Post title") and "titles shorter" in proposals[0]

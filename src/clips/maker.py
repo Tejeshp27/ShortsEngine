@@ -611,6 +611,27 @@ def make_videos(channel_key, config, llm, only_streamer=None, dry_run=False, lim
     return video_ids
 
 
+def on_screen_text(clip):
+    """
+    Read the text a clip really shows on screen.
+
+    Newer clips keep it apart from the post title (metadata "hook_text"); older
+    clips show their hook title.
+
+    Args:
+        clip (dict): A clips row.
+
+    Returns:
+        str: The on-screen text ("" when there is none).
+
+    Example:
+        on_screen_text({"hook_title": "lacy gets roasted", "metadata_json": '{"hook_text": "Chat roasts Lacy"}'})
+        # → "Chat roasts Lacy"
+    """
+    metadata = json.loads(clip.get("metadata_json") or "{}")
+    return metadata.get("hook_text") or clip.get("hook_title") or ""
+
+
 def check_new_moment(clip, start, end, hook_title, settings):
     """
     Check a moment and title typed into the review form.
@@ -635,9 +656,15 @@ def check_new_moment(clip, start, end, hook_title, settings):
         raise ValueError(f"The moment must be at least {MIN_RETRIM_SECONDS} seconds long.")
     if length > settings.clips.moment_max_seconds:
         raise ValueError(f"The moment may be at most {settings.clips.moment_max_seconds:g} seconds long.")
-    title = clean_hook_title(hook_title, settings.hook_title.max_words)
+    current_text = on_screen_text(clip)
+    if hook_title.strip() == current_text.strip():
+        # Text the owner left alone is kept word for word: cleaning it again would shorten
+        # long lines or drop quotes, and that would be saved as an edit they never made.
+        title = current_text
+    else:
+        title = clean_hook_title(hook_title, settings.hook_title.max_words)
     if not title:
-        raise ValueError("Write a hook title.")
+        raise ValueError("Write the text to show on screen.")
     return {"start": round(start, 2), "end": round(min(end, clip["duration_seconds"]), 2),
             "hook_title": title}
 
@@ -673,6 +700,15 @@ def save_new_moment(video_id, start, end, hook_title, config, layout="auto"):
         metadata.pop("layout_override", None)
     else:
         metadata["layout_override"] = layout
+    if metadata.get("hook_text"):
+        # Newer clips draw metadata["hook_text"]; the post title is edited in its own form.
+        # (Regression: changing hook_title here never changed the words in the video.)
+        from src.clips.metadata import mask_post_text
+        if moment["hook_title"] != metadata["hook_text"]:
+            metadata["hook_text"] = mask_post_text(moment["hook_title"])
+        update_clip(clip["id"], start_seconds=moment["start"], end_seconds=moment["end"],
+                    pick_reason="Changed by hand in review.", metadata_json=json.dumps(metadata))
+        return
     update_clip(clip["id"], start_seconds=moment["start"], end_seconds=moment["end"],
                 hook_title=moment["hook_title"], pick_reason="Changed by hand in review.",
                 metadata_json=json.dumps(metadata))

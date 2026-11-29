@@ -678,8 +678,8 @@ def test_review_page_shows_recut_form_and_caption(clip_portal):
     """A clip video's page offers the re-cut form and the caption to paste."""
     client, _, video_id = clip_portal
     page = client.get(f"/video/{video_id}").text
-    assert "Change the moment or hook title" in page
-    assert "Edit YouTube title and post caption" in page and "Final caption" in page
+    assert "Change the video: timing, text on screen, layout" in page
+    assert "Post title and caption" in page and "Final caption" in page
     assert "https://twitch.tv/coolstreamer" in page
     assert "Make an animated video" not in page
 
@@ -789,10 +789,10 @@ def test_video_page_shows_the_quality_gate_and_layout(clip_portal):
         "output": {"value_added": ["curation: picked from the stream", "word-by-word captions"]}}
     store.update_clip(clip["id"], decision_json=json.dumps(decision))
     page = client.get(f"/video/{video_id}").text
-    assert "Quality gate and layout" in page and "QA 91.5" in page and "layout confidence 92%" in page
+    assert "Why this clip and quality checks" in page and "QA 91.5" in page and "layout confidence 92%" in page
     assert "split 0.0–12.0 s" in page and "webcam: cutout" in page
     assert "96 frames with a face checked" in page and "(must pass)" in page
-    assert "word-by-word captions" in page and "He did NOT see that coming (72)" in page
+    assert "word-by-word captions" in page and 'data-fill-title="He did NOT see that coming"' in page
 
 
 def test_clips_channel_cannot_start_article_jobs(clip_portal):

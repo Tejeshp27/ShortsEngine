@@ -992,3 +992,169 @@ fieldset.form-group legend {
   font-weight: 600;
   padding: 0 4px;
 }
+
+/* Clip review page (clip_detail.html): the player stays in view on the left;
+   the decision and the edit forms scroll on the right. */
+.review-nav {
+  display:flex;
+  align-items:center;
+  gap:16px;
+  margin-bottom:18px;
+  font-size:13px;
+}
+
+.review-nav-buttons {
+  margin-left:auto;
+  display:flex;
+  gap:8px;
+}
+
+.clip-heading h1 {
+  font-size:26px;
+  letter-spacing:-.3px;
+  margin-bottom:8px;
+}
+
+.clip-review {
+  display:grid;
+  grid-template-columns:minmax(250px,400px) minmax(0,1fr);
+  gap:28px;
+  align-items:start;
+}
+
+.clip-player {
+  position:sticky;
+  top:16px;
+}
+
+/* A 9:16 video as tall as the window allows below the page's top bar, so the
+   play button and the time line are in view without scrolling. */
+.clip-player .player {
+  max-height:calc(100vh - 180px);
+  min-height:320px;
+}
+
+.clip-side>*+* {
+  margin-top:18px;
+}
+
+.clip-side>.notice,.clip-side>.section-heading {
+  margin-bottom:0;
+}
+
+.clip-side .panel {
+  padding:20px 22px;
+}
+
+.clip-side h2 {
+  margin-bottom:14px;
+}
+
+.check-list ul {
+  margin:8px 0 0;
+  padding-left:18px;
+}
+
+.btn-large {
+  padding:11px 28px;
+  font-size:14px;
+}
+
+.btn-small {
+  padding:4px 9px;
+  font-size:11px;
+}
+
+/* Reject reasons: a tidy grid of tick boxes instead of one long row. */
+fieldset.form-group.reasons {
+  display:grid;
+  grid-template-columns:repeat(auto-fill,minmax(200px,1fr));
+  gap:0 16px;
+}
+
+.reasons .checkbox {
+  margin:5px 0;
+}
+
+.form-error {
+  color:var(--danger);
+  font-size:13px;
+  font-weight:550;
+  margin:8px 0;
+}
+
+.chips,.nudges,.inline-checks {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  gap:6px;
+  margin-top:8px;
+}
+
+.inline-checks {
+  gap:4px 24px;
+  margin:0 0 6px;
+}
+
+.chip {
+  border:1px solid var(--line);
+  background:var(--wash);
+  color:var(--ink);
+  border-radius:999px;
+  padding:4px 12px;
+  font-size:12px;
+  cursor:pointer;
+  text-align:left;
+}
+
+.chip:hover {
+  background:#e2e5db;
+}
+
+/* Folded extras: one quiet list instead of separate boxes. */
+.fold,.fold-list details {
+  margin:14px 0 0;
+}
+
+.fold-list details {
+  margin:0;
+  padding:11px 0;
+  border-top:1px solid var(--line);
+}
+
+.fold-list details:first-child {
+  border-top:0;
+  padding-top:0;
+}
+
+.fold-list details:last-child {
+  padding-bottom:0;
+}
+
+.fold-list>.note:last-child {
+  margin-bottom:0;
+}
+
+@media(max-width:850px) {
+  .clip-review {
+    grid-template-columns:1fr;
+  }
+  .clip-player {
+    position:static;
+  }
+  .clip-player .player {
+    max-height:70vh;
+  }
+  .review-nav {
+    flex-wrap:wrap;
+  }
+}
+
+/* A panel that holds only one folded line (a rejected clip's "review it again") needs no extra space. */
+.clip-side .panel>details:only-child {
+  margin:0;
+}
+
+.clip-side form+h3 {
+  margin-top:22px;
+}

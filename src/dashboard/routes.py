@@ -877,12 +877,13 @@ def record_recut_edits(video_id, clip, moment, layout):
         moment (dict): The checked new {"start", "end", "hook_title"}.
         layout (str): The layout picked ("auto" = detect).
     """
+    from src.clips.maker import on_screen_text
     from src.clips.reviews import record_edit
 
     old_trim = f"{float(clip.get('start_seconds') or 0):.2f}-{float(clip.get('end_seconds') or 0):.2f}"
     new_trim = f"{float(moment['start']):.2f}-{float(moment['end']):.2f}"
     record_edit(video_id, "trim", old_trim, new_trim)
-    record_edit(video_id, "hook", clip.get("hook_title", ""), moment["hook_title"])
+    record_edit(video_id, "hook", on_screen_text(clip), moment["hook_title"])
     old_layout = json.loads(clip.get("metadata_json") or "{}").get("layout_override", "auto")
     record_edit(video_id, "layout", old_layout, layout)
 

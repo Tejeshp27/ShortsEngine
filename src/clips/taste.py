@@ -66,7 +66,7 @@ def review_verdicts(channel, limit=8):
     finally:
         connection.close()
     # The structured review decisions (Phase 10) add the ticked reasons and edits.
-    from src.clips.reviews import latest_decisions, reason_lookup
+    from src.clips.reviews import describe_edit, latest_decisions, reason_lookup
     structured = {}
     for item in latest_decisions(channel):
         structured[item["video_id"]] = item
@@ -89,11 +89,13 @@ def review_verdicts(channel, limit=8):
             if reasons:
                 line += " — reasons: " + ", ".join(reasons)
             if review["decision"] == "approved_with_edits":
-                kinds = []
+                # What they changed, not only which part: that is what the editor can learn from.
+                changes = []
                 for edit in review["edits"]:
-                    if edit["kind"] not in kinds:
-                        kinds.append(edit["kind"])
-                line += " — liked only after the owner changed: " + (", ".join(kinds) or "something")
+                    change = describe_edit(edit)
+                    if change not in changes:
+                        changes.append(change)
+                line += " — liked only after the owner changed: " + ("; ".join(changes)[:400] or "something")
         if row["reviewer_notes"]:
             line += " — owner's note: " + row["reviewer_notes"][:200]
         if row["status"] == "failed":
