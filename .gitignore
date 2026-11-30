@@ -45,3 +45,6 @@ permissions/
 
 # --- Golden test sources (real stream footage; made locally by `python -m src.clips.golden sources`) ---
 tests/golden/sources/
+
+# R history file an editor leaves behind (not part of this project)
+.Rhistory
