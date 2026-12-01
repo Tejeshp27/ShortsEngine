@@ -235,14 +235,14 @@ Accepted file uploads (these are not public-post counts):
 
 Verified public URLs:
 - youtube, video 8: https://www.youtube.com/shorts/YZx9m0Zm0_E
-- tiktok, video 10: https://www.tiktok.com/@newssimplified60s/video/7710408554082995469?utm_campaign=tt4d_open_api&utm_source=sbawr7cx4ipag8zr6g
+- tiktok, video 10: https://www.tiktok.com/@newssimplified60s/video/7710408554082995469
 - youtube, video 10: https://www.youtube.com/shorts/S27xoY5FHBY
 - youtube, video 110: https://www.youtube.com/shorts/ASgX_7_Mkko
-- tiktok, video 12: https://www.tiktok.com/@newssimplified60s/video/7710414972479606029?utm_campaign=tt4d_open_api&utm_source=sbawr7cx4ipag8zr6g
+- tiktok, video 12: https://www.tiktok.com/@newssimplified60s/video/7710414972479606029
 - youtube, video 12: https://www.youtube.com/shorts/hvSlT5EZNWI
-- tiktok, video 122: https://www.tiktok.com/@newssimplified60s/video/7710448179736530206?utm_campaign=tt4d_open_api&utm_source=sbawr7cx4ipag8zr6g
+- tiktok, video 122: https://www.tiktok.com/@newssimplified60s/video/7710448179736530206
 - youtube, video 122: https://www.youtube.com/shorts/zojJvh7pBpo
-- tiktok, video 124: https://www.tiktok.com/@newssimplified60s/video/7710448324897180959?utm_campaign=tt4d_open_api&utm_source=sbawr7cx4ipag8zr6g
+- tiktok, video 124: https://www.tiktok.com/@newssimplified60s/video/7710448324897180959
 - youtube, video 124: https://www.youtube.com/shorts/VXRPT0jBHOc
 - youtube, video 127: https://www.youtube.com/shorts/YqpYiO-b750
 <!-- RUNTIME_STATUS_END -->

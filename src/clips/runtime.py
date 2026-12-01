@@ -119,6 +119,27 @@ def clean_temporary_files(retention_hours, busy=False):
     return removed
 
 
+def address_without_tracking(url):
+    """
+    Cut the "?..." part off a web address before it is written to the status report.
+
+    TikTok adds tracking details to the public addresses it returns, including this
+    project's app ID (the client key from .env). The report is a tracked file, so
+    only the plain address of the post is written to it.
+
+    Args:
+        url: A public post address, possibly with a query string.
+
+    Returns:
+        The address up to (not including) the first "?".
+
+    Example:
+        address_without_tracking("https://www.tiktok.com/@name/video/12?utm_source=abc")
+        # → "https://www.tiktok.com/@name/video/12"
+    """
+    return str(url or "").split("?", 1)[0]
+
+
 def write_status(status):
     """
     Refresh only the marked machine section of the automation report from current safe health values.
@@ -151,7 +172,8 @@ def write_status(status):
     if not status["verified_public_posts"]:
         lines.append("- None.")
     for item in status["verified_public_posts"]:
-        lines.append(f"- {item['platform']}, video {item['video_id']}: {item['public_url']}")
+        lines.append(f"- {item['platform']}, video {item['video_id']}: "
+                     f"{address_without_tracking(item['public_url'])}")
     lines.append(end)
     source = path.read_text()
     if start in source and end in source:
