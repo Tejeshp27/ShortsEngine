@@ -6,6 +6,15 @@ minimum_free_gb: 5
 # Delete only abandoned .part/.rendering.mp4/.edited.mp4 files when idle.
 # Original recordings, final videos, transcripts and models are retained.
 temporary_retention_hours: 48
+# Seconds between checks of the posting schedule and of uploads still waiting
+# for the platform's answer (never fewer than 15).
+publish_check_seconds: 60
+# After an autopilot job is refused (usually the daily spending limit), wait
+# this many seconds before trying again, so the log is not filled every tick.
+autopilot_retry_seconds: 1800
+# `python -m src.clips.runtime --health` (and Docker's health check) calls the
+# supervisor alive when its last report is newer than this many seconds.
+heartbeat_fresh_seconds: 90
 
 # Automatic retries for failed background jobs (src/dashboard/retries.py).
 retries:
@@ -30,6 +39,7 @@ retries:
 
 # Daily database backups (src/storage/backups.py).
 backups:
+  # false = no automatic backups (the Health page then warns).
   enabled: true
   # How many daily copies to keep (the database is ~60 MB, so 14 copies ≈ 0.8 GB).
   keep: 14
@@ -40,6 +50,7 @@ backups:
 # Tidying away old renders (src/clips/cleanup.py). Files a video record points to
 # (waiting for review, approved, posted) are never touched.
 cleanup:
+  # false = never tidy old renders away automatically.
   enabled: true
   # An MP4 in output/videos that NO record points to is moved to the trash folder
   # once it is this many days old (never fewer than 3).
@@ -63,6 +74,7 @@ health:
 # A finding (post removed, copyright rejection, restriction, sudden reach drop) pauses that
 # channel's posting until you press "Resume posting" on the Health page.
 account_health:
+  # false = skip the daily check (nothing is ever paused by it then).
   enabled: true
   # Reach check: compare the newest this-many posts...
   reach_recent_posts: 5

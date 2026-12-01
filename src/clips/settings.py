@@ -303,6 +303,18 @@ class LiveRecordingSettings(BaseModel):
         delete_posted_after_hours: Delete a finished video's file this many
             hours after it was delivered everywhere (or rejected).
         folder: Where chunks are written while a stream is being recorded.
+        failed_start_seconds: A recording that ends sooner than this counts as a
+            failed start (for example the stream went offline straight away).
+        retry_failed_start_seconds: After a failed start, wait this long before
+            trying that streamer again, so a broken stream does not start a new
+            process every minute.
+        min_seconds_left_today: Do not start a recording when less than this is
+            left of the streamer's daily allowance.
+        live_clip_tolerance_seconds: A viewer-made clip counts as "made live" when
+            its place in the broadcast is within this many seconds of when it was
+            created (clips made later from the past broadcast are ignored).
+        spare_disk_gb: Extra free space needed, beyond a chunk's own size, before
+            the chunk is joined into a recording.
     """
     enabled: bool = False
     quality: str = Field(default="1080p60,1080p,best", pattern=r"^[A-Za-z0-9_,]+$")
@@ -321,6 +333,11 @@ class LiveRecordingSettings(BaseModel):
     delete_raw_after_processing: bool = True
     delete_posted_after_hours: float = Field(default=24, ge=0, le=8760)
     folder: str = "recordings/live"
+    failed_start_seconds: int = Field(default=120, ge=0, le=3600)
+    retry_failed_start_seconds: int = Field(default=600, ge=0, le=86400)
+    min_seconds_left_today: int = Field(default=300, ge=0, le=3600)
+    live_clip_tolerance_seconds: int = Field(default=120, ge=0, le=3600)
+    spare_disk_gb: float = Field(default=1, ge=0, le=100)
 
 
 class AutomationSettings(BaseModel):

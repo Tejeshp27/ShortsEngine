@@ -30,13 +30,24 @@ def event(name, **details):
 
 
 def settings():
-    """Read bounded runtime settings from project YAML; return intervals and disk limits."""
+    """
+    Read the supervisor's own settings from config/runtime.yaml, kept inside safe limits.
+
+    Returns:
+        A dictionary: "tick_seconds" (5-60), "minimum_free_gb" (at least 1),
+        "temporary_retention_hours" (at least 24), "publish_check_seconds" (at least 15),
+        "autopilot_retry_seconds" (at least 60) and "heartbeat_fresh_seconds" (at least 30).
+        A missing file or setting uses the default written here.
+    """
     path = ROOT / "config/runtime.yaml"
     values = yaml.safe_load(path.read_text()) if path.exists() else {}
     values = values or {}
     return {"tick_seconds": max(5, min(60, int(values.get("tick_seconds", 15)))),
             "minimum_free_gb": max(1, float(values.get("minimum_free_gb", 5))),
-            "temporary_retention_hours": max(24, float(values.get("temporary_retention_hours", 48)))}
+            "temporary_retention_hours": max(24, float(values.get("temporary_retention_hours", 48))),
+            "publish_check_seconds": max(15, int(values.get("publish_check_seconds", 60))),
+            "autopilot_retry_seconds": max(60, int(values.get("autopilot_retry_seconds", 1800))),
+            "heartbeat_fresh_seconds": max(30, int(values.get("heartbeat_fresh_seconds", 90)))}
 
 
 def snapshot():
@@ -258,10 +269,8 @@ def manage_live_channels():
 
 # Channel → time before which no autopilot job is tried again (after the
 # daily spending limit refused one), so the log is not filled every tick.
+# How long to wait is `autopilot_retry_seconds` in config/runtime.yaml.
 AUTOPILOT_RETRY_AT = {}
-
-# Seconds to wait after a refused autopilot job.
-AUTOPILOT_RETRY_SECONDS = 1800
 
 
 def autopilot_job_active(channel):
@@ -331,7 +340,7 @@ def queue_autopilot_jobs():
                 started.append(job_id)
         except Exception as error:
             # Usually the daily spending limit: try again in half an hour, not every tick.
-            AUTOPILOT_RETRY_AT[channel] = time.time() + AUTOPILOT_RETRY_SECONDS
+            AUTOPILOT_RETRY_AT[channel] = time.time() + settings()["autopilot_retry_seconds"]
             event("autopilot_deferred", channel=channel, error=safe_error(error))
     return started
 
@@ -420,13 +429,14 @@ def run(once=False):
         event("started", pid=os.getpid())
         while not stopped.is_set():
             try:
-                delay = settings()["tick_seconds"]
+                options = settings()
+                delay = options["tick_seconds"]
                 publishing = publisher is not None and publisher.is_alive()
                 status = tick(publishing)
                 if not once and not status["low_disk"] and not publishing and time.time() >= next_publish:
                     publisher = threading.Thread(target=publish_clips, daemon=True)
                     publisher.start()
-                    next_publish = time.time() + 60
+                    next_publish = time.time() + options["publish_check_seconds"]
                 failures = 0
             except Exception as error:
                 failures += 1
@@ -454,7 +464,7 @@ def main():
     if args.health:
         path = STATE / "health.json"
         status = json.loads(path.read_text()) if path.exists() else {}
-        fresh = time.time() - status.get("updated_at", 0) < 90
+        fresh = time.time() - status.get("updated_at", 0) < settings()["heartbeat_fresh_seconds"]
         running = False
         if status.get("pid", 0) > 0:
             try:

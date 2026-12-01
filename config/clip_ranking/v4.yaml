@@ -19,10 +19,10 @@
 
 version: v4                 # name stored with every clip decision
 created: "2026-11-23"       # when this profile was written
-based_on: v2                # previous version
-note: "v2 plus faces in the shortlist, sound rules that match views, and longer preferred lengths (TikTok watching study)."
+based_on: v3                # previous version (v3 = v2 plus the face and sound rules described above)
+note: "v3 with lower thresholds for more clips (minimum_score 55, payoff_floor 0.45); v3 = v2 plus faces in the shortlist, sound rules that match views, and longer preferred lengths."   # one line on what this version changed
 
-weights:
+weights:                    # relative importance of each category (scaled to 100)
   humor: 25                 # genuinely funny
   surprise: 25              # the unexpected event and its payoff (raised from 20: the study's main finding)
   hook: 15                  # something happens in the first seconds

@@ -45,7 +45,7 @@ models:
                                   # Fable 5.2 low 2 (11 clips), Fable 5.2 medium 2, Opus 5.5 medium 0, Sonnet 5.5 medium 0.
                                   # Stronger models were stricter and dropped the moments audiences loved.
   clip_judge: "claude-haiku-4-5"  # Phase 10 judge: predicts whether the owner approves a finished clip (src/clips/judge.py);
-                                  # reads the transcript, scores, QA results and the contact sheet image (~1 cent per clip)
+                                  # reads the transcript, scores, QA results and the contact sheet image (~0.4-0.5 cents per clip)
   clip_safety: "claude-haiku-4-5" # optional second opinion for the safety filter's hate-speech check
                                   # (only used when safety.hate_speech_model is true; ~0.1 cent per clip)
 
@@ -83,57 +83,59 @@ llm:
 #      layout-preview command; see the framing: section below)
 #     display_name: "Example Streamer"  # optional: the name used in every hook title (default: the username)
 # ---------------------------------------------------------------
-# The owner confirmed consent for these eight creators in this conversation.
-# The date records that confirmation; the original agreement dates/methods
-# were not supplied. No permission screenshots or API authorizations are implied.
+# The owner confirmed consent for every creator listed here (CLAUDE.md, "Content
+# permissions"). Each date records that confirmation; the original agreement
+# dates/methods were not supplied. No permission screenshots or API authorizations
+# are implied. A streamer is used only while listed here with a permission note
+# and date, enabled, and not revoked: everyone else is refused in code.
 streamers:
   - username: "kaicenat"                    # Kai Cenat's Twitch login
     platform: "twitch"                     # source platform
     permission_note: "Project owner confirmed creator consent in chat on 2026-11-17; original agreement date and method not supplied." # owner's report
     permission_date: "2026-11-17"           # date the owner confirmed consent here
-    enabled: true                          # allow authorized ingestion; automation remains paused below
+    enabled: true                          # true = fetch, record and clip this streamer; false = skip them (the entry stays as a record)
     recording_directory: "recordings/twitch/kaicenat" # completed recordings from this creator only
     display_name: "Kai Cenat"                      # name used in every hook title
   - username: "adinross"                    # Adin Ross's Kick login
     platform: "kick"                       # source platform; local recordings supply the footage
     permission_note: "Project owner confirmed creator consent in chat on 2026-11-17; original agreement date and method not supplied." # owner's report
     permission_date: "2026-11-17"           # date the owner confirmed consent here
-    enabled: true                          # allow authorized ingestion; automation remains paused below
+    enabled: true                          # true = fetch, record and clip this streamer; false = skip them (the entry stays as a record)
     recording_directory: "recordings/kick/adinross" # completed recordings from this creator only
     display_name: "Adin Ross"                      # name used in every hook title
   - username: "stableronaldo"               # Stable Ronaldo's Twitch login (corrected spelling)
     platform: "twitch"                     # source platform
     permission_note: "Project owner confirmed creator consent in chat on 2026-11-17; original agreement date and method not supplied." # owner's report
     permission_date: "2026-11-17"           # date the owner confirmed consent here
-    enabled: true                          # allow authorized ingestion; automation remains paused below
+    enabled: true                          # true = fetch, record and clip this streamer; false = skip them (the entry stays as a record)
     recording_directory: "recordings/twitch/stableronaldo" # completed recordings from this creator only
     display_name: "StableRonaldo"                  # name used in every hook title
   - username: "adapt"                       # Adapt's Twitch login
     platform: "twitch"                     # source platform
     permission_note: "Project owner confirmed creator consent in chat on 2026-11-17; original agreement date and method not supplied." # owner's report
     permission_date: "2026-11-17"           # date the owner confirmed consent here
-    enabled: true                          # allow authorized ingestion; automation remains paused below
+    enabled: true                          # true = fetch, record and clip this streamer; false = skip them (the entry stays as a record)
     recording_directory: "recordings/twitch/adapt" # completed recordings from this creator only
     display_name: "Adapt"                          # name used in every hook title
   - username: "marlon"                      # Marlon's Twitch login
     platform: "twitch"                     # source platform
     permission_note: "Project owner confirmed creator consent in chat on 2026-11-17; original agreement date and method not supplied." # owner's report
     permission_date: "2026-11-17"           # date the owner confirmed consent here
-    enabled: true                          # allow authorized ingestion; automation remains paused below
+    enabled: true                          # true = fetch, record and clip this streamer; false = skip them (the entry stays as a record)
     recording_directory: "recordings/twitch/marlon" # completed recordings from this creator only
     display_name: "Marlon"                         # name used in every hook title
   - username: "lacy"                        # Lacy's Twitch login
     platform: "twitch"                     # source platform
     permission_note: "Project owner confirmed creator consent in chat on 2026-11-17; original agreement date and method not supplied." # owner's report
     permission_date: "2026-11-17"           # date the owner confirmed consent here
-    enabled: true                          # allow authorized ingestion; automation remains paused below
+    enabled: true                          # true = fetch, record and clip this streamer; false = skip them (the entry stays as a record)
     recording_directory: "recordings/twitch/lacy" # completed recordings from this creator only
     display_name: "Lacy"                           # name used in every hook title
   - username: "jasontheween"                # JasonTheWeen's Twitch login
     platform: "twitch"                     # source platform
     permission_note: "Project owner confirmed creator consent in chat on 2026-11-17; original agreement date and method not supplied." # owner's report
     permission_date: "2026-11-17"           # date the owner confirmed consent here
-    enabled: true                          # allow authorized ingestion; automation remains paused below
+    enabled: true                          # true = fetch, record and clip this streamer; false = skip them (the entry stays as a record)
     recording_directory: "recordings/twitch/jasontheween" # completed recordings from this creator only
     display_name: "Jason"                          # name used in every hook title
   - username: "silky"                       # Silky's Twitch login
@@ -304,14 +306,14 @@ schedule:
   timezone: "America/Chicago"      # your local time zone
   post_times: ["12:00", "19:00"]   # 24-hour clock
 
-# Raw-source collection settings for the current acquisition-first phase.
+# Finding viewer-made clips and past broadcasts (their details only; no video is downloaded).
 discovery:
   enabled: true               # metadata discovery follows the existing automation Start/Stop choice
   interval_seconds: 21600     # default: check public clips and archived VODs every six hours
   hours_back: 168             # discover clips from the last seven days using fixed start/end times
   max_pages: 10               # at most ten pages of 100 entries per creator and source type; report partial results
 
-# Raw uploads are separate from metadata-only discovery.
+# Importing recordings by hand (the Sources page upload) and whether imported/recorded footage is clipped.
 acquisition:
   only: false                 # false = recorded/imported sources are clipped automatically (posting still follows publish_dry_run)
   max_upload_mb: 2048          # bounded browser upload size; large existing recordings can use local-path import
@@ -332,9 +334,6 @@ analysis:
     visual: 0.07              # sampled frame changes; does not recognize game events
   excitement_terms: [wow, what, wait, unbelievable, "no way", amazing, why]  # speech cues to look for
 
-# Stories everyone is following right now. The clip editor is told about each one until its
-# "until" date, so it keeps first reactions and hot takes about them instead of rejecting them as
-# "game dialogue". The AI's own knowledge is older than these stories. Add, edit or remove freely.
 # Autopilot (Phase 10, docs/AUTOPILOT_PLAN.md): a judge model predicts whether the owner would approve
 # each finished clip. Nothing is approved or posted by it until mode is "on" AND the bar below is met
 # (the code checks the bar itself); hard rules (permission, credit, value added, quality gate, AI label,
@@ -357,6 +356,9 @@ autopilot:
   held_back_share: 0.3        # the newest share of decisions is never used as an example (the honest test)
   max_judge_calls: 40         # spending guard: judge calls per job
 
+# Stories everyone is following right now. The clip editor is told about each one until its
+# "until" date, so it keeps first reactions and hot takes about them instead of rejecting them as
+# "game dialogue". The AI's own knowledge is older than these stories. Add, edit or remove freely.
 current_topics:
   - name: "GTA 6"                # the story, as viewers would search for it
     note: "Just came out and every focus streamer is playing it for the first time. Viewers want their first reactions to big story moments (betrayals, deaths, twists, characters like Lucia and Jason) and their honest opinions of the game (better or worse than GTA 5, the story, the voice acting)."  # what viewers want from it
@@ -366,7 +368,7 @@ current_topics:
 # Seven categories (humor, surprise, hook, clarity, pacing, conversation, quality) with versioned
 # weights; weak, confusing or duplicate moments are rejected, so a dull hour gives fewer or no clips.
 ranking:
-  enabled: true               # false = the older analysis.weights scoring below
+  enabled: true               # false = the older analysis.weights scoring (the analysis section above)
   profile: "config/clip_ranking/v4.yaml"  # v4 = v3 with lower thresholds for MORE clips (owner, 2026-11-27; tuned on 68 TikTok-proven moments); point back at v3.yaml to roll back
   ab_profile: ""              # optional A/B test: a second profile file used for every other recording ("" = off)
   use_editor_model: true      # the clip_pick model reads each shortlisted moment and judges the joke (~1-2 cents per recorded hour)
@@ -374,7 +376,7 @@ ranking:
   context_seconds: 20         # transcript shown before each moment so the model can find where the setup starts
   face_reactions: true        # read faces (free FER+ model): re-rank moments and mark laughing-hard / shocked seconds for the editor
   face_pool_size: 10          # moments found before the face re-rank; the best shortlist_size go to the editor (TikTok: surprised faces 58/33 accounts)
-  scout_moments: 6            # the clip_pick model skims the whole transcript and adds up to 6 moments for the editor (~0.6 cents per 30-min chunk; 0 = off).
+  scout_moments: 6            # the clip_scout model skims the whole transcript and adds up to 6 moments for the editor (~1.3 cents per 30-min chunk; 0 = off).
                               # On real TikTok posts of our own recordings, 65% of their views reached the editor with the scout vs 23% without (moment_benchmark.py).
   local_moments_with_scout: 4 # with scout moments, this many locally ranked moments still go to the editor (so it reads up to 10)
 
@@ -499,3 +501,8 @@ live_recording:
   delete_raw_after_processing: true # delete each full piece once its clips are made
   delete_posted_after_hours: 24     # delete a finished video's file this long after it reached every platform (or was rejected)
   folder: "recordings/live"   # where pieces are written while recording (git-ignored)
+  failed_start_seconds: 120   # a recording that ends sooner than this counts as a failed start (the stream went offline straight away)
+  retry_failed_start_seconds: 600   # after a failed start, wait this long before trying that streamer again
+  min_seconds_left_today: 300 # do not start a recording when less than this is left of the streamer's daily hours
+  live_clip_tolerance_seconds: 120  # a viewer clip counts as "made live" when its place in the broadcast is this close to when it was created
+  spare_disk_gb: 1            # extra free space needed, beyond a piece's own size, before the piece is joined into a recording

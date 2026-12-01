@@ -11,7 +11,7 @@
 
 version: v1                 # name stored with every clip decision
 created: "2026-11-20"       # when this profile was written
-note: "Initial weights from the overhaul brief; not yet validated by performance data."
+note: "Initial weights from the overhaul brief; not yet validated by performance data."   # one line on what this version changed
 
 # Relative importance of each category (any positive numbers; they are scaled to 100).
 weights:
@@ -31,9 +31,9 @@ model_share: 0.75           # how much the editor model's reading counts vs. loc
 # Preferred length range (seconds) by moment type; research median was 27.5 s,
 # but the most-viewed quarter were longer (median 44 s): length follows content.
 lengths:
-  reaction: [8, 25]
-  gameplay: [10, 35]
-  awkward: [10, 35]
-  conversation: [15, 45]
-  argument: [15, 50]
-  story: [25, 60]
+  reaction: [8, 25]         # a quick reaction to something
+  gameplay: [10, 35]        # a play, a fail, a win
+  awkward: [10, 35]         # an uncomfortable or embarrassing moment
+  conversation: [15, 45]    # a back-and-forth between people
+  argument: [15, 50]        # a disagreement that builds
+  story: [25, 60]           # a story needs room for its setup and ending

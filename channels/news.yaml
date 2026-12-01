@@ -14,8 +14,8 @@ slogan: "That's the news, made simple."                 # closing line of every 
 # Writing style for every script. All of it is sent to the writing model,
 # so changing a rule here changes the next script; no code edits needed.
 style:
-  hook:
-    rules:
+  hook:                                      # the first sentence of every script
+    rules:                                   # every hook must follow all of these
       - "The first sentence is under 10 words and lands in the first 2 seconds."
       - "It must be true and come from the source; never exaggerate to get attention."
     types:                                   # the writer picks the one that fits best
@@ -42,9 +42,9 @@ style:
   # per-section budget (models follow these far better than one total); together
   # they add up to about target_length_seconds (187 words ≈ 75 s), checked in code.
   sections:
-    - name: "Hook"
-      max_words: 20
-      guide: "One or two sentences that make people keep watching. Follow the hook rules."
+    - name: "Hook"                             # the section's name (also the small label on screen)
+      max_words: 20                            # the most words this section may have
+      guide: "One or two sentences that make people keep watching. Follow the hook rules."  # what the writer puts here
     - name: "What happened"
       max_words: 40
       guide: "The key facts in plain language: who, what, when, where."
@@ -69,7 +69,7 @@ style:
 # is under min_score, the script is rewritten ONCE and the reason is logged
 # in the script's "Quality check" section (about 0.5 cents per check).
 quality_check:
-  enabled: true
+  enabled: true         # false = skip the check (and the rewrite it can trigger)
   min_score: 7          # rewrite when any score is below this
 
 # Target video length in seconds (75s ≈ a short TikTok/Reel)
@@ -87,7 +87,7 @@ models:
   writing: "claude-sonnet-4-6"   # better writer: produces the final script
   review: "claude-haiku-4-5"      # cheap checker: scores each script (see quality_check)
 
-# Settings for each AI step
+# Posting: which account connection is used and the hashtags added to captions.
 publishing:
   use_legacy_env_tokens: false  # use this channel's verified encrypted connection, not global tokens
   hashtags: ["#news", "#politics", "#currentevents", "#explained"]  # captions for this channel only
@@ -114,9 +114,9 @@ articles:
 
 # News sources — RSS feeds and NewsAPI
 sources:
-  - type: rss
-    url: "https://feeds.npr.org/1001/rss.xml"
-    name: "NPR News"
+  - type: rss                                   # rss = a feed address; newsapi = NewsAPI top headlines
+    url: "https://feeds.npr.org/1001/rss.xml"   # the feed's address
+    name: "NPR News"                            # shown next to each story in lists and scripts
   - type: rss
     url: "https://www.pbs.org/newshour/feeds/rss/headlines"
     name: "PBS NewsHour"
@@ -126,10 +126,10 @@ sources:
   # NewsAPI aggregates headlines from 80k+ sources — requires NEWS_API_KEY in .env.
   # Adds more variety and catches trending stories the RSS feeds may miss.
   - type: newsapi
-    name: "NewsAPI Top Headlines"
-    country: "us"
-    category: "general"
-    page_size: 30
+    name: "NewsAPI Top Headlines"   # shown next to each story
+    country: "us"                   # headlines from this country
+    category: "general"             # NewsAPI category (general, business, technology...)
+    page_size: 30                   # most headlines fetched per request
 
 # Topic search on the dashboard's "New video" page. When you type a topic, the
 # channel's feeds above are filtered AND recent news across the web is searched,
@@ -168,16 +168,16 @@ video:
   # Voice tuning for an energetic explainer read. Lower stability = more expressive;
   # style adds emphasis; speed 1.0 = normal (0.7-1.2 allowed).
   elevenlabs_voice_settings:
-    stability: 0.35
-    similarity_boost: 0.75
-    style: 0.35
-    speed: 1.05
-    use_speaker_boost: true
+    stability: 0.35            # lower = more expressive, higher = more even
+    similarity_boost: 0.75     # how closely the result sticks to the original voice
+    style: 0.35                # extra emphasis (0 = none)
+    speed: 1.05                # 1.0 = normal speed
+    use_speaker_boost: true    # ElevenLabs' clarity boost for the chosen voice
 
   # Natural pauses (see src/video/pacing.py). The voice engine's own pauses are
   # replaced with these, in seconds, and captions stay in sync.
   pacing:
-    enabled: true
+    enabled: true            # false = keep the voice engine's own pauses
     after_hook: 0.45         # a beat after the hook so it sinks in
     between_sections: 0.30   # short breath between parts of the story
     after_sentence: 0.22     # end of an ordinary sentence
@@ -259,7 +259,7 @@ video:
   # licensed for commercial use: Freesound CC0 (public domain), or your own tracks
   # in assets/music/news/ listed with their licence in credits.yaml there.
   sound:
-    enabled: true
+    enabled: true                         # false = voice only (no effects, no music)
     hook_query: "whoosh impact"           # first-frame hit
     transition_query: "whoosh"            # section changes
     pop_query: "pop"                      # key numbers and stamped facts
@@ -281,9 +281,9 @@ video:
     stop_on_errors: true       # missing licence / caption outside safe zone stops the render
 
   # Classic (non-animated) renders only: hook sound and Mubert music (--music).
-  hook_sound_query: "whoosh impact"
-  music_mood: "focused"
-  music_volume: 0.12
+  hook_sound_query: "whoosh impact"   # Freesound search for the first-frame sound
+  music_mood: "focused"               # mood asked of Mubert for the --music track
+  music_volume: 0.12                  # music loudness under the voice (voice = 1.0)
 
 # Platforms an approved video is posted to ("Post now" button and schedule).
 # A video is marked "posted" only when every platform listed here succeeded.

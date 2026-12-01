@@ -38,26 +38,10 @@ from datetime import datetime, timezone
 from pathlib import Path
 
 from src.clips.live_capture import CHAT_FILE, CLOCK_FILE, DONE_FILE, SEGMENT_LIST, stream_url
-from src.clips.settings import load_clip_settings
+from src.clips.settings import LiveRecordingSettings, load_clip_settings
 from src.storage.database import get_connection
 
 ROOT = Path(__file__).resolve().parents[2]
-
-# A streamer whose last recording failed straight away (for example the
-# stream went offline) is not retried for this long, so a broken stream
-# does not start a new process every minute.
-FAILED_START_WAIT_SECONDS = 600
-
-# A recording that lasted less than this is treated as a failed start.
-SHORT_SESSION_SECONDS = 120
-
-# Extra free space (1 GB) required beyond a chunk's own size before joining it.
-SPARE_DISK_BYTES = 1024 ** 3
-
-# A viewer clip counts as "made live" when its place in the broadcast is
-# within this many seconds of when it was created. Clips made later from
-# the past broadcast are far off and are ignored.
-LIVE_CLIP_TOLERANCE_SECONDS = 120
 
 # When each channel last checked who is live. Kept in memory: after a
 # restart the first tick simply checks again, which is harmless.
@@ -257,7 +241,7 @@ def build_engagement(stream_start, duration, clock, chat, clip_spans, live):
     return samples
 
 
-def live_viewer_clips(broadcaster_id, wall_start, wall_end, stream_started_at):
+def live_viewer_clips(broadcaster_id, wall_start, wall_end, stream_started_at, live=None):
     """
     List the viewer-made Twitch clips that were made live during part of a stream.
 
@@ -271,12 +255,15 @@ def live_viewer_clips(broadcaster_id, wall_start, wall_end, stream_started_at):
         wall_start (float): Start of the period (clock time).
         wall_end (float): End of the period (clock time).
         stream_started_at (float): When the broadcast began (0 if unknown).
+        live (LiveRecordingSettings or None): The recorder settings
+            (live_clip_tolerance_seconds); None uses the default settings.
 
     Returns:
         list[dict]: Twitch's clip details (id, created_at, duration, view_count, title...).
     """
     from src.sources import twitch
 
+    live = live or LiveRecordingSettings()
     found = twitch.discover_clips(broadcaster_id, rfc3339(wall_start - 60), rfc3339(wall_end + 60), max_pages=3)
     kept = []
     for item in found["items"]:
@@ -287,7 +274,7 @@ def live_viewer_clips(broadcaster_id, wall_start, wall_end, stream_started_at):
         offset = item.get("vod_offset")
         if offset is not None and stream_started_at:
             place_in_broadcast = stream_started_at + float(offset)
-            if abs(created - place_in_broadcast) > LIVE_CLIP_TOLERANCE_SECONDS:
+            if abs(created - place_in_broadcast) > live.live_clip_tolerance_seconds:
                 continue
         kept.append(item)
     return kept
@@ -509,7 +496,7 @@ def recorded_seconds_today(channel, platform, streamer, now=None):
     return total
 
 
-def recently_failed(channel, platform, streamer, now=None):
+def recently_failed(channel, platform, streamer, now=None, live=None):
     """
     Check whether this streamer's last recording failed straight away a short time ago.
 
@@ -518,12 +505,15 @@ def recently_failed(channel, platform, streamer, now=None):
         platform (str): "twitch" or "kick".
         streamer (str): The login name (lower case).
         now (float or None): The current time (tests pass a fixed value).
+        live (LiveRecordingSettings or None): The recorder settings
+            (failed_start_seconds, retry_failed_start_seconds); None uses the defaults.
 
     Returns:
         bool: True to wait before trying again.
     """
     if now is None:
         now = time.time()
+    live = live or LiveRecordingSettings()
     connection = get_connection()
     try:
         row = connection.execute("""SELECT started_at, ended_at FROM live_sessions
@@ -533,8 +523,8 @@ def recently_failed(channel, platform, streamer, now=None):
         connection.close()
     if row is None:
         return False
-    short = row["ended_at"] - row["started_at"] < SHORT_SESSION_SECONDS
-    return short and now - row["ended_at"] < FAILED_START_WAIT_SECONDS
+    short = row["ended_at"] - row["started_at"] < live.failed_start_seconds
+    return short and now - row["ended_at"] < live.retry_failed_start_seconds
 
 
 # ---------------------------------------------------------------
@@ -1064,7 +1054,7 @@ def finalize_part(channel, config, settings, session, part, previous, clock, cha
         if wall_start is not None and wall_end is not None:
             try:
                 viewer_clips = live_viewer_clips(session["broadcaster_id"], wall_start, wall_end,
-                                                 session["stream_started_at"])
+                                                 session["stream_started_at"], live)
             except Exception:
                 # Viewer clips only improve the score; recording carries on without them.
                 viewer_clips = []
@@ -1213,7 +1203,8 @@ def finalize_session(channel, config, settings, session):
             previous = parts[position - 1]
         # Joining writes a new copy of the chunk before the old one is
         # deleted, so wait (rather than fail and lose it) when space is short.
-        needed = part["path"].stat().st_size + SPARE_DISK_BYTES if part["path"].is_file() else 0
+        spare_bytes = settings.live_recording.spare_disk_gb * 1024 ** 3
+        needed = part["path"].stat().st_size + spare_bytes if part["path"].is_file() else 0
         if shutil.disk_usage(ROOT).free < needed:
             result["errors"].append(f"{session['streamer']} chunk {part['index']}: waiting for free disk space")
             break
@@ -1298,11 +1289,11 @@ def manage_live_recording(channel, config, now=None):
                 break
             streamer = entry["streamer"]
             key = (streamer.platform, streamer.username.lower())
-            if key in recording_now or recently_failed(channel, *key, now=now):
+            if key in recording_now or recently_failed(channel, *key, now=now, live=live):
                 continue
             allowance = live.max_hours_per_streamer_per_day * 3600 - recorded_seconds_today(channel, *key, now=now)
-            if allowance < 300:
-                continue   # less than five minutes left today
+            if allowance < live.min_seconds_left_today:
+                continue   # too little of today's allowance is left to be worth starting
             session_id = start_session(channel, live, streamer, entry["broadcaster_id"], allowance,
                                        entry["started_at"])
             if session_id is not None:

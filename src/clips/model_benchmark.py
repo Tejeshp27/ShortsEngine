@@ -36,6 +36,9 @@ from src.clips.scout import scout_moments
 
 CHANNEL_FILE = Path("channels") / "twitch_clips.yaml"
 MOMENTS_ASKED = 6
+# Extra answer room given to editor models that think before answering (the
+# benchmark's own choice; the live pipeline uses llm.clip_editor_thinking_tokens).
+THINKING_TOKENS = 16000
 
 
 def model_settings(text):
@@ -260,8 +263,10 @@ def run_editor(model, effort, recordings, moments_by_recording, config, names, s
     editor_config = copy.deepcopy(config)
     editor_config["models"]["clip_editor"] = model
     editor_config.setdefault("llm", {})["clip_editor_effort"] = effort
-    if model != "claude-haiku-4-5":
-        editor_config["llm"]["clip_editor_thinking_tokens"] = 16000
+    # Models that think before answering need extra answer room. Which models do is
+    # recorded in config/pricing.yaml (supports_effort), not hard-coded here.
+    if scout_llm.pricing.get(model, {}).get("supports_effort", True):
+        editor_config["llm"]["clip_editor_thinking_tokens"] = THINKING_TOKENS
     llm = LLMClient(max_calls=200)
     in_shortlist = 0
     kept = 0

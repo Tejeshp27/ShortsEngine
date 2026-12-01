@@ -7,6 +7,7 @@
 # is stored (hashed) in the database.
 # =============================================================
 
+# Logging in to the dashboard.
 login:
   # How many wrong passwords one network address may enter before it is
   # locked out. A low number makes guessing a password impractical.
