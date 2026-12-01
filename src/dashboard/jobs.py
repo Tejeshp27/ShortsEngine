@@ -11,6 +11,11 @@
 #   generate — write a script, optionally render it    (heavy, paid)
 #   render   — render a saved script into a video       (heavy, paid)
 #   sync     — collect follower/view statistics (free)
+#   publish  — post one approved video to the channel's platforms
+#              (free; only started by the "Post now" button)
+#   clip_render — cut a clip video again with a new moment or hook
+#              title from the review page (heavy, free: no AI call)
+#   clip_discovery — public Twitch clip/VOD metadata only (light, free)
 #
 # Safety rules, all checked together inside one database lock so two
 # clicks at the same moment cannot both slip through:
@@ -19,7 +24,7 @@
 #     comfortably render one video at once); light jobs may run beside
 #     them, one per channel and kind
 #   - the job's spending allowance must fit in today's limit
-#   - jobs never publish anything
+#   - only a "publish" job posts, and only an approved video
 # =============================================================
 
 import json
@@ -35,12 +40,16 @@ from src.dashboard.settings import PROJECT_ROOT, channel_config, job_settings
 from src.storage.database import get_connection
 from src.storage.finance import ROUNDING_TOLERANCE, spent_today, utc_now
 
-ACTIVE_STATUSES = ("queued", "running")
-JOB_KINDS = ("discover", "generate", "render", "sync")
+JOB_KINDS = ("discover", "generate", "render", "sync", "publish", "clip_render", "clip_pipeline", "clip_discovery",
+             "autopilot", "autopilot_weekly")
 
 # Heavy jobs use a lot of memory and CPU (rendering peaked at 1.1 GB),
 # so only `max_in_progress` of them may be active at once.
-HEAVY_KINDS = ("generate", "render")
+HEAVY_KINDS = ("generate", "render", "clip_render", "clip_pipeline")
+
+# Clips channels reuse their source-discovery, recording and review jobs.
+CLIP_CHANNEL_KINDS = ("clip_render", "publish", "sync", "clip_pipeline", "clip_discovery", "autopilot",
+                      "autopilot_weekly")
 
 # Worst-case input sizes, in tokens, used for spending allowances.
 RANKING_INPUT_CEILING = 35000
@@ -161,11 +170,39 @@ def paid_ai_steps(config, kind, payload):
         list[tuple]: (purpose, input token ceiling) pairs, e.g. [("writing", 36000)].
     """
     steps = []
+    clip_metadata_enabled = (config.get("analysis", {}).get("use_llm", False)
+                             or config.get("hook_title", {}).get("use_llm", False))
+    if kind == "clip_pipeline" and clip_metadata_enabled:
+        from src.clips.settings import load_clip_settings
+        settings = load_clip_settings(config)
+        count = settings.analysis.max_clips_per_recording * settings.automation.max_recordings_per_run
+        count = min(count, config.get("llm", {}).get("max_calls_per_run", 15))
+        for index in range(count):
+            steps.append(("clip_pick", 10000))
+    if kind == "clip_pipeline":
+        steps.extend(clip_ranking_steps(config))
+    if kind == "autopilot_weekly":
+        # The taste-guide proposal, then the held-back test (src/clips/weekly.py).
+        steps.append(("taste_guide", 20000))
+    if kind in ("autopilot", "autopilot_weekly"):
+        # One judge call per clip (src/clips/judge.py): ~6,000 tokens with the contact sheet.
+        calls = int((config.get("autopilot") or {}).get("max_judge_calls", 40))
+        if payload.get("clips"):
+            calls = min(calls, int(payload["clips"]))   # only the clips waiting to be judged
+        for index in range(calls):
+            steps.append(("clip_judge", 12000))
     if kind == "discover" and payload.get("rank"):
         steps.append(("ranking", RANKING_INPUT_CEILING))
     if kind == "generate":
         article_chars = config.get("articles", {}).get("max_chars", 6000)
-        steps.append(("writing", article_chars * TOKENS_PER_ARTICLE_CHAR_CEILING + WRITING_PROMPT_CEILING))
+        writing_input = article_chars * TOKENS_PER_ARTICLE_CHAR_CEILING + WRITING_PROMPT_CEILING
+        steps.append(("writing", writing_input))
+        # The automatic script check (reviewer.py): a score, at most one
+        # rewrite (which also carries the first draft), and a second score.
+        if (config.get("quality_check") or {}).get("enabled", False):
+            steps.append(("review", writing_input))
+            steps.append(("rewrite", writing_input + WRITING_PROMPT_CEILING))
+            steps.append(("review", writing_input))
     if job_renders_video(kind, payload) and payload.get("animated", True):
         steps.append(("storyboard", STORYBOARD_INPUT_CEILING))
     return steps
@@ -210,6 +247,65 @@ def voice_allowance(config, payload):
     return max_spoken_chars(config) * float(rate) / 1000
 
 
+# Worst-case input sizes (UTF-8 bytes, an upper bound on tokens) for the clip
+# ranking calls: the editor reads up to ~10 moments with context; the scout
+# reads a whole recorded chunk (about 25 KB per 30 minutes of talking).
+CLIP_EDITOR_INPUT_CEILING = 40000
+CLIP_SCOUT_INPUT_CEILING = 60000
+
+# Paid steps whose model and answer size differ from the job's other steps:
+# purpose → (model setting in `models:`, answer token limit or a function of the settings).
+CLIP_RANKING_PURPOSES = ("clip_editor", "clip_scout")
+
+
+def clip_ranking_steps(config):
+    """
+    List the ranking calls one clip pipeline job may make (editor model and scout).
+
+    Args:
+        config (dict): The clips channel's settings.
+
+    Returns:
+        list[tuple]: (purpose, input ceiling) pairs; empty when the editor model is off.
+    """
+    from src.clips.settings import is_clips_channel, load_clip_settings
+
+    if not is_clips_channel(config):
+        return []
+    ranking = load_clip_settings(config).ranking
+    if not ranking.enabled or not ranking.use_editor_model:
+        return []
+    steps = []
+    if ranking.scout_moments:
+        steps.append(("clip_scout", CLIP_SCOUT_INPUT_CEILING))
+    steps.append(("clip_editor", CLIP_EDITOR_INPUT_CEILING))
+    return steps
+
+
+def clip_ranking_answer_tokens(config, purpose):
+    """
+    The most tokens a clip ranking call may write (matches editor.py and scout.py).
+
+    Args:
+        config (dict): The clips channel's settings.
+        purpose (str): "clip_editor" or "clip_scout".
+
+    Returns:
+        int: The answer token limit used for that call.
+    """
+    from src.clips.settings import load_clip_settings
+
+    from src.clips.scout import scout_model_settings
+
+    ranking = load_clip_settings(config).ranking
+    if purpose == "clip_scout":
+        return scout_model_settings(config, ranking.scout_moments)[2]
+    reviewed = ranking.shortlist_size
+    if ranking.scout_moments:
+        reviewed = ranking.local_moments_with_scout + ranking.scout_moments
+    return min(4500, 450 * reviewed + 300)
+
+
 def estimate_job(config, kind, payload):
     """
     Work out the most a job may spend (its "allowance").
@@ -242,10 +338,21 @@ def estimate_job(config, kind, payload):
     prices = load_pricing()
     total = voice_cost
     for purpose, input_ceiling in steps:
-        model = config["models"].get(purpose, config["models"]["writing"])
+        model = config["models"].get(purpose) or config["models"].get("writing")
+        if purpose == "clip_editor":
+            model = config["models"].get("clip_pick")
+        if purpose == "taste_guide":
+            model = config["models"].get("clip_judge") or config["models"].get("clip_pick")
+        if purpose == "clip_scout":
+            # The scout may use its own (stronger) model; otherwise the clip model.
+            model = config["models"].get("clip_scout") or config["models"].get("clip_pick")
         if model not in prices:
             raise ValueError(f"Add {model} to config/pricing.yaml before creating a paid job.")
         max_tokens = config["llm"].get(f"{purpose}_max_tokens", 6000)
+        if kind == "clip_pipeline":
+            max_tokens = config.get("llm", {}).get("clip_metadata_max_tokens", 400)
+        if purpose in CLIP_RANKING_PURPOSES:
+            max_tokens = clip_ranking_answer_tokens(config, purpose)
         # Input is priced as a prompt-cache write, the most expensive kind.
         total += calculate_cost(prices, model, 0, max_tokens, cache_write_tokens=input_ceiling)
     return round(total + ALLOWANCE_CUSHION_USD, 2)
@@ -288,6 +395,12 @@ def check_job_request(config, kind, submission_id, settings):
         raise ValueError("This example channel is disabled. Configure its sources and permissions before enabling it.")
     if kind not in JOB_KINDS:
         raise ValueError("Unknown job type.")
+    # Imported here to keep the clips package out of pages that never need it.
+    from src.clips.settings import is_clips_channel
+    if is_clips_channel(config) and kind not in CLIP_CHANNEL_KINDS:
+        raise ValueError("Clips channels make new videos with: python -m src.clips --channel <name> run")
+    if kind in ("clip_render", "clip_pipeline", "clip_discovery", "autopilot", "autopilot_weekly") and not is_clips_channel(config):
+        raise ValueError("Only videos made from stream clips can be re-cut.")
     if not submission_id or len(submission_id) > 100:
         raise ValueError("Reload the page before submitting this form.")
     if config.get("articles", {}).get("max_chars", 6000) > settings.max_source_chars:
@@ -347,6 +460,18 @@ def check_not_duplicate(active_jobs, channel, kind, payload):
             raise ValueError("Finding stories for this channel is already in progress. Wait for it to finish.")
         if kind == "sync":
             raise ValueError("Collecting this channel's statistics is already in progress.")
+        if kind == "publish" and options.get("video_id") == payload.get("video_id"):
+            raise ValueError("This video is already being posted.")
+        if kind == "clip_render" and options.get("video_id") == payload.get("video_id"):
+            raise ValueError("This clip is already being re-cut.")
+        if kind == "clip_pipeline":
+            raise ValueError("This channel already has a clips pipeline running.")
+        if kind == "clip_discovery":
+            raise ValueError("This channel already has source discovery running.")
+        if kind == "autopilot":
+            raise ValueError("This channel already has an autopilot job running.")
+        if kind == "autopilot_weekly":
+            raise ValueError("This channel's weekly autopilot report is already being written.")
 
 
 def check_capacity(active_jobs, kind, settings):
@@ -488,7 +613,7 @@ def enqueue_job(channel, kind, payload, dry_run, submission_id):
         check_daily_budget(connection, active_jobs, budget, settings)
 
         video_id = None
-        if kind == "render":
+        if kind in ("render", "clip_render"):
             video_id = payload.get("video_id")
             if not dry_run:
                 prepare_video_for_render(connection, channel, video_id)

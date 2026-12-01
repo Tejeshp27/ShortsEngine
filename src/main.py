@@ -50,9 +50,7 @@ from src.storage.history import load_processed, mark_processed, remove_processed
 from src.storage.queries import (
     add_video_cost,
     get_videos_by_status,
-    save_cost_event,
     save_video,
-    set_video_cost,
     set_video_path,
 )
 
@@ -306,19 +304,23 @@ def _extract_page_title(url):
     class TitleFinder(HTMLParser):
         """Minimal HTML parser that records the first <title> tag."""
         def __init__(self):
+            """Start with no title found yet."""
             super().__init__()
             self.in_title = False
             self.title = ""
 
         def handle_starttag(self, tag, attrs):
+            """Called by the parser for every opening tag; remember when <title> opens."""
             if tag == "title":
                 self.in_title = True
 
         def handle_endtag(self, tag):
+            """Called by the parser for every closing tag; remember when </title> closes."""
             if tag == "title":
                 self.in_title = False
 
         def handle_data(self, data):
+            """Called by the parser for the text between tags; keep it while inside <title>."""
             if self.in_title:
                 self.title += data
 
@@ -505,9 +507,6 @@ def run_render_pipeline(args, config):
         llm = LLMClient(dry_run=False,
                         max_calls=config["llm"]["max_calls_per_run"], cost_tracker=tracker)
 
-    # Pass channel_config whenever visuals, animation or music is requested —
-    # all three read settings from it.
-    needs_config = use_visuals or use_animated or use_music
     try:
         video_path = render_video(
             script_path=script_path,
@@ -576,6 +575,15 @@ def main():
     config = load_channel_config(args.channel)
     print(f"Loaded channels/{args.channel}.yaml — {config['name']}")
     print()
+
+    # A clips channel (e.g. Twitch highlights) has no scripts to write or
+    # render; it has its own commands. Only the shared review queue works here.
+    from src.clips.settings import is_clips_channel
+    if is_clips_channel(config) and not args.review:
+        print(f"'{args.channel}' is a clips channel. Use its own commands, e.g.:")
+        print(f"  python -m src.clips --channel {args.channel} run --dry-run")
+        print(f"Review its videos with: python -m src.main --channel {args.channel} --review")
+        raise SystemExit(1)
 
     # --- Review queue mode (Phase 3) ---
     if args.review:

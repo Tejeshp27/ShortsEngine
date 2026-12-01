@@ -43,6 +43,91 @@ class LLMError(Exception):
     """Raised when the AI call fails in a way we can explain to the user."""
 
 
+class OutOfCreditsError(LLMError):
+    """Raised when Anthropic refuses a call because the account has no credits left."""
+
+
+class DailyCapReached(LLMError):
+    """Raised instead of making a paid call once today's spending cap is used up."""
+
+
+# While this file exists the dashboard shows an "out of API credits" banner.
+# Parts of the clip pipeline quietly fall back to free local scoring when an
+# AI call fails, so without this alert an empty balance would go unnoticed.
+CREDIT_ALERT_PATH = os.path.join("cache", "alerts", "out_of_credits.json")
+
+# Words in Anthropic's error message when the balance is empty
+# ("Your credit balance is too low to access the Anthropic API...").
+CREDIT_ERROR_WORDS = "credit balance"
+
+
+def stop_if_daily_cap_reached():
+    """
+    Refuse a paid call when today's spending cap is used up.
+
+    Raises:
+        DailyCapReached: With the amounts, so logs and job pages say why AI
+                         steps were skipped.
+    """
+    from src.storage.finance import daily_cap_status
+
+    status = daily_cap_status()
+    if status["reached"]:
+        raise DailyCapReached(f"Today's spending cap is reached (${status['spent']:.2f} of "
+                              f"${status['limit']:.2f}): paid calls are paused until midnight UTC. "
+                              "Change jobs.daily_limit_usd in config/dashboard.yaml to raise it.")
+
+
+def is_out_of_credits_message(message):
+    """
+    Check whether an Anthropic error message means the account ran out of credits.
+
+    Args:
+        message (str): The error text Anthropic sent back.
+
+    Returns:
+        bool: True for "Your credit balance is too low...", False otherwise.
+    """
+    return CREDIT_ERROR_WORDS in str(message).lower()
+
+
+def record_out_of_credits(message):
+    """
+    Save the "out of credits" alert so the dashboard can show it.
+
+    Args:
+        message (str): Anthropic's error text, kept for reference.
+    """
+    os.makedirs(os.path.dirname(CREDIT_ALERT_PATH), exist_ok=True)
+    alert = {"since": datetime.now().isoformat(timespec="seconds"), "message": str(message)[:300]}
+    with open(CREDIT_ALERT_PATH, "w", encoding="utf-8") as f:
+        json.dump(alert, f)
+
+
+def clear_out_of_credits():
+    """Remove the "out of credits" alert (called after a paid call succeeds)."""
+    if os.path.exists(CREDIT_ALERT_PATH):
+        os.remove(CREDIT_ALERT_PATH)
+
+
+def read_out_of_credits():
+    """
+    Read the "out of credits" alert, if there is one.
+
+    Returns:
+        dict or None: {"since": "2026-11-25T21:00:00", "message": "..."} while the
+                      account is out of credits, otherwise None.
+    """
+    if not os.path.exists(CREDIT_ALERT_PATH):
+        return None
+    try:
+        with open(CREDIT_ALERT_PATH, "r", encoding="utf-8") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        # A half-written file still means the alert is on.
+        return {"since": "", "message": ""}
+
+
 def load_pricing():
     """
     Read the price list from config/pricing.yaml.
@@ -175,6 +260,9 @@ class LLMClient:
         self.max_calls = max_calls
         self.use_cache = use_cache
         self.api_client = api_client
+        # The daily spending cap is checked before every REAL paid call. A client that was
+        # handed a ready-made API object (the tests' fake) never pays, so it is not checked.
+        self.checks_daily_cap = api_client is None
         self.pricing = load_pricing()
         self.cost_tracker = cost_tracker
         self.pending_event = None
@@ -188,7 +276,7 @@ class LLMClient:
         self.total_output_tokens = 0
         self.total_cost = 0.0
 
-    def ask(self, model, system_prompt, user_message, max_tokens, purpose, effort=None):
+    def ask(self, model, system_prompt, user_message, max_tokens, purpose, effort=None, images=None):
         """
         Send one question to the AI model and return its text answer.
 
@@ -200,6 +288,9 @@ class LLMClient:
             purpose (str): A short label for logs, e.g. "ranking" or "writing".
             effort (str): Optional "low", "medium" or "high" — how much the
                           model thinks. Lower is cheaper.
+            images (list[dict] or None): Pictures sent before the text, each
+                          {"media_type": "image/png", "data": base64 text}
+                          (e.g. a clip's contact sheet for the autopilot judge).
 
         Returns:
             str: The model's answer as plain text.
@@ -208,7 +299,12 @@ class LLMClient:
             CallLimitReached: If this run already used up its allowed calls.
             LLMError: If the API call fails or the model refuses.
         """
-        cache_key = make_cache_key(model, system_prompt, user_message, max_tokens, effort)
+        images = images or []
+        # Pictures are part of the question: a different picture must not reuse an old answer.
+        picture_marks = ""
+        for image in images:
+            picture_marks += "\n[image " + hashlib.sha256(image["data"].encode("ascii")).hexdigest() + "]"
+        cache_key = make_cache_key(model, system_prompt, user_message + picture_marks, max_tokens, effort)
         cache_file = os.path.join(LLM_CACHE_FOLDER, f"{cache_key}.json")
 
         # 1. Free: reuse a saved answer if we've asked this exact question before.
@@ -218,6 +314,13 @@ class LLMClient:
             self.cache_hits += 1
             print(f"  [{purpose}] Using cached answer — $0.00")
             return saved["text"]
+
+        # 1b. Daily cap: once today's recorded spending reaches the limit in
+        # config/dashboard.yaml, EVERY paid call is paused until the next UTC day,
+        # whoever asks (a browser job, the supervisor or the command line).
+        # Cached answers (above) and dry runs cost nothing, so they still work.
+        if self.checks_daily_cap and not self.dry_run:
+            stop_if_daily_cap_reached()
 
         # 2. Spending guard: refuse to go over the per-run limit.
         if self.calls_made >= self.max_calls:
@@ -242,12 +345,13 @@ class LLMClient:
         if self.cost_tracker:
             if model not in self.pricing:
                 raise LLMError(f"Add a price for {model} to config/pricing.yaml before paying for it.")
-            maximum_input = len((system_prompt + user_message).encode("utf-8")) + 1024
+            # A picture costs at most about 1,600 tokens (Anthropic shrinks big ones); 2,000 is a safe bound.
+            maximum_input = len((system_prompt + user_message).encode("utf-8")) + 1024 + 2000 * len(images)
             maximum = calculate_cost(self.pricing, model, 0, max_tokens,
                                      cache_write_tokens=maximum_input)
             self.pending_event = self.cost_tracker.reserve(purpose, model, maximum)
         try:
-            text, usage = self._call_api(model, system_prompt, user_message, max_tokens, effort)
+            text, usage = self._call_api(model, system_prompt, user_message, max_tokens, effort, images)
         except Exception:
             # A refusal still consumes tokens. A lost network response leaves
             # the reserved estimate marked uncertain for the Money page.
@@ -288,7 +392,7 @@ class LLMClient:
               f"at most ${estimated_cost:.4f})")
         return f"[DRY RUN placeholder for {purpose} — no API call was made]"
 
-    def _call_api(self, model, system_prompt, user_message, max_tokens, effort):
+    def _call_api(self, model, system_prompt, user_message, max_tokens, effort, images=None):
         """
         Make the real call to Anthropic's Messages API.
 
@@ -318,6 +422,14 @@ class LLMClient:
             }],
             "messages": [{"role": "user", "content": user_message}],
         }
+        if images:
+            # Pictures first, then the question (Anthropic's recommended order).
+            content = []
+            for image in images:
+                content.append({"type": "image", "source": {"type": "base64", "media_type": image["media_type"],
+                                                            "data": image["data"]}})
+            content.append({"type": "text", "text": user_message})
+            request["messages"] = [{"role": "user", "content": content}]
         # Not all models support the effort parameter (e.g. Haiku 4.5 does not).
         # We store this in pricing.yaml so we don't hardcode model names here.
         model_config = self.pricing.get(model, {})
@@ -337,11 +449,18 @@ class LLMClient:
             raise LLMError("Rate limited by Anthropic. Wait a minute and try again.")
         except anthropic.APIStatusError as error:
             self.call_rejected = 400 <= error.status_code < 500
+            if is_out_of_credits_message(error.message):
+                record_out_of_credits(error.message)
+                print("  WARNING: Out of Anthropic API credits. AI steps are skipped until you top up.")
+                raise OutOfCreditsError("Your Anthropic credit balance is too low. "
+                                        "Top up at console.anthropic.com (Billing).")
             raise LLMError(f"Anthropic API error {error.status_code}: {error.message}")
         except anthropic.APIConnectionError:
             raise LLMError("Could not reach the Anthropic API. Check your internet connection.")
 
         self.last_usage = response.usage
+        # A call went through, so the account has credits again.
+        clear_out_of_credits()
         if response.stop_reason == "refusal":
             raise LLMError("The model declined this request. Try a different story.")
         if response.stop_reason == "max_tokens":

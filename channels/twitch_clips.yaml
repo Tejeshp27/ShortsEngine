@@ -1,0 +1,508 @@
+# =============================================================
+# channels/twitch_clips.yaml — the Twitch + Kick highlights channel
+#
+# A "clips" channel does not write scripts. It takes real moments
+# from approved streamers' Twitch and Kick streams, picks the best
+# part, makes it vertical with captions and credit, and sends it to
+# the normal review queue. Nothing is posted without your approval.
+# Approved videos go to TikTok (drafts) and YouTube Shorts.
+#
+# Commands (see README "Clips channel"):
+#   python -m src.clips --channel twitch_clips connect <twitch streamer>
+#   python -m src.clips --channel twitch_clips run --dry-run
+#   python -m src.clips --channel twitch_clips run
+#   python -m src.clips --channel twitch_clips upload clip.mp4 --streamer <kick streamer> --i-own-this
+#
+# RULE: only add a streamer AFTER they agreed in writing (a DM is
+# fine). The code refuses every streamer who is not listed below.
+# =============================================================
+
+# Display name shown in the dashboard and cost reports.
+name: "Stream Highlights"
+
+# "clips" tells the program this channel cuts real stream clips
+# instead of writing news scripts. Leave it as "clips".
+type: clips
+
+# Set to false to pause the channel without deleting this file.
+enabled: true
+
+# What the channel covers. Given to the AI when it picks moments.
+niche: "The funniest and most exciting moments from Twitch streams"
+
+# Who watches. Helps the AI choose moments and write hook titles.
+audience: "Gamers and stream viewers aged 16-30 scrolling TikTok"
+
+# AI models (prices are in config/pricing.yaml).
+models:
+  clip_pick: "claude-haiku-4-5"   # cheap model: picks the moment and writes the hook title
+  clip_scout: "claude-sonnet-5-5" # skims each chunk for moments (src/clips/scout.py). Benchmark on 35 TikTok-proven
+                                  # moments (python -m src.clips.model_benchmark): Sonnet 5.5 low found 21-22 (76-79% of
+                                  # views), Fable 5.2 low 19 (45%), Fable 5.2 medium 19 (37%), Opus 5.5 medium 17 (33%),
+                                  # Opus 5.5 low 19 (43%), Haiku 4.5 11 (58%). ~1.3 cents per 30-min chunk.
+  clip_editor: "claude-haiku-4-5" # judges the shortlisted moments (src/clips/editor.py). 2026-11-27 benchmark, same
+                                  # shortlists, 22 TikTok-proven moments shown: Haiku 4.5 kept 7 (376K views, 32 clips),
+                                  # Fable 5.2 low 2 (11 clips), Fable 5.2 medium 2, Opus 5.5 medium 0, Sonnet 5.5 medium 0.
+                                  # Stronger models were stricter and dropped the moments audiences loved.
+  clip_judge: "claude-haiku-4-5"  # Phase 10 judge: predicts whether the owner approves a finished clip (src/clips/judge.py);
+                                  # reads the transcript, scores, QA results and the contact sheet image (~0.4-0.5 cents per clip)
+  clip_safety: "claude-haiku-4-5" # optional second opinion for the safety filter's hate-speech check
+                                  # (only used when safety.hate_speech_model is true; ~0.1 cent per clip)
+
+# Spending guards for each run.
+llm:
+  max_calls_per_run: 15          # most paid AI calls one run may make (one per clip)
+  clip_pick_max_tokens: 300      # hard cap on how much the model may write per clip (a short JSON answer)
+  clip_metadata_max_tokens: 400  # hard cap for optional speech assessment/title/description in the new pipeline
+  clip_scout_effort: "low"       # how hard the scout model thinks (low was tested; higher costs more)
+  clip_scout_max_tokens: 4000    # the scout's answer limit; newer models think first and that counts here
+  clip_judge_max_tokens: 400     # the autopilot judge's answer limit (a short JSON; src/clips/judge.py)
+  taste_guide_max_tokens: 3000   # the weekly proposed taste-guide update (src/clips/weekly.py)
+  clip_editor_effort: null       # editor thinking effort (null = model default; Haiku 4.5 has none)
+  clip_editor_thinking_tokens: 0 # extra answer room for models that think first (16000 was used for Sonnet/Opus/Fable tests)
+
+# ---------------------------------------------------------------
+# Approved streamers. Each one needs written permission FIRST.
+#   Twitch streamers then run a one-time login so we may download
+#   their clips automatically:
+#     python -m src.clips --channel twitch_clips connect <username>
+#   Kick has no official clip API: a Kick streamer sends you clip
+#   files and you add each one with the "upload" command.
+#
+# Example (copy, remove the "#" and fill in real details):
+#
+#   - username: "examplestreamer"                 # their login name (the part after twitch.tv/ or kick.com/)
+#     platform: "twitch"                          # "twitch" (clips fetched automatically) or "kick" (clips uploaded by you)
+#     permission_note: "Said yes in a Twitch DM"  # how and where they agreed
+#     permission_date: "2026-11-17"               # the day they agreed (YYYY-MM-DD)
+#     permission_proof: "permissions/examplestreamer.png"  # optional: your screenshot (permissions/ is git-ignored)
+#     permission_revoked: true                    # ONLY when they take it back: nothing new of theirs is fetched,
+#     permission_revoked_date: "2026-12-01"       #   rendered or posted any more (the entry stays as a record).
+#     permission_revoked_note: "Asked in a DM"    #   Easiest: python -m src.clips.permissions --channel twitch_clips revoke NAME --note "..."
+#     (webcam position and layout live in streamers/<username>.yaml, made by the
+#      layout-preview command; see the framing: section below)
+#     display_name: "Example Streamer"  # optional: the name used in every hook title (default: the username)
+# ---------------------------------------------------------------
+# The owner confirmed consent for every creator listed here (CLAUDE.md, "Content
+# permissions"). Each date records that confirmation; the original agreement
+# dates/methods were not supplied. No permission screenshots or API authorizations
+# are implied. A streamer is used only while listed here with a permission note
+# and date, enabled, and not revoked: everyone else is refused in code.
+streamers:
+  - username: "kaicenat"                    # Kai Cenat's Twitch login
+    platform: "twitch"                     # source platform
+    permission_note: "Project owner confirmed creator consent in chat on 2026-11-17; original agreement date and method not supplied." # owner's report
+    permission_date: "2026-11-17"           # date the owner confirmed consent here
+    enabled: true                          # true = fetch, record and clip this streamer; false = skip them (the entry stays as a record)
+    recording_directory: "recordings/twitch/kaicenat" # completed recordings from this creator only
+    display_name: "Kai Cenat"                      # name used in every hook title
+  - username: "adinross"                    # Adin Ross's Kick login
+    platform: "kick"                       # source platform; local recordings supply the footage
+    permission_note: "Project owner confirmed creator consent in chat on 2026-11-17; original agreement date and method not supplied." # owner's report
+    permission_date: "2026-11-17"           # date the owner confirmed consent here
+    enabled: true                          # true = fetch, record and clip this streamer; false = skip them (the entry stays as a record)
+    recording_directory: "recordings/kick/adinross" # completed recordings from this creator only
+    display_name: "Adin Ross"                      # name used in every hook title
+  - username: "stableronaldo"               # Stable Ronaldo's Twitch login (corrected spelling)
+    platform: "twitch"                     # source platform
+    permission_note: "Project owner confirmed creator consent in chat on 2026-11-17; original agreement date and method not supplied." # owner's report
+    permission_date: "2026-11-17"           # date the owner confirmed consent here
+    enabled: true                          # true = fetch, record and clip this streamer; false = skip them (the entry stays as a record)
+    recording_directory: "recordings/twitch/stableronaldo" # completed recordings from this creator only
+    display_name: "StableRonaldo"                  # name used in every hook title
+  - username: "adapt"                       # Adapt's Twitch login
+    platform: "twitch"                     # source platform
+    permission_note: "Project owner confirmed creator consent in chat on 2026-11-17; original agreement date and method not supplied." # owner's report
+    permission_date: "2026-11-17"           # date the owner confirmed consent here
+    enabled: true                          # true = fetch, record and clip this streamer; false = skip them (the entry stays as a record)
+    recording_directory: "recordings/twitch/adapt" # completed recordings from this creator only
+    display_name: "Adapt"                          # name used in every hook title
+  - username: "marlon"                      # Marlon's Twitch login
+    platform: "twitch"                     # source platform
+    permission_note: "Project owner confirmed creator consent in chat on 2026-11-17; original agreement date and method not supplied." # owner's report
+    permission_date: "2026-11-17"           # date the owner confirmed consent here
+    enabled: true                          # true = fetch, record and clip this streamer; false = skip them (the entry stays as a record)
+    recording_directory: "recordings/twitch/marlon" # completed recordings from this creator only
+    display_name: "Marlon"                         # name used in every hook title
+  - username: "lacy"                        # Lacy's Twitch login
+    platform: "twitch"                     # source platform
+    permission_note: "Project owner confirmed creator consent in chat on 2026-11-17; original agreement date and method not supplied." # owner's report
+    permission_date: "2026-11-17"           # date the owner confirmed consent here
+    enabled: true                          # true = fetch, record and clip this streamer; false = skip them (the entry stays as a record)
+    recording_directory: "recordings/twitch/lacy" # completed recordings from this creator only
+    display_name: "Lacy"                           # name used in every hook title
+  - username: "jasontheween"                # JasonTheWeen's Twitch login
+    platform: "twitch"                     # source platform
+    permission_note: "Project owner confirmed creator consent in chat on 2026-11-17; original agreement date and method not supplied." # owner's report
+    permission_date: "2026-11-17"           # date the owner confirmed consent here
+    enabled: true                          # true = fetch, record and clip this streamer; false = skip them (the entry stays as a record)
+    recording_directory: "recordings/twitch/jasontheween" # completed recordings from this creator only
+    display_name: "Jason"                          # name used in every hook title
+  - username: "silky"                       # Silky's Twitch login
+    platform: "twitch"                     # source platform
+    permission_note: "Project owner confirmed creator consent in chat on 2026-11-17; original agreement date and method not supplied." # owner's report
+    permission_date: "2026-11-17"           # date the owner confirmed consent here
+    enabled: false                         # not on the owner's 2026-11-20 focus list: not recorded (set true to resume)
+    recording_directory: "recordings/twitch/silky" # completed recordings from this creator only
+    display_name: "Silky"                          # name used in every hook title
+  - username: "ishowspeed"                  # IShowSpeed's YouTube @handle (youtube.com/@IShowSpeed)
+    platform: "youtube"                    # streams on YouTube: recorded live with Streamlink (no clip API)
+    permission_note: "Owner added to the focus list on 2026-11-20 under the project's standing statement of streamer permission (CLAUDE.md, Content permissions)." # owner's report
+    permission_date: "2026-11-20"           # date the owner added him
+    enabled: true                          # record whenever live
+    recording_directory: "recordings/youtube/ishowspeed" # completed recordings from this creator only
+    display_name: "Speed"                          # name clipping channels use in titles
+  - username: "ddg"                         # DDG's Twitch login (verified partner account)
+    platform: "twitch"                     # source platform
+    permission_note: "Owner added to the focus list on 2026-11-20 under the project's standing statement of streamer permission (CLAUDE.md, Content permissions)." # owner's report
+    permission_date: "2026-11-20"           # date the owner added him
+    enabled: true                          # record whenever live
+    recording_directory: "recordings/twitch/ddg" # completed recordings from this creator only
+    display_name: "DDG"                            # name used in every hook title
+  - username: "notquitelikedub"             # DUB's Twitch login (verified partner: NotQuiteLikeDuB)
+    platform: "twitch"                     # source platform
+    permission_note: "Owner added to the focus list on 2026-11-20 under the project's standing statement of streamer permission (CLAUDE.md, Content permissions)." # owner's report
+    permission_date: "2026-11-20"           # date the owner added him
+    enabled: true                          # record whenever live
+    recording_directory: "recordings/twitch/notquitelikedub" # completed recordings from this creator only
+    display_name: "DUB"                            # name used in every hook title
+
+# Which clips to look at and how long the finished videos may be.
+clips:
+  hours_back: 24                    # only clips made in the last 24 hours
+  clips_per_streamer: 5             # most-viewed clips to check per streamer per run
+  min_views: 0                      # skip clips with fewer views than this
+  skip_shorter_than_seconds: 8      # clips shorter than this are too short to post
+  moment_min_seconds: 18            # shortest clip (owner 2026-11-20: ~10 s one-liners are far too short; hits median 26-33 s)
+  moment_max_seconds: 90            # and at most this long (was 60; TikTok study: breakouts run longer, stories need their arc)
+
+# Speech-to-text, run locally with whisper.cpp (free; brew install whisper-cpp).
+transcription:
+  whisper_model: "small.en"   # small.en (~466 MB, better with game noise) or base.en (~142 MB, faster)
+  language: "en"              # language spoken on the streams
+  engine: auto                # auto = whisper.cpp if installed (kept shouted speech faster-whisper skipped), else faster-whisper
+
+# How the 1080x1920 vertical video is laid out (src/video/clip_layout.py).
+# Rule: the whole stream picture is ALWAYS shown, never cropped (only face_crop cuts the sides, and only if chosen below).
+layout:
+  mode: auto                  # auto = each part of a clip is checked: split when the webcam is on screen, fit otherwise; or always split / fit / full / face_crop
+  camera_only_style: fit      # camera-only parts (IRL, Just Chatting): fit = whole picture; face_crop = tall crop that follows the face (cuts the sides)
+  foreground_center: 0.45     # fit: where the picture's middle sits (0.5 = centre; lower leaves more room for captions below)
+  background_blur: 20         # blur strength of the background copy that fills the empty space
+  background_darken: 0.12     # how much darker the background is (0 = not darker), so the real picture stands out
+  split_top_margin: 120       # split: pixels kept free above the facecam (the apps' top tabs; = safe_top)
+  split_text_band: 330        # split: height of the band between facecam and gameplay for the hook and captions
+  split_bottom_limit: 1500    # split: the gameplay ends above this height (= 1920 - safe_bottom: in-game subtitles stay above TikTok's caption)
+  max_facecam_zoom: 4.0       # split: never enlarge the webcam more than this many times
+  hide_facecam_in_gameplay: true    # split: true = cover the small webcam inside the gameplay with a blurred patch (no face shown twice); false = leave it; a streamer profile can override
+  focus_width: 0.75          # only for streamers whose profile opts in to gameplay_mode: focus — share of the gameplay width kept (cuts the sides)
+  stack_face_share: 0.45     # only for gameplay_mode: stack (opt-in) — the facecam fills this share of the screen height, the gameplay the rest
+  stack_max_zoom: 6.0        # stack: the most a small webcam may be enlarged (top clips enlarge 3-5x)
+  safe_top: 120              # screen edges the apps' tabs/buttons/caption cover (pixels); text and faces must stay inside
+  safe_bottom: 420           # the bottom 420 px: TikTok/Reels caption, username and music line
+  safe_left: 40              # a small margin so nothing touches the left edge
+  safe_right: 140            # the right 140 px: like / comment / share buttons
+
+# Export quality; source-native 1080p should be captured before enlarging camera/game crops.
+encoding:
+  frame_rate: source          # keep the stream's own frame rate (60 fps stays 60); or a fixed number like 30
+  max_frame_rate: 60          # never output more than this
+  crf: 16                     # H.264 quality: lower = more detail, bigger file (16 keeps extra detail for the platforms' re-compression)
+  preset: slow                # slower presets compress better at the same quality (more CPU time)
+  profile: high               # H.264 "high" profile, what TikTok/YouTube expect
+
+# Lowest acceptable source quality. Always start from the highest-resolution copy available.
+source:
+  min_height: 720             # sources below 720p are flagged in the quality report
+  reject_below_min: false     # true = refuse to render them instead of warning
+
+# Speech emphasis for every newly rendered clip; original source recordings stay untouched.
+audio:
+  speech_enhancement: true    # lift centred voices above stereo game sound (FFmpeg dialoguenhance)
+  dialogue_boost: 2.0         # dialogue emphasis strength (0–3); mixed-in game dialogue may also be lifted
+  highpass_hz: 80             # remove rumble below this pitch (0 = off)
+  noise_reduction_db: 10      # light FFT noise reduction (afftdn) in dB (0 = off; above ~20 starts to sound watery)
+  compressor: true            # gently even out sudden shouts and loud effects
+  target_lufs: -14            # final loudness (TikTok/YouTube target), two-pass loudnorm
+  true_peak_db: -1.0          # loudest allowed peak; nothing clips
+
+# Profanity bleeping. Edit the word list in config/profanity.yaml.
+bleep:
+  enabled: true               # mute each listed word (and play a beep if volume > 0)
+  word_list: "config/profanity.yaml"  # editable list of words to bleep
+  padding_seconds: 0.08       # extra muted time before and after each word (precise word edges can still be ~0.1 s off)
+  min_seconds: 0.15           # shortest beep, so a quick word is not just a click
+  tone_hz: 1000               # beep pitch (1 kHz is the classic TV bleep)
+  volume: 0                   # beep loudness vs. the voice it replaces (1 = the same; 0.1 = faint; 0 = no tone, the word is just muted — owner choice 2026-11-20)
+  mask_captions: true         # show "f******" in the burned-in captions too
+  precise_timing: true        # re-time each swear word with faster-whisper so the beep sits exactly on it
+  max_seconds_per_letter: 0.09  # a word that can't be re-timed is bleeped at most this long per letter, so the next words are heard
+
+# Burned-in word-by-word captions from the transcript.
+captions:
+  words_per_caption: 2        # words on screen at once (top clippers show 1-2 big words)
+  font_size: 84               # text height in pixels
+  text_color: "#FFFFFF"       # colour of the words
+  highlight_color: "#FFE14D"  # colour of the word being spoken right now
+  center_y: null              # null = the layout picks a spot clear of gameplay and the app's buttons; or a pixel height (300–1480)
+  font_path: ""              # optional local TTF/OTF path; empty uses bundled Montserrat
+  outline_color: "#000000"   # outline color for contrast on bright gameplay
+  outline_width: 6           # outline thickness in output pixels
+  streamer_voice_only: true  # captions show only the streamer's voice (game characters, other players and music are left out)
+  voice_match_min: 0.6       # how similar (0-1) a voice must be to the streamer's to be captioned; higher = stricter
+  style: punch               # punch = 1-2 big capital words, spoken word coloured (what top clippers use); clean; bold; boxed; quote
+  other_voices: exchange     # exchange = keep another person's words when they talk WITH the streamer (not over game music); none; all
+  check_accuracy: true       # remove Whisper mistakes: "thanks for watching" over silence, repetition loops, words where nobody speaks
+  other_speaker_color: "#7FE7FF"  # words from another person (friend, guest) in this colour, so viewers see who talks
+  sound_labels: true         # show *LAUGHING* / *SCREAMING* when those are heard and nobody is talking
+
+# Optional editing of genuine audio silence. Reactions/game sounds stay intact.
+editing:
+  trim_quiet_start: true       # start just before the first spoken word, so the clip never opens on dead air
+  speech_lead_seconds: 0.25    # sound kept before that first word
+  trim_quiet_end: true         # end soon after the last spoken word when a long quiet stretch follows
+  speech_tail_seconds: 0.8     # sound kept after that last word
+  max_quiet_end_seconds: 2.5   # a quiet ending shorter than this is kept as it is
+  remove_long_silence: false   # opt in after reviewing this channel; preserves caption timing through cuts
+  silence_db: -45             # audio below this dB level counts as silent
+  minimum_silence_seconds: 2.5 # keep shorter pauses; remove only the middle of longer silent gaps
+
+# The hook title shown at the start of the video.
+hook_title:
+  seconds: 0                  # 0 = the context line stays up the whole clip (as top clippers do)
+  style: outline              # outline = white text with a black outline (like top clips); box = dark text on a white box
+  font_size: 80               # text height in pixels
+  max_words: 11               # the context line is cut to this many words
+  use_llm: true               # use the existing cached/metered clip_pick model for contextual titles; scoring stays local
+
+# Tone for model-written hooks and post descriptions; claims must come from the selected moment.
+metadata:
+  style: "Natural, specific titles a Twitch viewer would write: who did what, from the payoff. At most one capitalised word and one emoji. No generic hype, no invented events." # used only by the older per-clip title path; the editor model (ranking section) writes titles now
+
+# Small streamer credit tag in the top-left corner. Post captions always credit the streamer too.
+credit:
+  enabled: false              # show the tag in the video (off: the streamer credit is in the post caption instead)
+  seconds: 4                  # how long it stays on screen from the start (0 = the whole video)
+  font_size: 34               # text height in pixels
+
+# Where approved clips go. TikTok receives them as drafts (you post in the app);
+# YouTube receives them with the privacy setting below (public on this channel).
+platforms: [tiktok, youtube]
+
+# Caption text. TikTok: you paste it in the app (drafts cannot carry a caption).
+# YouTube: it becomes the description (with #Shorts added).
+publishing:
+  use_legacy_env_tokens: false     # use this channel's own connections, never the news accounts
+  hashtags: ["#twitch", "#kick"]   # added after the streamer credit (generic tags like #streamer #fyp were more common on flops)
+
+# YouTube upload settings.
+youtube:
+  privacy: public   # owner choice 2026-11-19: post publicly straight away (private or unlisted also allowed)
+  category_id: 20   # YouTube's "Gaming" category
+
+# Automatic sending to TikTok drafts. While the dashboard runs, the newest
+# approved clip is sent within 30 minutes of each time (one per time slot).
+schedule:
+  timezone: "America/Chicago"      # your local time zone
+  post_times: ["12:00", "19:00"]   # 24-hour clock
+
+# Finding viewer-made clips and past broadcasts (their details only; no video is downloaded).
+discovery:
+  enabled: true               # metadata discovery follows the existing automation Start/Stop choice
+  interval_seconds: 21600     # default: check public clips and archived VODs every six hours
+  hours_back: 168             # discover clips from the last seven days using fixed start/end times
+  max_pages: 10               # at most ten pages of 100 entries per creator and source type; report partial results
+
+# Importing recordings by hand (the Sources page upload) and whether imported/recorded footage is clipped.
+acquisition:
+  only: false                 # false = recorded/imported sources are clipped automatically (posting still follows publish_dry_run)
+  max_upload_mb: 2048          # bounded browser upload size; large existing recordings can use local-path import
+
+# Free, explainable local scoring. Scores estimate usefulness, not future views.
+analysis:
+  max_clips_per_recording: 5   # maximum distinct moments from each completed recording (3 until 2026-11-27; the owner wants more clips)
+  minimum_score: 55           # estimated 0–100 score required before rendering
+  candidate_seconds: 35       # preferred duration before sentence/context adjustments
+  context_seconds: 5          # begin this many seconds before a detected reaction peak
+  use_llm: false              # optional metered Claude metadata; local text is free by default
+  weights:                    # relative weights; unavailable dimensions are excluded
+    entertainment: 0.20       # excitement terms plus audio contrast, not a semantic certainty
+    hook: 0.15                # an interesting opening in the first six seconds
+    audience: 0.35            # live chat bursts + viewer-made clips: the strongest sign people reacted (omitted when absent)
+    clarity: 0.15             # speech coverage and complete endings
+    audio: 0.08               # audible sound, penalizing probable clipping
+    visual: 0.07              # sampled frame changes; does not recognize game events
+  excitement_terms: [wow, what, wait, unbelievable, "no way", amazing, why]  # speech cues to look for
+
+# Autopilot (Phase 10, docs/AUTOPILOT_PLAN.md): a judge model predicts whether the owner would approve
+# each finished clip. Nothing is approved or posted by it until mode is "on" AND the bar below is met
+# (the code checks the bar itself); hard rules (permission, credit, value added, quality gate, AI label,
+# TikTok drafts-only, no near-identical clips in a row) can never be skipped.
+autopilot:
+  mode: shadow                # off | shadow (the judge decides, the owner still reviews everything) | on
+  measure_since: "2026-11-27" # the Acceptance page's headline numbers start here (current pipeline: research layouts, editor v4)
+  approve_threshold: 0.8      # "on": approve probability at or above this → auto-approved (then the veto window)
+  discard_threshold: 0.3      # "on": below this → discarded, reason logged (browse them on the Acceptance page)
+  veto_hours: 2               # auto-approved clips wait at least this long before posting; cancel them in the digest
+  spot_check_share: 0.1       # share of would-be auto-approvals sent to the owner anyway, so accuracy stays measured
+  kill_switch_window: 30      # the last N spot checks the owner reviewed...
+  kill_switch_minimum: 0.85   # ...if fewer than this share were accepted, autopilot falls back to shadow and says why
+  bar_min_days: 14            # "on" is refused until shadow mode has judged clips for this many days...
+  bar_min_clips: 100          # ...on at least this many clips the owner also reviewed...
+  bar_min_precision: 0.9      # ...and at least this share of its would-be auto-approvals were approved (without edits)
+  clips_needed_per_day: 5     # "on": at most this many auto-approvals per day (the owner posts ~5); the pipeline makes far
+                              # more (up to 5 per 30-min piece), so only the judge's confident picks go forward
+  examples: 10                # real approvals/rejections shown to the judge as examples
+  held_back_share: 0.3        # the newest share of decisions is never used as an example (the honest test)
+  max_judge_calls: 40         # spending guard: judge calls per job
+
+# Stories everyone is following right now. The clip editor is told about each one until its
+# "until" date, so it keeps first reactions and hot takes about them instead of rejecting them as
+# "game dialogue". The AI's own knowledge is older than these stories. Add, edit or remove freely.
+current_topics:
+  - name: "GTA 6"                # the story, as viewers would search for it
+    note: "Just came out and every focus streamer is playing it for the first time. Viewers want their first reactions to big story moments (betrayals, deaths, twists, characters like Lucia and Jason) and their honest opinions of the game (better or worse than GTA 5, the story, the voice acting)."  # what viewers want from it
+    until: "2026-12-20"          # last day the editor is told about it (YYYY-MM-DD)
+
+# Moment ranking (src/clips/ranking.py, src/clips/editor.py; research: docs/VIRAL_CONTENT_RESEARCH.md).
+# Seven categories (humor, surprise, hook, clarity, pacing, conversation, quality) with versioned
+# weights; weak, confusing or duplicate moments are rejected, so a dull hour gives fewer or no clips.
+ranking:
+  enabled: true               # false = the older analysis.weights scoring (the analysis section above)
+  profile: "config/clip_ranking/v4.yaml"  # v4 = v3 with lower thresholds for MORE clips (owner, 2026-11-27; tuned on 68 TikTok-proven moments); point back at v3.yaml to roll back
+  ab_profile: ""              # optional A/B test: a second profile file used for every other recording ("" = off)
+  use_editor_model: true      # the clip_pick model reads each shortlisted moment and judges the joke (~1-2 cents per recorded hour)
+  shortlist_size: 6           # moments per recording the model reviews (more = slightly higher cost)
+  context_seconds: 20         # transcript shown before each moment so the model can find where the setup starts
+  face_reactions: true        # read faces (free FER+ model): re-rank moments and mark laughing-hard / shocked seconds for the editor
+  face_pool_size: 10          # moments found before the face re-rank; the best shortlist_size go to the editor (TikTok: surprised faces 58/33 accounts)
+  scout_moments: 6            # the clip_scout model skims the whole transcript and adds up to 6 moments for the editor (~1.3 cents per 30-min chunk; 0 = off).
+                              # On real TikTok posts of our own recordings, 65% of their views reached the editor with the scout vs 23% without (moment_benchmark.py).
+  local_moments_with_scout: 4 # with scout moments, this many locally ranked moments still go to the editor (so it reads up to 10)
+
+# Facecam detection (src/clips/facecam.py): finds the streamer's webcam in every clip, free and local.
+framing:
+  enabled: true               # false = always the fixed layout.mode (auto then means fit)
+  sample_every_seconds: 2.0   # look at one frame this often to find faces
+  full_camera_face_height: 0.2   # a face this tall (share of the picture height) = camera-only shot (IRL / Just Chatting)
+  min_segment_seconds: 4.0    # a layout lasts at least this long; shorter switches are smoothed away (no flicker)
+  facecam_padding: 0.06       # extra room around the detected webcam box on every side (share of its size)
+  profiles_directory: "streamers"   # per-streamer layout profiles (<username>.yaml); check with layout-preview, then layout-approve
+  min_confidence: 0.75        # share of checked frames that must agree with the chosen layout; below it the clip is marked "needs review"
+
+# Smart trimming (src/clips/trimming.py): tight start/end, dead air cut, comedic pauses kept.
+trimming:
+  enabled: true               # false = keep the chosen start/end exactly
+  lead_seconds: 0.25          # sound kept before the first line
+  max_dead_air_seconds: 2.5   # silent gaps longer than this may be shortened (was 1.4; TikTok study 2026-11-21: breakouts keep more quiet pauses, 18/24 and 13/20 accounts)...
+  keep_gap_seconds: 0.5       # ...down to this
+  comedic_pause_seconds: 2.5  # the pause right before the payoff may stay this long
+  reaction_tail_seconds: 1.0  # kept after the payoff line
+  max_tail_seconds: 3.0       # longest tail while people are still laughing
+  max_cuts: 3                 # most jump cuts per clip (no over-editing)
+
+# Title rules (src/clips/titles.py): separate hook text, YouTube title, TikTok description, hashtags.
+titles:
+  hook_max_words: 11          # on-screen context line (5-11 words explaining the situation)
+  youtube_max_words: 12       # YouTube Shorts title (research median: 9 words)
+  max_emoji: 1                # most emoji in a title
+  max_hashtags: 4             # streamer, platform, game, one channel tag
+  minimum_score: 55           # title ideas scoring below this (0-100) are replaced by a quote from the clip
+
+# Final quality control (src/clips/qa.py).
+qa:
+  minimum_score: 60           # clips below this QA score (0-100) are rejected (skipped, never regenerated in a loop)
+  flag_below: 75              # clips below this are kept but flagged for your review
+  min_caption_confidence: 0.6 # captions below this confidence fail the caption check
+
+# Clip supply and duplicates (src/clips/supply.py, src/clips/duplicates.py). The Health page warns
+# before the pool of approved clips runs dry, and the same moment is never uploaded twice.
+supply:
+  posts_per_day: 5            # how many clips this channel posts on a normal day
+  warn_below_days: 2          # warn when the approved, not-yet-posted clips cover fewer days than this
+  duplicate_overlap: 0.5      # same recording: two clips are the same moment when they share this much of the shorter one
+  duplicate_words: 0.6        # any recording: ...or when this share of their three-word phrases match
+
+# Content safety filter (src/clips/safety.py). Runs on every finished clip, before the
+# autopilot judge. A hit never deletes a clip: it stays in your review queue with the reason,
+# and autopilot will not approve it on its own. Everything runs on this computer for free.
+# Check existing drafts by hand: python -m src.clips.safety --channel twitch_clips --waiting
+safety:
+  enabled: true               # run the filter (autopilot never approves an unchecked clip)
+  word_list: "config/safety.yaml"  # editable lists: slurs, hateful phrases, private-message markers
+  hate_speech: false          # true = look for the listed slurs and phrases in everything that was said.
+                              # OFF (owner, 2026-11-29): what a streamer says on their own stream is fine to post
+  hate_speech_model: false    # ALSO ask the cheap model (models.clip_safety); a paid call (~0.1 cent per clip), so off
+  personal_info: true         # read the text on sampled frames: emails, phone numbers, addresses, card numbers,
+                              # IP addresses, private messages (free local text reading, models/ocr, 11 MB)
+  nsfw: false                 # true = score sampled frames for adult content (free local classifier, models/nsfw, 23 MB).
+                              # OFF (owner, 2026-11-29): what a streamer shows on their own stream is fine to post
+  music: true                 # flag music that plays for several seconds (it may be copyrighted)
+  frame_every_seconds: 3      # one frame is read and scored every this many seconds (smaller = slower, more thorough)
+  nsfw_review_at: 0.7         # a frame scoring this or more (0-1) asks you to look (often skin tones or pink light)
+  nsfw_hit_at: 0.9            # a frame scoring this or more counts as a hit
+  music_threshold: 0.5        # a second counts as music at or above this chance from the sound model
+  music_min_seconds: 5        # shorter music (a sting, a jingle) is ignored
+  music_action: review        # review = flag the clip for you | mute = silence those seconds | skip = do not make the clip
+
+# Small edits seen in top clips (src/clips/production.py).
+effects:
+  payoff_zoom: 1.0            # push in on the whole picture after the payoff (1.0 = off); only works in the opt-in face_crop layout
+  facecam_zoom: 1.12          # split: push in on the FACECAM PANEL ONLY after the payoff (1.0 = off); gameplay never zoomed, face never cut
+  payoff_black_white: false   # true = reaction turns black-and-white (some top clippers do this)
+
+# Packaging experiments (src/clips/packaging.py): every clip gets a different mix of title
+# emoji/casing, hashtags, caption style, context-line time and post-caption style. Results from
+# published posts (YouTube statistics) steer later choices until a clear winner appears.
+# See progress: python -m src.clips --channel twitch_clips feedback
+packaging:
+  enabled: true               # false = always use the fixed settings above
+  explore_min_tries: 3        # each option is tried at least 3 times before results steer the choice
+  winner_confidence: 0.95     # an option is called the winner once it is 95% likely to be the best
+  dimensions:                 # options being tested (remove one to stop testing it)
+    title_emoji: [none, one]            # no emoji vs one at the end (😭 is the most common in hits)
+    title_case: [natural, lowercase]    # "Jason Got Banned" vs "jason got banned"
+    hashtags: [minimal, game, people]  # streamer+platform / +game / +other named people (TikTok hits tag them more, 88/35 accounts); broad (#funny #fyp) dropped: generic tags made no difference
+    caption_style: [punch, clean]       # big 1-2 capital words vs sentence case
+    context_line: [whole, opening]      # context line the whole clip vs the first 8 seconds
+    description: [summary, question]    # post caption describes the moment vs asks viewers a question
+
+# Start from /clips/twitch_clips, or use the CLI watch command.
+automation:
+  enabled: false              # initial Start/Stop state; dashboard choice is persisted in SQLite
+  poll_seconds: 120           # seconds between processing cycles (shorter so finished chunks from many streams do not queue up)
+  stable_file_seconds: 60     # ignore recently modified inbox files; use completed recordings only
+  max_recordings_per_run: 1   # bound expensive local work in each cycle
+  max_attempts: 3             # stop automatic retries after this many analysis/render failures
+  retry_seconds: 300          # initial retry delay; doubles after subsequent failures
+  require_approval: true      # owner approves every clip before it can be posted (owner choice 2026-11-19)
+  publish_dry_run: true       # scheduled publishing logs a plan and sends nothing until false
+  max_uploads_per_day: 100    # effectively unlimited (owner 2026-11-20; the highest value the settings allow). The owner posts about 5 a day by hand; YouTube's default API quota still stops at ~6 uploads a day
+
+# Rolling live recorder: records approved streamers' public live streams in
+# chunks, turns each finished chunk into clips, then deletes the chunk so the
+# disk is reused. Run by the clips supervisor; follows the Start/Stop button.
+# Needs acquisition.only: false (otherwise chunks would never be clipped and deleted).
+live_recording:
+  enabled: false              # true = record streamers while they are live (off: the owner stopped it on 2026-12-01, after it was on for an hour that day; off since 2026-11-27 before that)
+  quality: "1080p60,1080p,best"   # Streamlink qualities to try, best first (720p60 halves disk use)
+  chunk_minutes: 30           # length of each saved piece; clips come out after each piece ends (was 60; the first post of a moment usually wins, 61 of 102 pairs)
+  overlap_seconds: 120        # last 2 minutes of the previous piece are added to the next, so a moment on the boundary is not split
+  max_concurrent: 10          # record every focus streamer who is live (owner 2026-11-20: always record them); disk limits below still apply
+  max_hours_per_streamer_per_day: 24  # no daily cap: record the whole stream (owner 2026-11-20)
+  check_seconds: 60           # how often to check who is live (one Twitch API call for everyone)
+  min_free_gb_to_start: 20    # free disk needed before a new recording starts
+  stop_below_free_gb: 10      # running recordings stop if free disk drops below this
+  chat: true                  # count Twitch chat messages while recording (counts only; no text or names saved)
+  chat_bin_seconds: 5         # chat is counted in 5-second buckets
+  chat_reaction_seconds: 4    # chat usually reacts this many seconds after the moment
+  viewer_clip_weight: 3       # one viewer-made Twitch clip counts like 3x a normal bucket of chat
+  keep_source_padding_seconds: 30   # footage kept on each side of a chosen moment after the full piece is deleted (for re-cuts)
+  delete_raw_after_processing: true # delete each full piece once its clips are made
+  delete_posted_after_hours: 24     # delete a finished video's file this long after it reached every platform (or was rejected)
+  folder: "recordings/live"   # where pieces are written while recording (git-ignored)
+  failed_start_seconds: 120   # a recording that ends sooner than this counts as a failed start (the stream went offline straight away)
+  retry_failed_start_seconds: 600   # after a failed start, wait this long before trying that streamer again
+  min_seconds_left_today: 300 # do not start a recording when less than this is left of the streamer's daily hours
+  live_clip_tolerance_seconds: 120  # a viewer clip counts as "made live" when its place in the broadcast is this close to when it was created
+  spare_disk_gb: 1            # extra free space needed, beyond a piece's own size, before the piece is joined into a recording

@@ -1,0 +1,371 @@
+/* =============================================================
+   static/review.css — the fast review page (/review)
+
+   Phone first: the clip takes the top of the screen, the decision
+   buttons sit under the thumb. Colours and buttons come from
+   style.css; this file only arranges the page.
+   ============================================================= */
+
+body.fast-review {
+  min-height:100vh;
+  display:flex;
+  flex-direction:column;
+}
+
+.fr-top {
+  display:flex;
+  align-items:center;
+  gap:12px;
+  padding:8px 12px;
+  border-bottom:1px solid var(--line);
+  background:var(--surface);
+  position:sticky;
+  top:0;
+  z-index:5;
+}
+
+.fr-back {
+  font-weight:600;
+  text-decoration:none;
+  padding:6px 4px;
+}
+
+.fr-progress {
+  font-weight:600;
+}
+
+.fr-pace {
+  color:var(--muted);
+  font-size:13px;
+  margin-left:auto;
+}
+
+.fr-help-button {
+  border:1px solid var(--line);
+  background:var(--wash);
+  border-radius:6px;
+  padding:4px 10px;
+  font:inherit;
+  font-size:13px;
+  cursor:pointer;
+}
+
+.fr-channels {
+  display:flex;
+  gap:10px;
+  padding:6px 12px;
+  font-size:14px;
+}
+
+.fr-channels a[aria-current="page"] {
+  font-weight:700;
+}
+
+.fr-help {
+  margin:8px 12px;
+  padding:10px 14px;
+  border:1px solid var(--line);
+  border-radius:8px;
+  background:var(--surface);
+  font-size:14px;
+}
+
+.fr-help ul {
+  margin:4px 0 8px;
+  padding-left:18px;
+}
+
+kbd {
+  border:1px solid var(--line);
+  border-bottom-width:2px;
+  border-radius:4px;
+  padding:0 5px;
+  background:var(--wash);
+  font:12px/1.6 ui-monospace,Menlo,monospace;
+}
+
+.fr-main {
+  width:100%;
+  max-width:520px;
+  margin:0 auto;
+  padding:8px 12px 24px;
+  display:flex;
+  flex-direction:column;
+  gap:8px;
+}
+
+/* The clip. Its height is tied to the window so the buttons stay on screen. */
+.fr-card {
+  position:relative;
+  display:flex;
+  justify-content:center;
+  background:#111;
+  border-radius:12px;
+  overflow:hidden;
+  touch-action:pan-y;          /* up/down still scrolls; left/right is our swipe */
+  will-change:transform;
+}
+
+.fr-video {
+  display:block;
+  height:52vh;
+  min-height:260px;
+  max-width:100%;
+  aspect-ratio:9 / 16;
+  background:#000;
+}
+
+.fr-swipe-hint {
+  position:absolute;
+  top:16px;
+  padding:6px 14px;
+  border-radius:8px;
+  font-weight:800;
+  font-size:20px;
+  color:#fff;
+  opacity:0;
+  pointer-events:none;
+}
+
+.fr-swipe-approve {
+  left:16px;
+  background:var(--accent);
+}
+
+.fr-swipe-reject {
+  right:16px;
+  background:var(--danger);
+}
+
+.fr-sound {
+  position:absolute;
+  bottom:56px;
+  left:50%;
+  transform:translateX(-50%);
+  border:0;
+  border-radius:999px;
+  padding:8px 16px;
+  background:rgba(255,255,255,.92);
+  font:inherit;
+  font-weight:700;
+  cursor:pointer;
+}
+
+.fr-title {
+  font-size:17px;
+  line-height:1.3;
+  margin:0;
+}
+
+.fr-meta {
+  margin:2px 0 0;
+  color:var(--muted);
+  font-size:13px;
+}
+
+.fr-warnings {
+  margin:6px 0 0;
+  padding:6px 10px 6px 26px;
+  border-left:4px solid var(--danger);
+  background:#f6ebe8;
+  border-radius:6px;
+  font-size:13px;
+}
+
+.fr-earlier {
+  margin:6px 0 0;
+  font-size:13px;
+  font-weight:600;
+}
+
+.fr-actions {
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+}
+
+.fr-approve {
+  width:100%;
+  min-height:56px;             /* a comfortable thumb target */
+  font-size:19px;
+  font-weight:700;
+}
+
+.fr-reasons {
+  border:1px solid var(--line);
+  border-radius:10px;
+  padding:8px 10px 10px;
+  margin:0;
+  background:var(--surface);
+}
+
+.fr-reasons legend {
+  padding:0 6px;
+  font-size:13px;
+  color:var(--muted);
+}
+
+.fr-reasons.fr-attention {
+  border-color:var(--danger);
+  box-shadow:0 0 0 3px rgba(138,69,59,.18);
+}
+
+.fr-reason-grid {
+  display:grid;
+  grid-template-columns:repeat(3, 1fr);
+  gap:6px;
+}
+
+.fr-reason {
+  position:relative;
+  min-height:46px;
+  border:1px solid var(--line);
+  border-radius:8px;
+  background:#fff;
+  color:var(--danger);
+  font:inherit;
+  font-size:14px;
+  font-weight:600;
+  line-height:1.2;
+  padding:4px 6px;
+  cursor:pointer;
+}
+
+.fr-reason:hover,
+.fr-reason:focus-visible {
+  border-color:var(--danger);
+  outline:none;
+}
+
+.fr-reason[aria-pressed="true"] {
+  background:var(--danger);
+  border-color:var(--danger);
+  color:#fff;
+}
+
+.fr-key {
+  position:absolute;
+  top:2px;
+  left:5px;
+  font-size:10px;
+  font-weight:400;
+  color:var(--muted);
+}
+
+.fr-reason[aria-pressed="true"] .fr-key {
+  color:#f0d9d5;
+}
+
+.fr-several {
+  margin-top:8px;
+  font-size:13px;
+}
+
+.fr-reject-several {
+  width:100%;
+  min-height:48px;
+  margin-top:8px;
+  font-weight:700;
+}
+
+.fr-note summary {
+  font-size:14px;
+  color:var(--muted);
+  cursor:pointer;
+}
+
+.fr-note input {
+  width:100%;
+  margin-top:6px;
+  padding:10px;
+  border:1px solid var(--line);
+  border-radius:8px;
+  font:inherit;
+}
+
+.fr-secondary {
+  display:flex;
+  gap:8px;
+  flex-wrap:wrap;
+}
+
+.fr-done {
+  text-align:center;
+  padding:40px 8px;
+}
+
+.fr-toast {
+  position:fixed;
+  left:50%;
+  bottom:18px;
+  transform:translateX(-50%);
+  max-width:92vw;
+  padding:10px 16px;
+  border-radius:10px;
+  background:var(--ink);
+  color:#fff;
+  font-weight:600;
+  z-index:10;
+}
+
+.fr-toast.fr-toast-error {
+  background:var(--danger);
+}
+
+button:disabled {
+  opacity:.5;
+  cursor:default;
+}
+
+/* A phone's keyboard hints would only be clutter. */
+@media (hover:none) {
+  .fr-key,
+  .fr-help-button {
+    display:none;
+  }
+}
+
+/* Desktop: clip on the left, decision on the right, so nothing needs scrolling. */
+@media (min-width:900px) {
+  .fr-main {
+    max-width:980px;
+    display:grid;
+    grid-template-columns:auto 1fr;
+    grid-template-areas:"card info" "card actions";
+    grid-template-rows:auto 1fr;
+    column-gap:24px;
+    align-items:start;
+  }
+
+  .fr-card {
+    grid-area:card;
+  }
+
+  .fr-video {
+    height:calc(100vh - 110px);
+  }
+
+  .fr-info {
+    grid-area:info;
+  }
+
+  .fr-actions {
+    grid-area:actions;
+  }
+
+  .fr-done {
+    grid-column:1 / -1;
+  }
+}
+
+@media (prefers-reduced-motion:reduce) {
+  .fr-card {
+    transition:none !important;
+  }
+}
+
+/* The `hidden` attribute must always win, even over .btn's own display rule
+   (without this the "Reject" button of several-reasons mode showed all the time). */
+.fast-review [hidden] {
+  display:none !important;
+}

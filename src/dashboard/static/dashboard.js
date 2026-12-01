@@ -26,3 +26,69 @@ if (jobPanel && ['queued', 'running'].includes(jobPanel.dataset.jobStatus)) {
   }
   setTimeout(refreshJob, 1500);
 }
+
+// ---------------------------------------------------------------
+// Clip review page (templates/clip_detail.html)
+// ---------------------------------------------------------------
+
+// Title ideas: clicking one copies it into the title box.
+for (const ideaButton of document.querySelectorAll('[data-fill-title]')) {
+  ideaButton.addEventListener('click', () => {
+    document.querySelector('#post-title').value = ideaButton.dataset.fillTitle;
+  });
+}
+
+// A rejection needs a reason: say so next to the button instead of loading an error page.
+// (The server checks this too; this only saves a page load.)
+const decisionForm = document.querySelector('[data-decision-form]');
+if (decisionForm) {
+  decisionForm.addEventListener('submit', (event) => {
+    const rejecting = event.submitter && event.submitter.value === 'rejected';
+    const tickedReason = decisionForm.querySelector('input[name=reasons]:checked');
+    if (rejecting && !tickedReason) {
+      event.preventDefault();
+      decisionForm.querySelector('[data-reason-error]').hidden = false;
+    }
+  });
+}
+
+// Timing: "earlier / later" buttons, "where the video is paused" buttons and the new length.
+const recutForm = document.querySelector('[data-recut-form]');
+if (recutForm) {
+  const timeBoxes = {
+    start: recutForm.querySelector('#clip-start'),
+    end: recutForm.querySelector('#clip-end'),
+  };
+  const lengthText = recutForm.querySelector('[data-clip-length]');
+  const footageSeconds = Number(recutForm.dataset.sourceSeconds);
+
+  function showNewLength() {
+    // Write "New length: 41.8 seconds." under the two time boxes.
+    const seconds = Number(timeBoxes.end.value) - Number(timeBoxes.start.value);
+    lengthText.textContent = seconds > 0 ? `New length: ${seconds.toFixed(1)} seconds.` : 'The end must come after the start.';
+  }
+
+  function setTime(edge, seconds) {
+    // Keep the time inside the saved footage and round it to hundredths of a second.
+    const inside = Math.min(Math.max(seconds, 0), footageSeconds);
+    timeBoxes[edge].value = Math.round(inside * 100) / 100;
+    showNewLength();
+  }
+
+  for (const button of recutForm.querySelectorAll('[data-nudge]')) {
+    button.addEventListener('click', () => {
+      const edge = button.dataset.nudge;
+      setTime(edge, Number(timeBoxes[edge].value) + Number(button.dataset.seconds));
+    });
+  }
+  for (const button of recutForm.querySelectorAll('[data-from-player]')) {
+    button.addEventListener('click', () => {
+      // The finished clip starts playerOffset seconds into the saved footage.
+      const player = document.querySelector('#clip-player');
+      if (player) setTime(button.dataset.fromPlayer, Number(recutForm.dataset.playerOffset) + player.currentTime);
+    });
+  }
+  timeBoxes.start.addEventListener('input', showNewLength);
+  timeBoxes.end.addEventListener('input', showNewLength);
+  showNewLength();
+}

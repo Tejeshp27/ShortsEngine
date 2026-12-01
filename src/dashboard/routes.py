@@ -18,6 +18,8 @@
 # form; "Form(...)" with three dots means the field is required.
 # =============================================================
 
+import json
+import re
 import secrets
 import time
 from datetime import date
@@ -31,11 +33,12 @@ from src.dashboard.app import render_page, require_form_token
 from src.dashboard.settings import channel_config, job_settings, list_channels
 from src.storage.database import get_connection
 from src.storage.finance import add_money_entry, money_summary, utc_now
-from src.storage.queries import get_video_by_id
+from src.storage.queries import delete_video_record, get_video_by_id, is_file_used_by_video
 
 router = APIRouter()
 
-PLATFORMS = ("tiktok", "instagram")
+# Platforms that have their own account connection (Facebook borrows Instagram's).
+PLATFORMS = accounts.ACCOUNT_PLATFORMS
 
 # An account login (OAuth) must be finished within 10 minutes.
 OAUTH_STATE_LIFETIME_SECONDS = 600
@@ -94,7 +97,7 @@ def queue(channel, kind, payload, dry_run, submission_id):
 
 def check_platform(platform):
     """
-    Refuse any platform except TikTok and Instagram.
+    Refuse any platform except TikTok, Instagram and YouTube.
 
     Args:
         platform (str): The platform from the page address.
@@ -103,7 +106,7 @@ def check_platform(platform):
         ValueError: For anything else.
     """
     if platform not in PLATFORMS:
-        raise ValueError("Choose TikTok or Instagram.")
+        raise ValueError("Choose TikTok, Instagram or YouTube.")
 
 
 def check_article_url(url):
@@ -238,6 +241,9 @@ def connect_token(request: Request, channel: str, platform: str,
     require_form_token(request, form_token)
     channel_config(channel)
     check_platform(platform)
+    if platform == "youtube":
+        # A pasted Google token stops working within an hour and can't be renewed.
+        raise ValueError("Connect YouTube with the Google login button instead of pasting a token.")
 
     if use_environment:
         access_token = accounts.required_env(platform.upper() + "_ACCESS_TOKEN")
@@ -484,6 +490,102 @@ def untracked_video(request: Request, path: str):
     return render_page(request, "untracked.html", {"relative": path, "title": title})
 
 
+def require_delete_confirmation(confirmed):
+    """
+    Refuse a delete unless the "I understand" box was ticked.
+
+    Args:
+        confirmed (bool): Whether the confirmation box was ticked.
+
+    Raises:
+        ValueError: If it was not ticked.
+    """
+    if not confirmed:
+        raise ValueError("Tick the confirmation box to delete this video. Deleting cannot be undone.")
+
+
+def remove_files_of_deleted_video(deleted):
+    """
+    Delete the MP4 and script of a video whose record was just removed.
+
+    A file is kept if another video record still points at it (for
+    example, two renders made from the same script).
+
+    Args:
+        deleted (sqlite3.Row): The removed video row.
+
+    Raises:
+        ValueError: If a file could not be deleted (the record is already
+                    gone, so the file now shows as "Not in database").
+    """
+    try:
+        if deleted["video_path"] and not is_file_used_by_video("video_path", deleted["video_path"]):
+            media.delete_video_file(deleted["video_path"])
+        if deleted["script_path"] and not is_file_used_by_video("script_path", deleted["script_path"]):
+            media.delete_script_files(deleted["script_path"])
+    except OSError as error:
+        raise ValueError(
+            "The video was removed from the database, but a file could not be deleted "
+            f"({error.strerror}). It now shows as 'Not in database' in the library."
+        ) from error
+
+
+@router.post("/video/{video_id}/delete")
+def delete_video(request: Request, video_id: int, confirmed: bool = Form(False),
+                 form_token: str = Form(default="")):
+    """Delete a video: its database record, MP4, script and storyboard.
+
+    Money already spent on it stays on the Money page. Videos that were
+    sent to a platform, or that a job is working on, are refused.
+
+    Inputs:
+        request: the incoming browser request.
+        video_id: the video's number in the database.
+        confirmed: whether the "cannot be undone" box was ticked.
+        form_token: the secret token that proves the form came from our page.
+
+    Returns:
+        A redirect to the video library, or an error page explaining why
+        the video was not deleted.
+    """
+    require_form_token(request, form_token)
+    if not get_video_by_id(video_id):
+        raise HTTPException(404, "Video not found")
+    require_delete_confirmation(confirmed)
+    deleted = delete_video_record(video_id)
+    remove_files_of_deleted_video(deleted)
+    return redirect("/library")
+
+
+@router.post("/library/untracked/delete")
+def delete_untracked_video(request: Request, path: str = Form(...), confirmed: bool = Form(False),
+                           form_token: str = Form(default="")):
+    """Delete an MP4 in output/ that has no database record.
+
+    Inputs:
+        request: the incoming browser request.
+        path: the file's location inside output/, for example
+            "videos/news/old-story.mp4". Paths outside output/ are refused.
+        confirmed: whether the "cannot be undone" box was ticked.
+        form_token: the secret token that proves the form came from our page.
+
+    Returns:
+        A redirect to the video library, or an error page.
+    """
+    require_form_token(request, form_token)
+    video = media.requested_video(path)
+    if video is None:
+        raise HTTPException(404, "Video not found")
+    require_delete_confirmation(confirmed)
+    # Re-check that no record uses this file: a video saved since the page
+    # loaded must be deleted from its own page, which keeps its costs.
+    _, known_paths = media.tracked_entries()
+    if media.relative_video(video) in known_paths:
+        raise ValueError("This file belongs to a video record. Delete it from the video's own page.")
+    media.delete_video_file(video)
+    return redirect("/library")
+
+
 @router.get("/media/video/{path:path}")
 def video_file(path: str):
     """
@@ -497,6 +599,26 @@ def video_file(path: str):
     if video is None:
         raise HTTPException(404, "Video not found")
     return FileResponse(video, media_type="video/mp4")
+
+
+@router.get("/media/layout-sheet/{path:path}")
+def layout_sheet_image(path: str):
+    """
+    Send a clip's layout contact sheet (source frames next to finished frames).
+
+    Inputs:
+        path: the video's location inside output/ (paths outside output/ are refused).
+
+    Returns:
+        The PNG, or a "not found" error (404).
+    """
+    video = media.requested_video(path)
+    if video is None:
+        raise HTTPException(404, "Video not found")
+    sheet = media.layout_sheet(video)
+    if sheet is None:
+        raise HTTPException(404, "No layout check for this video")
+    return FileResponse(sheet, media_type="image/png")
 
 
 @router.get("/media/thumbnail/{path:path}")
@@ -549,6 +671,30 @@ def stories_from_job(job_id, channel):
     return stories, job["result"].get("reason")
 
 
+def article_channels(channels):
+    """
+    Keep only the channels whose videos are written from articles.
+
+    The "New video" page finds stories and writes scripts, which clips
+    channels don't do (they use python -m src.clips instead).
+
+    Args:
+        channels (list[dict]): From settings.list_channels().
+
+    Returns:
+        list[dict]: The same entries, without clips channels.
+    """
+    from src.clips.settings import is_clips_channel
+    kept = []
+    for channel in channels:
+        if channel["error"]:
+            kept.append(channel)
+            continue
+        if not is_clips_channel(channel_config(channel["key"])):
+            kept.append(channel)
+    return kept
+
+
 @router.get("/new")
 def new_video_page(request: Request, channel: str = "", source_job: str = ""):
     """Show the "make a video" page.
@@ -565,10 +711,14 @@ def new_video_page(request: Request, channel: str = "", source_job: str = ""):
     Returns:
         The rendered "new video" page.
     """
-    channels = list_channels()
+    channels = article_channels(list_channels())
     if not channel and channels:
         channel = channels[0]["key"]
     config = channel_config(channel)
+    from src.clips.settings import is_clips_channel
+    if is_clips_channel(config):
+        raise ValueError(f"'{channel}' is a clips channel. Make its videos with: "
+                         f"python -m src.clips --channel {channel} run")
 
     stories, reason = stories_from_job(source_job, channel)
     if reason is None:
@@ -673,6 +823,102 @@ def render_video(request: Request, video_id: int, free_voice: bool = Form(True),
     return queue(video["channel"], "render", payload, dry_run, submission_id)
 
 
+@router.post("/video/{video_id}/clip")
+def recut_clip(request: Request, video_id: int, start: float = Form(...), end: float = Form(...),
+               hook_title: str = Form(...), layout: str = Form("auto"), submission_id: str = Form(""),
+               form_token: str = Form("")):
+    """Start a job that re-cuts a clip video with a new moment, hook title or layout.
+
+    Inputs:
+        request: the incoming browser request.
+        video_id: the clip video's number in the database.
+        start: where the moment starts in the original clip, in seconds.
+        end: where it ends, in seconds.
+        hook_title: the title shown during the first seconds.
+        layout: "auto" (detect again) or the layout to use: split, fit, full or face_crop.
+        submission_id: a one-time number so a double click starts one job.
+        form_token: the secret token that proves the form came from our page.
+
+    Returns:
+        A redirect to the job's progress page. The values are checked
+        here first, so a mistake is shown at once instead of in the job.
+    """
+    from src.clips.maker import REVIEW_LAYOUTS, check_new_moment
+    from src.clips.settings import load_clip_settings
+    from src.clips.store import get_clip_for_video
+
+    require_form_token(request, form_token)
+    video = get_video_by_id(video_id)
+    if not video:
+        raise HTTPException(404, "Video not found")
+    clip = get_clip_for_video(video_id)
+    if clip is None:
+        raise ValueError("This video was not made from a stream clip.")
+    if video["status"] == "posted":
+        raise ValueError("Create a new draft instead of changing a posted video.")
+    settings = load_clip_settings(channel_config(video["channel"]))
+    moment = check_new_moment(clip, start, end, hook_title, settings)
+    if layout not in REVIEW_LAYOUTS:
+        raise ValueError(f"Choose a layout from: {', '.join(REVIEW_LAYOUTS)}.")
+    payload = {"video_id": video_id, "start": moment["start"], "end": moment["end"],
+               "hook_title": moment["hook_title"], "layout": layout}
+    response = queue(video["channel"], "clip_render", payload, False, submission_id)
+    record_recut_edits(video_id, clip, moment, layout)
+    return response
+
+
+def record_recut_edits(video_id, clip, moment, layout):
+    """
+    Save what a re-cut changes (trim points, hook text, layout) for the next review decision.
+
+    Args:
+        video_id (int): The video.
+        clip (dict): The clips row BEFORE the change.
+        moment (dict): The checked new {"start", "end", "hook_title"}.
+        layout (str): The layout picked ("auto" = detect).
+    """
+    from src.clips.maker import on_screen_text
+    from src.clips.reviews import record_edit
+
+    old_trim = f"{float(clip.get('start_seconds') or 0):.2f}-{float(clip.get('end_seconds') or 0):.2f}"
+    new_trim = f"{float(moment['start']):.2f}-{float(moment['end']):.2f}"
+    record_edit(video_id, "trim", old_trim, new_trim)
+    record_edit(video_id, "hook", on_screen_text(clip), moment["hook_title"])
+    old_layout = json.loads(clip.get("metadata_json") or "{}").get("layout_override", "auto")
+    record_edit(video_id, "layout", old_layout, layout)
+
+
+@router.post("/video/{video_id}/publish")
+def publish_now(request: Request, video_id: int, confirmed: bool = Form(False),
+                dry_run: bool = Form(False), submission_id: str = Form(""),
+                form_token: str = Form("")):
+    """Start a background job that posts an approved video to its channel's platforms.
+
+    Inputs:
+        request: the incoming browser request.
+        video_id: the video's number in the database.
+        confirmed: the "I understand this goes public" tick box.
+        dry_run: True to see where it would post without sending anything.
+        submission_id: a one-time number so a double click starts one job.
+        form_token: the secret token that proves the form came from our page.
+
+    Returns:
+        A redirect to the job's progress page. Refuses videos that are not
+        approved or not rendered yet.
+    """
+    require_form_token(request, form_token)
+    video = get_video_by_id(video_id)
+    if not video:
+        raise HTTPException(404, "Video not found")
+    if video["status"] != "approved":
+        raise ValueError("Only approved videos can be posted.")
+    if not video["video_path"]:
+        raise ValueError("Render this video before posting it.")
+    if not confirmed and not dry_run:
+        raise ValueError("Tick the box to confirm that Instagram and Facebook posts go public immediately.")
+    return queue(video["channel"], "publish", {"video_id": video_id}, dry_run, submission_id)
+
+
 # ---------------------------------------------------------------------------
 # Recording a post you published yourself
 # ---------------------------------------------------------------------------
@@ -682,16 +928,22 @@ def check_public_post_form(platform, post_id, confirmed):
     Refuse an invalid "I published this" form.
 
     Args:
-        platform (str): "tiktok" or "instagram".
-        post_id (str): The public post's numeric ID.
+        platform (str): "tiktok", "instagram" or "youtube".
+        post_id (str): The public post's ID (numeric, or YouTube's 11-character video ID).
         confirmed (bool): The "I have already published this" tick box.
 
     Raises:
         ValueError: If anything is missing or wrong.
     """
     post_id = post_id.strip()
-    if platform not in PLATFORMS or not post_id.isdigit() or len(post_id) > 40 or not confirmed:
-        raise ValueError("Enter the numeric public post ID and confirm it is already published. "
+    # YouTube video IDs are letters, digits, "-" and "_" (e.g. "dQw4w9WgXcQ");
+    # TikTok and Instagram IDs are digits only.
+    if platform == "youtube":
+        valid_id = re.fullmatch(r"[A-Za-z0-9_-]{11}", post_id) is not None
+    else:
+        valid_id = post_id.isdigit() and len(post_id) <= 40
+    if platform not in PLATFORMS or not valid_id or not confirmed:
+        raise ValueError("Enter the public post ID and confirm it is already published. "
                          "An inbox upload ID does not qualify.")
 
 

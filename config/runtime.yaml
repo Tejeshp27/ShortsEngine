@@ -1,0 +1,89 @@
+# Independent clip supervisor settings; no secrets belong here.
+# Seconds between health, stale-job recovery and queue checks.
+tick_seconds: 15
+# Pause new processing and publishing below this free-disk threshold.
+minimum_free_gb: 5
+# Delete only abandoned .part/.rendering.mp4/.edited.mp4 files when idle.
+# Original recordings, final videos, transcripts and models are retained.
+temporary_retention_hours: 48
+# Seconds between checks of the posting schedule and of uploads still waiting
+# for the platform's answer (never fewer than 15).
+publish_check_seconds: 60
+# After an autopilot job is refused (usually the daily spending limit), wait
+# this many seconds before trying again, so the log is not filled every tick.
+autopilot_retry_seconds: 1800
+# `python -m src.clips.runtime --health` (and Docker's health check) calls the
+# supervisor alive when its last report is newer than this many seconds.
+heartbeat_fresh_seconds: 90
+
+# Automatic retries for failed background jobs (src/dashboard/retries.py).
+retries:
+  # One-off job kinds that are started again automatically after a failure.
+  # Only free, repeat-safe kinds are accepted here (re-cutting a clip, finding
+  # clips, collecting statistics). "publish" and paid writing jobs are refused
+  # in code even if listed: they could post or pay twice.
+  kinds: [clip_render, clip_discovery, sync]
+  # How many automatic retries one job gets (0 turns retries off).
+  max_retries: 2
+  # Wait after the first failure, in seconds; it doubles with every further failure...
+  base_seconds: 60
+  # ...up to this many seconds.
+  max_seconds: 3600
+  # Failures older than this many hours are never retried (they are history).
+  retry_window_hours: 24
+  # Scheduled jobs (clip pipeline, discovery, autopilot) that keep failing wait this
+  # long after the first failure before the supervisor queues them again (doubling).
+  scheduled_base_seconds: 120
+  # The health page and the banner warn after this many failures in a row.
+  alert_after_failures: 3
+
+# Daily database backups (src/storage/backups.py).
+backups:
+  # false = no automatic backups (the Health page then warns).
+  enabled: true
+  # How many daily copies to keep (the database is ~60 MB, so 14 copies ≈ 0.8 GB).
+  keep: 14
+  # Where they go. Only files named shortsengine-YYYY-MM-DD.db in this folder are
+  # ever removed when old copies are thinned out.
+  folder: "cache/backups/daily"
+
+# Tidying away old renders (src/clips/cleanup.py). Files a video record points to
+# (waiting for review, approved, posted) are never touched.
+cleanup:
+  # false = never tidy old renders away automatically.
+  enabled: true
+  # An MP4 in output/videos that NO record points to is moved to the trash folder
+  # once it is this many days old (never fewer than 3).
+  untracked_after_days: 14
+  # Where such files are moved. Empty = the Mac's Trash (~/.Trash), or
+  # output/trash/ on a computer without one.
+  trash_folder: ""
+
+# The dashboard's Health page and warning banner (src/dashboard/health.py).
+health:
+  # Warn when free disk space falls below this many GB (recording stops at 10).
+  low_disk_warn_gb: 25
+  # Warn when the supervisor has not reported for this many seconds.
+  supervisor_stale_seconds: 180
+  # Warn when the newest daily backup is older than this many hours.
+  backup_stale_hours: 36
+  # Warn this many days before a token that cannot renew itself expires.
+  token_warn_days: 7
+
+# Account health monitor (src/analytics/account_health.py): once a day, official APIs only.
+# A finding (post removed, copyright rejection, restriction, sudden reach drop) pauses that
+# channel's posting until you press "Resume posting" on the Health page.
+account_health:
+  # false = skip the daily check (nothing is ever paused by it then).
+  enabled: true
+  # Reach check: compare the newest this-many posts...
+  reach_recent_posts: 5
+  # ...with up to this many posts before them...
+  reach_baseline_posts: 20
+  # ...but only when at least this many earlier posts exist (fewer = "not enough data").
+  reach_min_baseline: 8
+  # A drop = the newest posts' usual early views are below this share of the earlier ones' (0.3 = 30%).
+  reach_drop_share: 0.3
+  # Each post is measured by the first statistics reading taken this many hours after posting,
+  # so new and old posts are compared at the same age.
+  reach_measure_after_hours: 36

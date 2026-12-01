@@ -10,9 +10,7 @@
 
 import json
 import os
-import tempfile
 
-import pytest
 
 from src.video.scene_planner import (
     _split_into_segments,
@@ -111,6 +109,7 @@ class TestPlanScenes:
         }
 
     def _make_script_content(self):
+        """Return a short script with the usual spoken sections."""
         return (
             "## Hook\nBig news today in Washington.\n"
             "## Story\nThe president signed a major bill.\n"

@@ -1,0 +1,204 @@
+{
+ "sample": true,
+ "channel": "sample",
+ "note": "SAMPLE DATA. Every decision, title, score and judge answer in this file is made up. It exists only so `python -m src.clips.taste_test run --sample` and the tests can show how the frozen taste test works. The real locked set is frozen_set.json (made by `python -m src.clips.taste_test freeze`).",
+ "frozen_at": "2026-01-31T00:00:00+00:00",
+ "decisions": [
+  {
+   "video_id": 900001,
+   "decision": "approved",
+   "reasons": [],
+   "title": "SAMPLE clip 1 (not a real video)",
+   "streamer": "sample_streamer",
+   "decided_at": "2026-01-01T12:00:00+00:00",
+   "sample_probability": 0.86,
+   "sample_highlight": 78,
+   "sample_qa": 96
+  },
+  {
+   "video_id": 900002,
+   "decision": "approved",
+   "reasons": [],
+   "title": "SAMPLE clip 2 (not a real video)",
+   "streamer": "sample_streamer",
+   "decided_at": "2026-01-02T12:00:00+00:00",
+   "sample_probability": 0.91,
+   "sample_highlight": 74,
+   "sample_qa": 100
+  },
+  {
+   "video_id": 900003,
+   "decision": "approved",
+   "reasons": [],
+   "title": "SAMPLE clip 3 (not a real video)",
+   "streamer": "sample_streamer",
+   "decided_at": "2026-01-03T12:00:00+00:00",
+   "sample_probability": 0.72,
+   "sample_highlight": 66,
+   "sample_qa": 95
+  },
+  {
+   "video_id": 900004,
+   "decision": "approved",
+   "reasons": [],
+   "title": "SAMPLE clip 4 (not a real video)",
+   "streamer": "sample_streamer",
+   "decided_at": "2026-01-04T12:00:00+00:00",
+   "sample_probability": 0.44,
+   "sample_highlight": 61,
+   "sample_qa": 91
+  },
+  {
+   "video_id": 900005,
+   "decision": "approved",
+   "reasons": [],
+   "title": "SAMPLE clip 5 (not a real video)",
+   "streamer": "sample_streamer",
+   "decided_at": "2026-01-05T12:00:00+00:00",
+   "sample_probability": 0.83,
+   "sample_highlight": 70,
+   "sample_qa": 100
+  },
+  {
+   "video_id": 900006,
+   "decision": "approved_with_edits",
+   "reasons": [],
+   "title": "SAMPLE clip 6 (not a real video)",
+   "streamer": "sample_streamer",
+   "decided_at": "2026-01-06T12:00:00+00:00",
+   "sample_probability": 0.58,
+   "sample_highlight": 69,
+   "sample_qa": 87
+  },
+  {
+   "video_id": 900007,
+   "decision": "rejected",
+   "reasons": [
+    "boring"
+   ],
+   "title": "SAMPLE clip 7 (not a real video)",
+   "streamer": "sample_streamer",
+   "decided_at": "2026-01-07T12:00:00+00:00",
+   "sample_probability": 0.12,
+   "sample_highlight": 64,
+   "sample_qa": 96
+  },
+  {
+   "video_id": 900008,
+   "decision": "rejected",
+   "reasons": [
+    "boring"
+   ],
+   "title": "SAMPLE clip 8 (not a real video)",
+   "streamer": "sample_streamer",
+   "decided_at": "2026-01-08T12:00:00+00:00",
+   "sample_probability": 0.2,
+   "sample_highlight": 58,
+   "sample_qa": 91
+  },
+  {
+   "video_id": 900009,
+   "decision": "rejected",
+   "reasons": [
+    "boring"
+   ],
+   "title": "SAMPLE clip 9 (not a real video)",
+   "streamer": "sample_streamer",
+   "decided_at": "2026-01-09T12:00:00+00:00",
+   "sample_probability": 0.81,
+   "sample_highlight": 72,
+   "sample_qa": 100
+  },
+  {
+   "video_id": 900010,
+   "decision": "rejected",
+   "reasons": [
+    "boring"
+   ],
+   "title": "SAMPLE clip 10 (not a real video)",
+   "streamer": "sample_streamer",
+   "decided_at": "2026-01-10T12:00:00+00:00",
+   "sample_probability": 0.33,
+   "sample_highlight": 66,
+   "sample_qa": 87
+  },
+  {
+   "video_id": 900011,
+   "decision": "rejected",
+   "reasons": [
+    "boring"
+   ],
+   "title": "SAMPLE clip 11 (not a real video)",
+   "streamer": "sample_streamer",
+   "decided_at": "2026-01-11T12:00:00+00:00",
+   "sample_probability": 0.08,
+   "sample_highlight": 59,
+   "sample_qa": 95
+  },
+  {
+   "video_id": 900012,
+   "decision": "rejected",
+   "reasons": [
+    "boring"
+   ],
+   "title": "SAMPLE clip 12 (not a real video)",
+   "streamer": "sample_streamer",
+   "decided_at": "2026-01-12T12:00:00+00:00",
+   "sample_probability": 0.27,
+   "sample_highlight": 63,
+   "sample_qa": 100
+  },
+  {
+   "video_id": 900013,
+   "decision": "rejected",
+   "reasons": [
+    "boring"
+   ],
+   "title": "SAMPLE clip 13 (not a real video)",
+   "streamer": "sample_streamer",
+   "decided_at": "2026-01-13T12:00:00+00:00",
+   "sample_probability": 0.15,
+   "sample_highlight": 57,
+   "sample_qa": 91
+  },
+  {
+   "video_id": 900014,
+   "decision": "rejected",
+   "reasons": [
+    "boring"
+   ],
+   "title": "SAMPLE clip 14 (not a real video)",
+   "streamer": "sample_streamer",
+   "decided_at": "2026-01-14T12:00:00+00:00",
+   "sample_probability": 0.41,
+   "sample_highlight": 68,
+   "sample_qa": 96
+  },
+  {
+   "video_id": 900015,
+   "decision": "rejected",
+   "reasons": [
+    "boring"
+   ],
+   "title": "SAMPLE clip 15 (not a real video)",
+   "streamer": "sample_streamer",
+   "decided_at": "2026-01-15T12:00:00+00:00",
+   "sample_probability": 0.22,
+   "sample_highlight": 60,
+   "sample_qa": 82
+  },
+  {
+   "video_id": 900016,
+   "decision": "rejected",
+   "reasons": [
+    "boring"
+   ],
+   "title": "SAMPLE clip 16 (not a real video)",
+   "streamer": "sample_streamer",
+   "decided_at": "2026-01-16T12:00:00+00:00",
+   "sample_probability": 0.05,
+   "sample_highlight": 62,
+   "sample_qa": 95
+  }
+ ]
+}

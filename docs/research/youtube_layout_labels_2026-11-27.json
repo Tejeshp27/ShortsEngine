@@ -1,0 +1,16 @@
+{
+  "method": "Claude labelled by eye the covers (maxres thumbnails, whole 9:16 frame) of each streamer's 18 most-viewed Shorts in docs/research/youtube_channels_2026-11-20.json.gz (at most 3 per channel). F = full-frame (picture fills the screen, big face); S = stacked split (two pictures filling the screen, face on top); H = one horizontal picture shown whole on blur/black fill; M = meme/list edit.",
+  "counts": {
+    "jasontheween": {"F": 9, "S": 5, "H": 2, "M": 2, "views": "2.2M-9.7M"},
+    "kaicenat": {"F": 12, "S": 6, "H": 0, "M": 0, "views": "17M-90M"},
+    "adinross": {"F": 10, "S": 4, "H": 3, "M": 1, "views": "0.8M-18M"},
+    "stableronaldo": {"F": 9, "S": 4, "H": 2, "M": 3, "views": "2.6M-36M"},
+    "lacy": {"F": 13, "S": 3, "H": 1, "M": 0, "views": "2.9M-22M"},
+    "marlon": {"F": 10, "S": 4, "H": 1, "M": 3, "views": "2.1M-19M"},
+    "ishowspeed": {"F": 15, "S": 2, "H": 1, "M": 0, "views": "21M-151M"},
+    "adapt": {"F": 12, "S": 2, "H": 1, "M": 3, "views": "1M-11M"},
+    "ddg": {"F": 11, "S": 4, "H": 1, "M": 1, "views": "34K-4.4M"},
+    "notquitelikedub": {"F": 10, "S": 1, "H": 1, "M": 0, "views": "3K-2.7M"}
+  },
+  "total": {"F": 111, "S": 35, "H": 13, "M": 13}
+}

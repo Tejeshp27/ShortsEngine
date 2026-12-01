@@ -1,0 +1,48 @@
+{# templates/post_panel.html — the "Public posts" panel shared by video_detail.html and clip_detail.html:
+   Post now (approved videos), the final caption, recording a post made by hand, and the upload history. #}
+<div class="section-heading">
+<h2>Public posts</h2>
+</div>
+<section class="panel">
+{% if video.status == 'approved' and has_video_file and destinations %}<h3>Post now</h3>
+<p class="note">Posts to: {{ destinations|join(', ') }}. Instagram and Facebook Reels go public immediately; TikTok lands in your TikTok inbox for you to post; YouTube uses the channel's configured privacy setting. Platforms that already succeeded are skipped.</p>
+<form method="post" action="/video/{{ video.id }}/publish">
+<input type="hidden" name="form_token" value="{{ form_token }}">
+<input type="hidden" name="submission_id" value="{{ submission_id }}">
+<label class="checkbox">
+<input type="checkbox" name="confirmed" value="true"> I understand this video will be posted publicly.</label>
+<label class="checkbox">
+<input type="checkbox" name="dry_run" value="true"> Dry run — show where it would post, send nothing</label>
+<button class="btn btn-primary">Post now</button>
+</form>{% endif %}
+{% if post_caption %}<h3>Final caption</h3>
+<p class="note">{% if clip %}Used as the YouTube description. {% endif %}{% if 'tiktok' in destinations %}TikTok drafts arrive without a caption (the API has no caption field for drafts), so copy this into the TikTok app before posting.{% endif %}</p>
+<textarea readonly rows="7" aria-label="Final caption">{{ post_caption }}</textarea>{% endif %}
+<p class="note">Record a post after you publish it in the platform app. A TikTok inbox upload is not a public post. These IDs let the daily collector find the video's statistics.</p>
+{% for post in public_posts %}<p>{{ platform_names[post.platform] }} · {% if post.platform == 'youtube' %}<a href="https://www.youtube.com/watch?v={{ post.post_id|urlencode }}" target="_blank" rel="noopener noreferrer">Watch published video ↗</a>{% else %}{{ post.post_id }}{% endif %} <span class="badge">Confirmed public</span>
+</p>{% endfor %}
+{% if video.status in ['approved', 'posted'] %}<details>
+<summary>Record an already-published post</summary>
+<form method="post" action="/video/{{ video.id }}/published">
+<input type="hidden" name="form_token" value="{{ form_token }}">
+<div class="form-row">
+<div class="form-group">
+<label for="post-platform">Platform</label>
+<select id="post-platform" name="platform">
+<option value="tiktok">TikTok</option>
+<option value="instagram">Instagram</option>
+<option value="youtube">YouTube</option>
+</select>
+</div>
+<div class="form-group">
+<label for="post-id">Public video / media ID</label>
+<input id="post-id" name="post_id" required>
+</div>
+</div>
+<label class="checkbox">
+<input type="checkbox" name="confirmed" value="true" required> I have already published this video and checked this post ID.</label>
+<button class="btn">Save public post ID</button>
+</form>
+</details>{% else %}<p class="muted">Approve this video before recording a public post.</p>{% endif %}
+{% if deliveries %}<details>
+<summary>Upload history</summary>{% for delivery in deliveries %}<p class="meta">{{ platform_names.get(delivery.platform, delivery.platform) }} · {{ delivery.status }} · {{ delivery.post_id or 'No returned ID' }}{% if delivery.platform == 'youtube' and delivery.status == 'succeeded' %} · <a href="https://www.youtube.com/watch?v={{ delivery.post_id|urlencode }}" target="_blank" rel="noopener noreferrer">Open upload ↗</a>{% endif %}</p>{% endfor %}</details>{% endif %}</section>

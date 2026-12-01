@@ -43,6 +43,8 @@ from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
 from src.analytics.collector import get_metrics_summary
+from src.generation.llm import read_out_of_credits
+from src.dashboard.accounts import ACCOUNT_PLATFORMS, account_platforms_for
 from src.dashboard.auth import (
     check_form_token,
     get_logged_in_user,
@@ -56,12 +58,12 @@ from src.dashboard.auth import (
 from src.storage.database import create_tables
 from src.storage.queries import (
     approve_video,
-    get_all_videos,
     get_video_by_id,
     get_videos_by_status,
     reject_video,
 )
 from src.storage.users import count_users
+from src.publishing.scheduler import PLATFORM_NAMES
 
 
 # The dashboard's own folder, so templates and the stylesheet are found
@@ -88,6 +90,53 @@ VIDEO_STATUSES = ["drafted", "approved", "posted", "failed"]
 # engine for FastAPI, and it escapes text automatically, so a story
 # title containing HTML is shown as plain text instead of being run.
 templates = Jinja2Templates(directory=TEMPLATES_FOLDER)
+# Platform lists every page may use, so templates never hard-code them.
+templates.env.globals["account_platforms"] = ACCOUNT_PLATFORMS
+templates.env.globals["account_platforms_for"] = account_platforms_for
+templates.env.globals["platform_names"] = PLATFORM_NAMES
+# Every page checks this so an empty Anthropic balance is shown at once.
+templates.env.globals["credit_alert"] = read_out_of_credits
+
+
+def review_reason_config():
+    """Return the reject reasons and edit kinds for the review form (config/review_reasons.yaml)."""
+    from src.clips.reviews import load_reason_config
+    return load_reason_config()
+
+
+def pending_review_edits(video_id):
+    """Return the in-app changes made to a video since its last review decision."""
+    from src.clips.reviews import pending_edits
+    return pending_edits(video_id)
+
+
+def autopilot_alert_list():
+    """Return tripped autopilot kill switches for the banner on every page."""
+    from src.dashboard.acceptance_routes import autopilot_alerts
+    try:
+        return autopilot_alerts()
+    except Exception:
+        return []   # a banner must never break a page
+
+
+templates.env.globals["autopilot_alerts"] = autopilot_alert_list
+
+
+def health_banner_alerts():
+    """
+    Give the health warnings for the banner on every page (see src/dashboard/health.py).
+
+    Returns:
+        list[dict]: Checks that need a look ({"name", "status", "summary", "detail"});
+                    [] when everything is fine.
+    """
+    from src.dashboard.health import banner_alerts
+    return banner_alerts()
+
+
+templates.env.globals["health_alerts"] = health_banner_alerts
+templates.env.globals["review_reason_config"] = review_reason_config
+templates.env.globals["pending_review_edits"] = pending_review_edits
 
 # A router collects the page functions below. create_app() attaches
 # them to the app.
@@ -99,9 +148,10 @@ async def app_lifespan(app):
     """
     Run start-up and shut-down work for the dashboard.
 
-    On start-up, a background thread begins collecting daily follower
-    and view statistics (unless DASHBOARD_AUTO_COLLECT=false). On
-    shut-down, the thread is told to stop.
+    On start-up, one background thread begins collecting daily follower
+    and view statistics (unless DASHBOARD_AUTO_COLLECT=false) and another
+    checks channel posting schedules (unless DASHBOARD_AUTO_PUBLISH=false).
+    On shut-down, both threads are told to stop.
 
     FastAPI requires this "lifespan" pattern: everything before "yield"
     runs at start-up, everything after it runs at shut-down. The
@@ -111,9 +161,17 @@ async def app_lifespan(app):
         app (FastAPI): The app (FastAPI passes it in; not used here).
     """
     from src.analytics.accounts import daily_collection_loop
+    from src.publishing.scheduler import publishing_loop
+    from src.clips.automation import automation_loop
     stopped = threading.Event()
+    if os.getenv("DASHBOARD_AUTO_CLIPS", "true").lower() == "true":
+        threading.Thread(target=automation_loop, args=(stopped,), daemon=True).start()
     if os.getenv("DASHBOARD_AUTO_COLLECT", "true").lower() == "true":
         thread = threading.Thread(target=daily_collection_loop, args=(stopped,), daemon=True)
+        thread.start()
+    # Scheduled posting only does anything for channels with a schedule: block.
+    if os.getenv("DASHBOARD_AUTO_PUBLISH", "true").lower() == "true":
+        thread = threading.Thread(target=publishing_loop, args=(stopped,), daemon=True)
         thread.start()
     try:
         yield
@@ -485,6 +543,25 @@ def videos_page(request: Request, status: str = "drafted"):
     })
 
 
+def posting_destinations(channel):
+    """
+    List the platforms an approved video of this channel would be posted to.
+
+    Args:
+        channel (str): The channel, e.g. "news".
+
+    Returns:
+        list[str]: For example ["tiktok", "instagram", "facebook"]. Empty if
+                   the channel's settings can't be read.
+    """
+    from src.dashboard.settings import channel_config
+    from src.publishing.scheduler import channel_platforms
+    try:
+        return channel_platforms(channel_config(channel))
+    except ValueError:
+        return []
+
+
 def publishing_history(video_id):
     """
     Get a video's confirmed public posts and its upload attempts.
@@ -531,13 +608,239 @@ def render_estimates(channel):
     return free_voice, channel_voice
 
 
+def clip_review_details(video):
+    """
+    Get what the review page needs for a video made from a stream clip.
+
+    Args:
+        video (dict): The video row.
+
+    Returns:
+        tuple: (clip row or None, longest allowed moment in seconds or None).
+    """
+    from src.clips.settings import load_clip_settings
+    from src.clips.store import get_clip_for_video
+    from src.dashboard.settings import channel_config
+
+    clip = get_clip_for_video(video["id"])
+    if clip is None:
+        return None, None
+    try:
+        settings = load_clip_settings(channel_config(video["channel"]))
+    except ValueError:
+        return clip, None
+    return clip, settings.clips.moment_max_seconds
+
+
+def caption_to_paste(video, clip):
+    """
+    Write the caption you paste in the TikTok app (drafts carry no caption).
+
+    Args:
+        video (dict): The video row.
+        clip (dict or None): Its clip row, if it was made from a stream clip.
+
+    Returns:
+        str: The caption, or "" if the channel's settings can't be read.
+    """
+    from src.dashboard.settings import channel_config
+    try:
+        config = channel_config(video["channel"])
+    except ValueError:
+        return ""
+    if clip is not None:
+        from src.clips.metadata import publishing_caption
+        return publishing_caption(clip, video["story_title"],
+                                  config.get("publishing", {}).get("hashtags", []))
+    from src.publishing.tiktok import build_caption
+    return build_caption(video["story_title"], video["story_url"], config)
+
+
+def review_queue_position(video):
+    """
+    Find where a video sits among the videos that share its status and channel.
+
+    The order is the review queue's own (newest first), so "Next" on the clip
+    page opens the row under this one in the queue.
+
+    Args:
+        video (dict): The video row.
+
+    Returns:
+        dict: {"position": 3, "total": 50, "previous_id": 181 or None, "next_id": 179 or None};
+              position is 0 when the video is not in that list.
+
+    Example:
+        Drafts 180, 179, 178 (newest first): for 179 → position 2 of 3,
+        previous_id 180, next_id 178.
+    """
+    ids = []
+    for row in get_videos_by_status(video["status"], video["channel"]):
+        ids.append(row["id"])
+    place = {"position": 0, "total": len(ids), "previous_id": None, "next_id": None}
+    if video["id"] not in ids:
+        return place
+    index = ids.index(video["id"])
+    place["position"] = index + 1
+    if index > 0:
+        place["previous_id"] = ids[index - 1]
+    if index < len(ids) - 1:
+        place["next_id"] = ids[index + 1]
+    return place
+
+
+def active_job_for(video_id):
+    """
+    Find a job that is still working on a video (for example a re-cut).
+
+    Args:
+        video_id (int): The video.
+
+    Returns:
+        str or None: The job's ID, or None when nothing is running.
+    """
+    from src.storage.database import get_connection
+    connection = get_connection()
+    try:
+        row = connection.execute(
+            "SELECT id FROM jobs WHERE video_id = ? AND status IN ('queued', 'running') LIMIT 1", (video_id,)
+        ).fetchone()
+    finally:
+        connection.close()
+    if row is None:
+        return None
+    return row["id"]
+
+
+# What the clip page says after a decision moved you on to the next clip.
+SAVED_MESSAGES = {
+    "approved": "Saved: you approved the last clip. This is the next one.",
+    "approved_with_edits": "Saved: you approved the last clip with edits. This is the next one.",
+    "rejected": "Saved: you rejected the last clip. This is the next one.",
+}
+
+
+def post_text_checks(video, clip):
+    """
+    Check a clip's post text against the rules of every platform it goes to.
+
+    Args:
+        video (dict): The video row.
+        clip (dict): Its clips row.
+
+    Returns:
+        list[dict]: One entry per platform with "platform", "errors" and "warnings"
+                    (see src/clips/post_text.py); [] when the settings cannot be read.
+    """
+    from src.clips.post_text import post_text_report
+    from src.dashboard.settings import channel_config
+
+    try:
+        config = channel_config(video["channel"])
+        return post_text_report(dict(video), dict(clip), config, clip_posting_destinations(video))
+    except ValueError:
+        return []
+
+
+def player_time_offset(clip, edit):
+    """
+    Work out how the video player's clock lines up with the saved footage's clock.
+
+    The time boxes on the clip page count seconds in the SAVED FOOTAGE (the clip row's
+    start_seconds / end_seconds). The decision log's times can count from the start of the
+    whole recording instead: the footage is cut down to a short excerpt after the first
+    render, and the log is not rewritten. So the log is only used for how much quiet was
+    trimmed off the start, which is the same on both clocks.
+
+    Args:
+        clip (dict): The clips row.
+        edit (dict): The "edit" part of the clip's decision log.
+
+    Returns:
+        float or None: Seconds to add to the player's time to get the time in the saved
+                       footage. None when pauses were cut out of the clip (the two clocks
+                       then do not run side by side) or the times are not known.
+
+    Example:
+        The clip starts at 30.5 s of the saved footage and 1.5 s of quiet was trimmed:
+        the player's 0:00 is 32.0 s of the footage, so this returns 32.0.
+    """
+    if edit.get("cuts") != 0 or edit.get("final_start") is None or clip.get("start_seconds") is None:
+        return None
+    chosen_start = edit.get("chosen_start")
+    if chosen_start is None:
+        chosen_start = edit["final_start"]
+    trimmed_from_start = edit["final_start"] - chosen_start
+    return round(clip["start_seconds"] + trimmed_from_start, 2)
+
+
+def clip_page_values(request, video, clip, clip_decision):
+    """
+    Work out the extra values only the clip review page (clip_detail.html) shows.
+
+    Args:
+        request (Request): The browser request (?saved=... after a decision).
+        video (dict): The video row.
+        clip (dict): Its clips row.
+        clip_decision (dict): The clip's decision log (decision_json).
+
+    Returns:
+        dict: "queue" (position, previous/next), "saved_message", "active_job_id",
+              "on_screen_text", "clip_seconds" (finished length or None),
+              "title_ideas" (other titles the title step considered),
+              "player_offset": seconds to add to the player's time to get the time
+              in the saved footage, or None when pauses were cut out of the clip
+              (then the two clocks do not run side by side), and
+              "safety": the content safety filter's record ({} = never checked) and
+              "same_moment": other live videos that show the same moment.
+    """
+    from src.clips.duplicates import similar_videos
+    from src.clips.maker import on_screen_text
+
+    edit = clip_decision.get("edit") or {}
+    player_offset = player_time_offset(clip, edit)
+    ideas = []
+    for idea in (clip_decision.get("titles") or {}).get("title_candidates", {}).get("youtube", []):
+        text = str(idea.get("text") or "").strip()
+        if text and text != video["story_title"] and text not in ideas and len(ideas) < 4:
+            ideas.append(text)
+    return {
+        "queue": review_queue_position(video),
+        "saved_message": SAVED_MESSAGES.get(request.query_params.get("saved", ""), ""),
+        "active_job_id": active_job_for(video["id"]),
+        "on_screen_text": on_screen_text(clip),
+        "clip_seconds": edit.get("final_seconds"),
+        "title_ideas": ideas,
+        "player_offset": player_offset,
+        # The content safety filter's four checks (src/clips/safety.py); {} = never checked.
+        "safety": clip_decision.get("safety") or {},
+        # Other waiting/approved/posted videos of the same moment (src/clips/duplicates.py).
+        "same_moment": similar_videos(video["id"]),
+        # The title/caption checked against each platform's rules (src/clips/post_text.py).
+        "post_text_checks": post_text_checks(video, clip),
+    }
+
+
+# Layouts the owner can choose when re-cutting a clip (value, label shown).
+LAYOUT_CHOICES = [
+    ("auto", "Detect automatically (recommended)"),
+    ("split", "Split: facecam on top, the whole stream below"),
+    ("fit", "Fit: the whole picture (camera only / IRL)"),
+    ("full", "Full: the whole picture (gameplay, no webcam)"),
+    ("face_crop", "Face crop: tall crop around the face (CUTS the sides)"),
+]
+
+
 @router.get("/video/{video_id}")
 def video_detail(request: Request, video_id: int):
     """Show everything about one video so it can be reviewed.
 
     The page has the video player, the script, the source link, the
     approve/reject buttons, cost estimates for rendering and the history
-    of uploads and public posts.
+    of uploads and public posts. A video made from a stream clip gets its
+    own page (clip_detail.html): previous/next clip, the decision next to
+    the player, and forms to change the title, caption, timing, on-screen
+    text and layout.
 
     Inputs:
         request: the incoming browser request.
@@ -547,7 +850,8 @@ def video_detail(request: Request, video_id: int):
     Returns:
         The rendered video page, or a "not found" error (404).
     """
-    from src.dashboard.media import relative_video
+    from src.clips.decisions import clip_value_added
+    from src.dashboard.media import layout_sheet, relative_video
 
     video = get_video_by_id(video_id)
     if not video:
@@ -555,30 +859,71 @@ def video_detail(request: Request, video_id: int):
 
     relative = relative_video(video["video_path"])
     public_posts, deliveries = publishing_history(video_id)
-    render_estimate, channel_estimate = render_estimates(video["channel"])
+    clip, clip_max_seconds = clip_review_details(video)
+    render_estimate, channel_estimate = None, None
+    if clip is None:
+        # Clip videos are re-cut (free) instead of re-rendered with a voice.
+        render_estimate, channel_estimate = render_estimates(video["channel"])
 
-    return render_page(request, "video_detail.html", {
+    clip_decision = json.loads(clip.get("decision_json", "{}") or "{}") if clip else {}
+    template = "video_detail.html"
+    extras = {}
+    if clip:
+        template = "clip_detail.html"
+        extras = clip_page_values(request, video, clip, clip_decision)
+
+    return render_page(request, template, dict({
         "video": video,
         "source_url": safe_web_link(video["story_url"]),
         "script_text": read_text_file(video["script_path"]),
         "has_video_file": bool(relative),
         "relative": relative,
+        "has_layout_sheet": bool(relative) and layout_sheet(video["video_path"]) is not None,
         "public_posts": public_posts,
         "deliveries": deliveries,
         "submission_id": secrets.token_urlsafe(24),
         "render_estimate": render_estimate,
         "channel_estimate": channel_estimate,
         "visual_plan": load_visual_plan(video["script_path"]),
-    })
+        "destinations": clip_posting_destinations(video),
+        "clip": clip,
+        "clip_metadata": json.loads(clip.get("metadata_json", "{}") or "{}") if clip else {},
+        "clip_quality": json.loads(clip.get("quality_json", "{}") or "{}") if clip else {},
+        "clip_decision": clip_decision,
+        "clip_value_added": clip_value_added(clip) if clip else [],
+        "layout_choices": LAYOUT_CHOICES,
+        "clip_max_seconds": clip_max_seconds,
+        "post_caption": caption_to_paste(video, clip),
+    }, **extras))
+
+
+def clip_posting_destinations(video):
+    """
+    Read channel defaults and a clip's destination choices; return platform names for the review page.
+
+    Args:
+        video: The finished video's database row, including its ID and channel.
+
+    Returns:
+        The platform names shown on the review page.
+    """
+    from src.dashboard.settings import channel_config
+    from src.publishing.scheduler import video_platforms
+    try:
+        return video_platforms(video, channel_config(video["channel"]))
+    except ValueError:
+        return []
 
 
 @router.post("/video/{video_id}/approve")
 def approve(request: Request, video_id: int, notes: str = Form(default=""),
             form_token: str = Form(default="")):
-    """Approve a video and go back to the review queue.
+    """Approve a video (the queue's quick button) and go back to the review queue.
 
     A drafted video can be approved, and so can one that was rejected
-    earlier (a change of mind). Approving never publishes anything.
+    earlier (a change of mind). Approving never publishes anything. The
+    decision is saved for the Acceptance page; edits made in the app since
+    the last review make it "approved with edits" automatically.
 
     Inputs:
         request: the incoming browser request.
@@ -591,39 +936,98 @@ def approve(request: Request, video_id: int, notes: str = Form(default=""),
         does not exist, is being rendered, or could not be changed.
     """
     require_form_token(request, form_token)
-    if not get_video_by_id(video_id):
-        raise HTTPException(status_code=404, detail="Video not found")
-    ensure_review_available(video_id)
-    # approve_video() reports False if the video could not be changed
-    # (for example a job started in the meantime). Say so instead of
-    # silently returning to the queue.
-    if not approve_video(video_id, notes=notes):
-        raise ValueError("This video could not be approved. Reload it and check its status.")
+    save_review(video_id, "approved", [], notes, [])
     return RedirectResponse(url="/videos", status_code=303)
 
 
 @router.post("/video/{video_id}/reject")
 def reject(request: Request, video_id: int, notes: str = Form(default=""),
-           form_token: str = Form(default="")):
-    """Reject a video and go back to the review queue.
+           reasons: list[str] = Form(default=[]), form_token: str = Form(default="")):
+    """Reject a video (at least one reason ticked) and go back to the review queue.
 
     Inputs:
         request: the incoming browser request.
         video_id: the video's number in the database.
-        notes: optional review notes, for example why it was rejected.
+        notes: optional review notes.
+        reasons: the ticked reject reasons (config/review_reasons.yaml).
         form_token: the secret token that proves the form came from our page.
 
     Returns:
-        A redirect to the review queue. Shows an error instead if the video
-        does not exist, is being rendered, or could not be changed.
+        A redirect to the review queue. Shows an error instead if no reason was
+        ticked, the video does not exist, is being rendered, or could not be changed.
     """
     require_form_token(request, form_token)
+    save_review(video_id, "rejected", reasons, notes, [])
+    return RedirectResponse(url="/videos", status_code=303)
+
+
+@router.post("/video/{video_id}/decide")
+def decide(request: Request, video_id: int, decision: str = Form(...), notes: str = Form(default=""),
+           reasons: list[str] = Form(default=[]), edit_kinds: list[str] = Form(default=[]),
+           form_token: str = Form(default="")):
+    """Save a decision from the video page's review form: approve, approve with edits or reject.
+
+    Inputs:
+        request: the incoming browser request.
+        video_id: the video's number in the database.
+        decision: "approved", "approved_with_edits" or "rejected" (the button pressed).
+        notes: optional short note.
+        reasons: ticked reject reasons (required for a rejection).
+        edit_kinds: kinds of change made outside the app (for "approved with edits").
+        form_token: the secret token that proves the form came from our page.
+
+    Returns:
+        A redirect to the next video waiting for review (so a whole queue can be
+        reviewed without going back to the list), or to the review queue when
+        this was the last one or the video was not waiting for review.
+    """
+    require_form_token(request, form_token)
+    # Looked up BEFORE saving: afterwards this video has left the queue.
+    video = get_video_by_id(video_id)
+    next_id = None
+    if video and video["status"] == "drafted":
+        place = review_queue_position(video)
+        next_id = place["next_id"] or place["previous_id"]
+    save_review(video_id, decision, reasons, notes, edit_kinds)
+    if next_id is not None:
+        return RedirectResponse(url=f"/video/{next_id}?saved={decision}", status_code=303)
+    return RedirectResponse(url="/videos", status_code=303)
+
+
+def save_review(video_id, decision, reasons, notes, edit_kinds):
+    """
+    Check a review decision, change the video's status and save the decision.
+
+    The decision is checked BEFORE the status changes, so a missing reason never
+    leaves a half-saved review.
+
+    Args:
+        video_id (int): The video.
+        decision (str): "approved", "approved_with_edits" or "rejected".
+        reasons (list[str]): Reject reason codes.
+        notes (str): Optional note (also kept as the video's review notes).
+        edit_kinds (list[str]): Kinds of change made outside the app.
+
+    Raises:
+        HTTPException: 404 when the video does not exist.
+        ValueError: A bad decision/reason, or the video cannot be reviewed now.
+    """
+    from src.clips.reviews import check_decision, record_decision
+
     if not get_video_by_id(video_id):
         raise HTTPException(status_code=404, detail="Video not found")
+    check_decision(decision, reasons, edit_kinds)
     ensure_review_available(video_id)
-    if not reject_video(video_id, notes=notes):
-        raise ValueError("This video could not be rejected. Reload it and check its status.")
-    return RedirectResponse(url="/videos", status_code=303)
+    if decision == "rejected":
+        changed = reject_video(video_id, notes=notes)
+    else:
+        changed = approve_video(video_id, notes=notes)
+    # approve_video()/reject_video() report False if the video could not be
+    # changed (for example a job started in the meantime). Say so instead of
+    # silently returning to the queue.
+    if not changed:
+        raise ValueError("This video could not be changed. Reload it and check its status.")
+    record_decision(video_id, decision, reasons, notes, edit_kinds)
 
 
 def ensure_review_available(video_id):
@@ -663,6 +1067,7 @@ def analytics_page(request: Request, channel: str = None):
     Add ?channel=news to the address to show one channel only.
     """
     summary = get_metrics_summary(channel=channel)
+    posting_times = posting_time_reports(channel)
 
     # The longest bar belongs to the video with the most views; the
     # others are drawn in proportion to it.
@@ -685,7 +1090,32 @@ def analytics_page(request: Request, channel: str = None):
             "date": (item["created_at"] or "")[:10],
         })
 
-    return render_page(request, "analytics.html", {"rows": rows})
+    return render_page(request, "analytics.html", {"rows": rows, "posting_times": posting_times})
+
+
+def posting_time_reports(channel=None):
+    """
+    Build the posting-time suggestions for the Analytics page (src/analytics/posting_times.py).
+
+    Args:
+        channel (str or None): Only this channel; None = every channel that has a schedule.
+
+    Returns:
+        list[dict]: One report per channel; channels whose settings cannot be read are skipped.
+                    These are suggestions only: nothing here changes a setting.
+    """
+    from src.analytics.posting_times import suggest
+    from src.dashboard.settings import channel_config, list_channels
+
+    reports = []
+    for item in list_channels():
+        if channel and item["key"] != channel:
+            continue
+        try:
+            reports.append(suggest(item["key"], channel_config(item["key"])))
+        except (ValueError, KeyError):
+            continue
+    return reports
 
 
 # ---------------------------------------------------------------------------
@@ -749,6 +1179,14 @@ def create_app():
     app.include_router(router)
     from src.dashboard.routes import router as control_router
     app.include_router(control_router)
+    from src.dashboard.clip_routes import router as clip_router
+    app.include_router(clip_router)
+    from src.dashboard.acceptance_routes import router as acceptance_router
+    app.include_router(acceptance_router)
+    from src.dashboard.health_routes import router as health_router
+    app.include_router(health_router)
+    from src.dashboard.review_routes import router as review_router
+    app.include_router(review_router)
     app.add_exception_handler(ValueError, input_error_page)
     app.add_exception_handler(sqlite3.IntegrityError, database_conflict_page)
     return app
@@ -817,7 +1255,8 @@ def main():
 
     host = os.getenv("DASHBOARD_HOST", "127.0.0.1")
     port = int(os.getenv("DASHBOARD_PORT", "8000"))
-    uvicorn.run(app, host=host, port=port)
+    # OAuth callback query strings contain one-use login codes; keep them out of access logs.
+    uvicorn.run(app, host=host, port=port, access_log=False)
 
 
 if __name__ == "__main__":

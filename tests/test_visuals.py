@@ -1,22 +1,18 @@
 # =============================================================
 # tests/test_visuals.py — tests for the Smart Visuals modules
 #
-# Covers charts.py, stock.py, and visual_planner.py.
+# Covers charts.py and stock.py.
 # All tests run offline and cost nothing:
 #   - charts.py uses only matplotlib (local, no API)
 #   - stock.py returns None when no PEXELS_API_KEY is set
-#   - visual_planner.py dry_run mode makes no API calls
 # =============================================================
 
 import json
 import os
-import tempfile
 
-import pytest
 
 from src.video.charts import _parse_chart_data, make_chart
 from src.video.stock import _pick_best_photo, _cache_path_for_query, fetch_stock_photo
-from src.video.visual_planner import _split_into_segments, _build_planning_prompt, plan_visuals
 
 
 # ---------------------------------------------------------------------------
@@ -179,7 +175,6 @@ class TestFetchStockPhoto:
         """When PEXELS_API_KEY is set, the function should attempt to fetch
         (we mock urllib so no real network call is made)."""
         import unittest.mock as mock
-        import urllib.request
 
         monkeypatch.setenv("PEXELS_API_KEY", "fake-key-for-test")
 
@@ -197,132 +192,3 @@ class TestFetchStockPhoto:
 
         # Empty photos list → no photo found → None returned.
         assert result is None
-
-
-# ---------------------------------------------------------------------------
-# visual_planner.py
-# ---------------------------------------------------------------------------
-
-class TestSplitIntoSegments:
-    """Tests for _split_into_segments — splits spoken text into chunks."""
-
-    def test_exact_multiple(self):
-        """30 words with size 15 should give exactly 2 segments."""
-        text = " ".join([f"word{i}" for i in range(30)])
-        segments = _split_into_segments(text, words_per_segment=15)
-        assert len(segments) == 2
-
-    def test_remainder_forms_smaller_segment(self):
-        """16 words with size 15 → one full + one single-word segment."""
-        text = " ".join([f"w{i}" for i in range(16)])
-        segments = _split_into_segments(text, words_per_segment=15)
-        assert len(segments) == 2
-        # Second segment should be the leftover single word.
-        assert segments[1] == "w15"
-
-    def test_empty_text_gives_empty_list(self):
-        """Empty input should give an empty list."""
-        segments = _split_into_segments("", words_per_segment=15)
-        assert segments == []
-
-    def test_fewer_words_than_segment_size(self):
-        """Fewer words than segment size → one segment containing all words."""
-        text = "only five words here now"
-        segments = _split_into_segments(text, words_per_segment=15)
-        assert len(segments) == 1
-        assert segments[0] == text
-
-
-class TestBuildPlanningPrompt:
-    """Tests for _build_planning_prompt — builds the AI prompt."""
-
-    def _make_config(self, niche="US politics"):
-        return {"niche": niche}
-
-    def test_prompt_contains_all_segments(self):
-        """Every segment should appear in the returned prompt."""
-        segments = ["First segment text.", "Second segment text."]
-        prompt = _build_planning_prompt(segments, self._make_config())
-        assert "First segment text." in prompt
-        assert "Second segment text." in prompt
-
-    def test_prompt_contains_visual_types(self):
-        """The prompt should list all three visual types."""
-        prompt = _build_planning_prompt(["some text"], self._make_config())
-        assert "stock_photo" in prompt
-        assert "chart" in prompt
-        assert "text_card" in prompt
-
-    def test_prompt_contains_channel_niche(self):
-        """The channel niche should appear in the prompt for context."""
-        prompt = _build_planning_prompt(["text"], self._make_config("cat videos"))
-        assert "cat videos" in prompt
-
-
-class TestPlanVisuals:
-    """Tests for plan_visuals — the main entry point for visual planning."""
-
-    def _write_script(self, tmp_path, content):
-        """Write a minimal script file and return its path."""
-        path = tmp_path / "2026-11-07-test-story.md"
-        path.write_text(content, encoding="utf-8")
-        return str(path)
-
-    def _make_config(self):
-        return {
-            "niche": "US politics",
-            "models": {"ranking": "claude-haiku-4-5"},
-        }
-
-    def test_dry_run_returns_text_cards(self, tmp_path):
-        """In dry-run mode, every segment should use 'text_card'."""
-        script = (
-            "## Hook\nBig news today in Washington.\n"
-            "## Story\nThe president signed a bill.\n"
-            "## Why it matters\nThis affects millions.\n"
-            "## What happens next\nCongress will vote.\n"
-            "## Closing line\nStay informed."
-        )
-        script_path = self._write_script(tmp_path, script)
-        # Pass a mock llm object (not called in dry_run mode).
-        plan = plan_visuals(script_path, self._make_config(), llm=None, dry_run=True)
-        assert len(plan) > 0
-        for item in plan:
-            assert item["visual_type"] == "text_card"
-
-    def test_dry_run_saves_json_file(self, tmp_path):
-        """plan_visuals should save a _visuals.json file next to the script."""
-        script = (
-            "## Hook\nBig news today.\n"
-            "## Story\nSomething important happened.\n"
-            "## Why it matters\nIt affects people.\n"
-            "## What happens next\nMore details to come.\n"
-            "## Closing line\nThat is the story."
-        )
-        script_path = self._write_script(tmp_path, script)
-        plan_visuals(script_path, self._make_config(), llm=None, dry_run=True)
-        expected_json = script_path.replace(".md", "_visuals.json")
-        assert os.path.exists(expected_json)
-
-    def test_dry_run_loads_from_cache(self, tmp_path):
-        """Calling plan_visuals twice should load from the saved JSON on the
-        second call (without hitting the AI again)."""
-        script = (
-            "## Hook\nTest hook.\n"
-            "## Story\nTest story.\n"
-            "## Why it matters\nTest matters.\n"
-            "## What happens next\nTest next.\n"
-            "## Closing line\nTest close."
-        )
-        script_path = self._write_script(tmp_path, script)
-        plan1 = plan_visuals(script_path, self._make_config(), llm=None, dry_run=True)
-        plan2 = plan_visuals(script_path, self._make_config(), llm=None, dry_run=True)
-        # Both calls should return the same plan.
-        assert plan1 == plan2
-
-    def test_empty_script_returns_empty_plan(self, tmp_path):
-        """A script with no spoken sections should return an empty plan."""
-        script = "## Notes for reviewer\nNot spoken."
-        script_path = self._write_script(tmp_path, script)
-        plan = plan_visuals(script_path, self._make_config(), llm=None, dry_run=True)
-        assert plan == []

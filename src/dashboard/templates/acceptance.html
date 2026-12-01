@@ -1,0 +1,111 @@
+{# templates/acceptance.html — how often clips are accepted without edits, and why the rest are rejected (Phase 10). #}
+{% extends "base.html" %}
+{% import "components.html" as ui %}
+{% block title %}Acceptance{% endblock %}
+{% block content %}
+<h1>Acceptance</h1>
+<p class="note">Acceptance rate = clips approved <strong>without edits</strong> ÷ all clips reviewed. "Approved with edits" is not accepted, but its edits teach the system. Goal: 90% (docs/AUTOPILOT_PLAN.md).</p>
+<form method="get" action="/acceptance" class="form-row">
+<div class="form-group">
+<label for="acceptance-channel">Channel</label>
+<select id="acceptance-channel" name="channel">{% for key in channels %}<option value="{{ key }}" {% if key == channel %}selected{% endif %}>{{ key }}</option>{% endfor %}</select>
+</div>
+<div class="form-group">
+<label for="acceptance-since">Decisions from (empty = all time)</label>
+<input id="acceptance-since" name="since" type="date" value="{{ since }}">
+</div>
+<button class="btn">Show</button>
+</form>
+<div class="cards">
+<div class="card">
+<div class="card-label">Acceptance rate</div>
+<div class="card-value">{{ rate_text }}</div>
+<div class="card-detail">approved without edits ÷ reviewed</div>
+</div>
+{{ ui.metric('Reviewed', numbers.reviewed, 'clips with a decision' + (' since ' + since if since else '')) }}
+{{ ui.metric('Accepted', numbers.accepted, 'approved without edits') }}
+{{ ui.metric('With edits', numbers.with_edits, 'approved after changes') }}
+{{ ui.metric('Rejected', numbers.rejected, '') }}
+</div>
+{% if since %}<p class="meta">All time: {{ all_time.accepted }} of {{ all_time.reviewed }} accepted{% if all_time.reviewed %} ({{ '%.0f'|format(all_time.accepted / all_time.reviewed * 100) }}%){% endif %}.</p>{% endif %}
+
+<section class="panel">
+<h2>Why clips are rejected</h2>
+{% if reasons %}
+<div class="table-wrap"><table>
+<thead><tr><th>Reason</th><th>Stage that causes it</th><th>Rejected clips</th><th>Share of rejections</th></tr></thead>
+<tbody>{% for reason in reasons %}<tr><td>{{ reason.label }}</td><td>{{ reason.stage }}</td><td><span class="bar" style="width: {{ reason.bar }}px"></span> {{ reason.count }}</td><td>{{ reason.percent }}</td></tr>{% endfor %}</tbody>
+</table></div>
+<p class="meta">By stage: {% for stage in stages %}{{ stage.stage }} {{ stage.count }}{% if not loop.last %} · {% endif %}{% endfor %}.{% if unknown_reasons %} {{ unknown_reasons }} rejections were imported from before reasons were recorded ("unknown").{% endif %}</p>
+{% else %}<p class="empty">No rejections in this period.</p>{% endif %}
+</section>
+
+<div class="split">
+<section class="panel">
+<h2>Per streamer</h2>
+{% if streamers %}<div class="table-wrap"><table>
+<thead><tr><th>Streamer</th><th>Accepted</th><th>Rate</th></tr></thead>
+<tbody>{% for row in streamers %}<tr><td>{{ row.name }}</td><td>{{ row.accepted }} / {{ row.reviewed }}{% if row.with_edits %} (+{{ row.with_edits }} with edits){% endif %}</td><td><span class="bar" style="width: {{ row.bar }}px"></span> {{ row.percent }}</td></tr>{% endfor %}</tbody>
+</table></div>{% else %}<p class="empty">No decisions in this period.</p>{% endif %}
+</section>
+<section class="panel">
+<h2>Per layout</h2>
+{% if layouts %}<div class="table-wrap"><table>
+<thead><tr><th>Layout</th><th>Accepted</th><th>Rate</th></tr></thead>
+<tbody>{% for row in layouts %}<tr><td>{{ row.name }}</td><td>{{ row.accepted }} / {{ row.reviewed }}{% if row.with_edits %} (+{{ row.with_edits }} with edits){% endif %}</td><td><span class="bar" style="width: {{ row.bar }}px"></span> {{ row.percent }}</td></tr>{% endfor %}</tbody>
+</table></div>{% else %}<p class="empty">No decisions in this period.</p>{% endif %}
+</section>
+</div>
+
+<section class="panel">
+<h2>Over time (by week)</h2>
+{% if weeks %}<div class="table-wrap"><table>
+<thead><tr><th>Week of</th><th>Accepted</th><th>Rate</th></tr></thead>
+<tbody>{% for row in weeks %}<tr><td>{{ row.week }}</td><td>{{ row.accepted }} / {{ row.reviewed }}</td><td><span class="bar" style="width: {{ row.bar }}px"></span> {{ row.percent }}</td></tr>{% endfor %}</tbody>
+</table></div>{% else %}<p class="empty">No decisions in this period.</p>{% endif %}
+</section>
+{% if autopilot %}
+<section class="panel">
+<h2>Autopilot</h2>
+<p>Setting: <strong>{{ autopilot.setting }}</strong> · running as: <strong>{{ autopilot.mode }}</strong> ({{ autopilot.why }}).</p>
+{% if autopilot.kill_switch %}<div class="alert" role="alert">{{ autopilot.kill_switch }}
+<form class="inline" method="post" action="/autopilot/{{ channel }}/clear-kill-switch"><input type="hidden" name="form_token" value="{{ form_token }}"><button class="btn">Clear the kill switch</button></form></div>{% endif %}
+<p class="note">Bar for "on" (checked in code): {% if autopilot.bar.met %}<strong>met</strong>{% else %}not met: {{ autopilot.bar.missing|join('; ') }}{% endif %}. Shadow mode so far: {{ autopilot.bar.days }} days, {{ autopilot.bar.clips }} judged clips you reviewed, precision of its would-be approvals {{ autopilot.bar_precision_text }}, {{ autopilot.bar.violations }} hard-rule violations.</p>
+</section>
+
+<section class="panel">
+<h2>Judge vs you (shadow mode)</h2>
+<p class="meta">Agreement {{ autopilot.agreement_text }} on {{ autopilot.comparison.pairs|length }} clips you reviewed after the judge looked · it would have auto-approved {{ autopilot.comparison.would_approve }} (judge ≥ {{ autopilot.approve_threshold }}), of which you approved {{ autopilot.precision_text }} without edits.</p>
+{% if autopilot.comparison.pairs %}<div class="table-wrap"><table>
+<thead><tr><th>Clip</th><th>Judge</th><th>Autopilot would</th><th>You</th></tr></thead>
+<tbody>{% for pair in autopilot.comparison.pairs|reverse %}<tr><td><a href="/video/{{ pair.video_id }}">{{ pair.title[:60] }}</a></td><td>{{ pair.probability_text }}</td><td>{{ pair.action.replace('_', ' ') }}</td><td>{{ pair.owner.replace('_', ' ') }}</td></tr>{% endfor %}</tbody>
+</table></div>{% else %}<p class="empty">No clip has been both judged and reviewed yet. Review the drafts in the queue; the judge's answers are hidden there so they cannot sway you.</p>{% endif %}
+</section>
+
+<section class="panel">
+<h2>Digest: the last 24 hours</h2>
+{% if autopilot.digest %}<div class="table-wrap"><table>
+<thead><tr><th>When</th><th>Clip</th><th>Mode</th><th>Action</th><th>Why</th><th></th></tr></thead>
+<tbody>{% for item in autopilot.digest %}<tr><td class="meta">{{ item.created_at[:16].replace('T', ' ') }}</td><td><a href="/video/{{ item.video_id }}">{{ (item.story_title or '')[:50] }}</a></td><td>{{ item.mode }}</td><td>{{ item.action.replace('_', ' ') }}{% if item.veto_until %}<div class="meta">posts after {{ item.veto_until[:16].replace('T', ' ') }}</div>{% endif %}{% if item.cancelled_at %}<div class="meta">cancelled</div>{% endif %}</td><td class="meta">{{ item.reason }}</td><td>{% if item.can_cancel %}<form class="inline" method="post" action="/autopilot/{{ channel }}/cancel/{{ item.video_id }}"><input type="hidden" name="form_token" value="{{ form_token }}"><button class="btn btn-red">Cancel</button></form>{% endif %}</td></tr>{% endfor %}</tbody>
+</table></div>{% else %}<p class="empty">Nothing in the last 24 hours.</p>{% endif %}
+</section>
+
+{% if autopilot.proposal_diff %}<section class="panel">
+<h2>Proposed taste-guide update</h2>
+<p class="note">Written by the weekly job from your new notes and edits. docs/TASTE_GUIDE.md changes only if you apply it; you can also edit the file by hand.</p>
+<pre class="script-box">{{ autopilot.proposal_diff }}</pre>
+<form class="inline" method="post" action="/autopilot/{{ channel }}/taste-guide/apply"><input type="hidden" name="form_token" value="{{ form_token }}"><button class="btn btn-primary">Apply</button></form>
+<form class="inline" method="post" action="/autopilot/{{ channel }}/taste-guide/discard"><input type="hidden" name="form_token" value="{{ form_token }}"><button class="btn">Discard</button></form>
+</section>{% endif %}
+
+{% if autopilot.weekly_report %}<section class="panel">
+<h2>Latest weekly report</h2>
+<pre class="script-box">{{ autopilot.weekly_report }}</pre>
+</section>{% endif %}
+
+{% if autopilot.discarded %}<section class="panel">
+<h2>Discarded by autopilot</h2>
+<ul>{% for clip in autopilot.discarded %}<li><a href="/video/{{ clip.id }}">{{ clip.story_title }}</a> <span class="meta">{{ clip.created_at[:10] }}</span></li>{% endfor %}</ul>
+</section>{% endif %}
+{% endif %}
+{% endblock %}

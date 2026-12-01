@@ -6,6 +6,11 @@
 # tap "Post" yourself — this avoids needing full Direct Post
 # approval (which TikTok only grants to audited apps).
 #
+# The inbox upload carries ONLY the video file: TikTok's API has no
+# caption field for it (you write the caption in the app). So
+# build_caption() makes the text you paste; the dashboard shows it
+# on each video's page.
+#
 # The two upload methods TikTok supports:
 #   - FILE_UPLOAD: send the video file directly (up to 4 GB)
 #   - PULL_FROM_URL: give TikTok a public URL to fetch (simpler)
@@ -23,13 +28,63 @@
 
 import json
 import os
-import time
-import urllib.error
 import urllib.request
+import urllib.error
 import urllib.parse
+
+from src.publishing.errors import NothingPublishedError
 
 
 TIKTOK_API_BASE = "https://open.tiktokapis.com/v2"
+
+
+# Files up to this size are uploaded as a single chunk.
+SINGLE_CHUNK_LIMIT = 64 * 1024 ** 2
+
+
+def tiktok_error_details(error):
+    """
+    Read TikTok's own explanation from a failed request.
+
+    Args:
+        error (urllib.error.HTTPError): The failed request.
+
+    Returns:
+        str: For example " invalid_params: The chunk size is invalid", or "" if unreadable.
+            Only TikTok's error code and message are kept (never tokens).
+    """
+    try:
+        body = json.loads(error.read() or b"{}")
+    except (ValueError, OSError):
+        return ""
+    details = body.get("error", {})
+    code = str(details.get("code", ""))[:60]
+    message = str(details.get("message", ""))[:200]
+    if not code and not message:
+        return ""
+    return f" {code}: {message}"
+
+
+def chunk_plan(video_size):
+    """
+    Given a file's size in bytes, return TikTok chunk size/count with trailing bytes merged into the final chunk.
+
+    Args:
+        video_size: The total video file size, in bytes.
+
+    Returns:
+        A pair containing the upload chunk size and total number of chunks.
+    """
+    if not 0 < video_size <= 4 * 1024 ** 3:
+        raise NothingPublishedError("TikTok files must be nonempty and no larger than 4 GB.")
+    # Up to 64 MiB, send the whole file as one chunk (chunk_size = file size),
+    # the simplest case in TikTok's transfer guide.
+    if video_size <= SINGLE_CHUNK_LIMIT:
+        return video_size, 1
+    # Larger files: 32 MiB chunks. The final chunk can be larger than the
+    # others (up to 128 MiB), as TikTok's transfer guide requires.
+    chunk_size = 32 * 1024 ** 2
+    return chunk_size, video_size // chunk_size
 
 
 def _tiktok_post(endpoint, payload, access_token):
@@ -53,23 +108,8 @@ def _tiktok_post(endpoint, payload, access_token):
     request.add_header("Authorization", f"Bearer {access_token}")
     request.add_header("Content-Type", "application/json; charset=UTF-8")
 
-    # urlopen raises HTTPError for 4xx/5xx answers. TikTok puts the real
-    # reason (for example "spam_risk_too_many_pending_share") in the body,
-    # so we read the body instead of letting it get thrown away.
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            result = json.loads(response.read())
-    except urllib.error.HTTPError as http_error:
-        body = http_error.read().decode("utf-8", errors="replace")
-        try:
-            result = json.loads(body)
-        except ValueError:
-            raise RuntimeError(f"TikTok HTTP {http_error.code}: {body[:300]}")
-        error = result.get("error", {})
-        raise RuntimeError(
-            f"TikTok HTTP {http_error.code}: {error.get('code', '?')} - "
-            f"{error.get('message', body[:300])} (log_id {error.get('log_id', '?')})"
-        )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        result = json.loads(response.read())
 
     error = result.get("error", {})
     if error.get("code", "ok") != "ok":
@@ -80,16 +120,16 @@ def _tiktok_post(endpoint, payload, access_token):
     return result
 
 
-def upload_to_drafts(video_path, caption, access_token=None):
+def upload_to_drafts(video_path, access_token=None):
     """
     Upload a video to TikTok drafts (inbox) so you can review and post manually.
 
     TikTok's "inbox" / draft mode is called "UPLOAD_TO_INBOX" in the API.
     The video lands in your TikTok notification inbox — open the app to post it.
+    The caption is written in the app (this endpoint has no caption field).
 
     Args:
         video_path (str): Local path to the .mp4 file.
-        caption (str): Caption/description for the video (max 2200 chars).
         access_token (str or None): TikTok OAuth token. If None, reads from
                                     TIKTOK_ACCESS_TOKEN env var.
 
@@ -100,10 +140,7 @@ def upload_to_drafts(video_path, caption, access_token=None):
         RuntimeError: If the token is missing or the API call fails.
 
     Example:
-        publish_id = upload_to_drafts(
-            "output/videos/news/2026-11-07-story.mp4",
-            "Big news explained! #news",
-        )
+        publish_id = upload_to_drafts("output/videos/news/2026-11-07-story.mp4")
     """
     token = access_token or os.getenv("TIKTOK_ACCESS_TOKEN")
 
@@ -117,93 +154,49 @@ def upload_to_drafts(video_path, caption, access_token=None):
         raise RuntimeError(f"Video file not found: {video_path}")
 
     video_size = os.path.getsize(video_path)
-
-    # A single chunk can be at most 64 MB. Shorts are almost always smaller.
-    if video_size > 64 * 1024 * 1024:
-        raise RuntimeError(
-            f"Video is {video_size // (1024 * 1024)} MB; single-chunk upload "
-            "only supports up to 64 MB. Re-encode it smaller first."
-        )
+    chunk_size, total_chunks = chunk_plan(video_size)
 
     # Step 1: Tell TikTok we're about to upload and get an upload URL.
-    # The inbox (draft) endpoint only takes "source_info". Caption and
-    # privacy are chosen by you in the TikTok app when you finish the draft,
-    # so "post_info" is not sent here (it belongs to Direct Post).
+    # The inbox endpoint accepts only "source_info" (how the file arrives);
+    # caption and privacy are chosen by you in the TikTok app.
     init_payload = {
         "source_info": {
             "source": "FILE_UPLOAD",
             "video_size": video_size,
-            "chunk_size": video_size,     # single chunk (up to 64 MB)
-            "total_chunk_count": 1,
+            "chunk_size": chunk_size,
+            "total_chunk_count": total_chunks,
         },
     }
 
-    init_response = _tiktok_post(
-        "/post/publish/inbox/video/init/", init_payload, token
-    )
+    try:
+        init_response = _tiktok_post("/post/publish/inbox/video/init/", init_payload, token)
+    except urllib.error.HTTPError as error:
+        if 400 <= error.code < 500:
+            raise NothingPublishedError(f"TikTok rejected upload initialization (HTTP {error.code})."
+                                        + tiktok_error_details(error)) from error
+        raise
     publish_id = init_response["data"]["publish_id"]
     upload_url = init_response["data"]["upload_url"]
 
     # Step 2: Upload the video bytes.
-    with open(video_path, "rb") as f:
-        video_bytes = f.read()
+    with open(video_path, "rb") as video_file:
+        offset = 0
+        for index in range(total_chunks):
+            size = chunk_size
+            if index == total_chunks - 1:
+                size = video_size - offset
+            video_bytes = video_file.read(size)
+            upload_request = urllib.request.Request(upload_url, data=video_bytes, method="PUT")
+            upload_request.add_header("Content-Type", "video/mp4")
+            upload_request.add_header("Content-Range", f"bytes {offset}-{offset + len(video_bytes) - 1}/{video_size}")
+            with urllib.request.urlopen(upload_request, timeout=120) as resp:
+                if resp.status not in (200, 201, 204, 206):
+                    raise RuntimeError(f"TikTok video upload failed with HTTP {resp.status}")
+            offset += len(video_bytes)
 
-    upload_request = urllib.request.Request(
-        upload_url,
-        data=video_bytes,
-        method="PUT",
-    )
-    upload_request.add_header("Content-Type", "video/mp4")
-    upload_request.add_header("Content-Range", f"bytes 0-{video_size - 1}/{video_size}")
-
-    with urllib.request.urlopen(upload_request, timeout=120) as resp:
-        if resp.status not in (200, 201, 204):
-            raise RuntimeError(f"TikTok video upload failed with HTTP {resp.status}")
-
-    # Step 3: Wait for TikTok to finish processing so we know it really worked.
-    status = wait_for_status(publish_id, token)
-    print(f"  TikTok status: {status} (publish_id: {publish_id})")
-    print("  Open the TikTok app → Inbox → tap the notification to finish posting.")
-    print("  Caption to paste:")
-    print("  " + caption)
+    print(f"  Uploaded to TikTok inbox (publish_id: {publish_id})")
+    print("  Open the TikTok app → inbox → tap the notification to review and post.")
     return publish_id
-
-
-def wait_for_status(publish_id, access_token, max_wait_seconds=180):
-    """
-    Ask TikTok how the upload is going until it lands in the inbox or fails.
-
-    Args:
-        publish_id (str): The id returned by the init call.
-        access_token (str): Bearer token.
-        max_wait_seconds (int): Give up checking after this long.
-
-    Returns:
-        str: The last status TikTok reported, e.g. "SEND_TO_USER_INBOX".
-
-    Raises:
-        RuntimeError: If TikTok reports the upload FAILED.
-    """
-    status = "UNKNOWN"
-    waited = 0
-    while waited < max_wait_seconds:
-        result = _tiktok_post(
-            "/post/publish/status/fetch/", {"publish_id": publish_id}, access_token
-        )
-        data = result.get("data", {})
-        status = data.get("status", "UNKNOWN")
-
-        if status == "FAILED":
-            raise RuntimeError(f"TikTok processing failed: {data.get('fail_reason', 'unknown')}")
-        if status in ("SEND_TO_USER_INBOX", "PUBLISH_COMPLETE"):
-            return status
-
-        # Still PROCESSING_UPLOAD; check again in a few seconds.
-        time.sleep(5)
-        waited += 5
-
-    # Not an error: big files can take a while. Check the app's inbox.
-    return status
 
 
 def build_caption(story_title, story_url, channel_config):

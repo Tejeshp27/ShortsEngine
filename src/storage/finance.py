@@ -205,7 +205,7 @@ def add_money_entry(channel, platform, kind, amount, entry_date, note, submissio
 
     Args:
         channel (str): The channel it belongs to, e.g. "news".
-        platform (str): "tiktok", "instagram" or "other".
+        platform (str): "tiktok", "instagram", "youtube", "facebook" or "other".
         kind (str): "income" (money made) or "expense" (money spent).
         amount (str): Dollars as text, e.g. "12.50".
         entry_date (str): The date, as YYYY-MM-DD.
@@ -222,7 +222,7 @@ def add_money_entry(channel, platform, kind, amount, entry_date, note, submissio
     """
     if kind not in ("income", "expense"):
         raise ValueError("Choose a valid entry type and platform.")
-    if platform not in ("tiktok", "instagram", "other"):
+    if platform not in ("tiktok", "instagram", "youtube", "facebook", "other"):
         raise ValueError("Choose a valid entry type and platform.")
     cents = dollars_to_cents(amount)
     check_entry_date(entry_date)
@@ -263,6 +263,36 @@ def spent_today(connection):
         (utc_now()[:10],),
     ).fetchone()
     return row["total"]
+
+
+def daily_cap_status():
+    """
+    Compare today's recorded spending with the daily cap.
+
+    Used by the AI client before every paid call (src/generation/llm.py) and
+    by the Health page, so "the cap is reached" means the same thing everywhere.
+
+    Returns:
+        dict: {"spent": dollars today (UTC), "limit": the cap from
+               config/dashboard.yaml, "reached": True when spent >= limit}.
+               When the database cannot be read (a brand-new install), the cap
+               counts as not reached and "spent" is 0.
+    """
+    import sqlite3
+
+    # Imported here because the dashboard package imports this file (see check_job_may_spend).
+    from src.dashboard.settings import job_settings
+
+    limit = float(job_settings().daily_limit_usd)
+    try:
+        connection = get_connection()
+        try:
+            spent = float(spent_today(connection))
+        finally:
+            connection.close()
+    except sqlite3.Error:
+        spent = 0.0
+    return {"spent": spent, "limit": limit, "reached": spent >= limit - ROUNDING_TOLERANCE}
 
 
 class CostTracker:

@@ -55,6 +55,7 @@ def _download_with_progress(url, dest_path, label):
     print(f"  Downloading {label} — this only happens once...")
 
     def _show_progress(block_count, block_size, total_size):
+        """Print the download's progress as a percentage (urlretrieve calls this after every block)."""
         downloaded = block_count * block_size
         if total_size > 0:
             pct = min(100, downloaded * 100 // total_size)

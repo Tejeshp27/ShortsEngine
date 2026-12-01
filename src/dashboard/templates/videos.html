@@ -3,6 +3,8 @@
 {% block title %}Review Queue{% endblock %}
 {% block content %}
 <h1>Review Queue</h1>
+{# The fast review page: one clip at a time, swipe or one tap per decision (works on a phone). #}
+{% if status == 'drafted' and videos %}<p><a class="btn btn-primary" href="/review">Fast review: one clip at a time</a> <span class="note">Swipe or tap on a phone, keys on a desktop. About 10 seconds per clip.</span></p>{% endif %}
 <p class="filters">
   {% for name in statuses %}
   <a href="/videos?status={{ name }}">{{ name }}</a>{% if not loop.last %} | {% endif %}
@@ -36,10 +38,7 @@
           <input type="hidden" name="form_token" value="{{ form_token }}">
           <button class="btn btn-green" type="submit">Approve</button>
         </form>
-        <form class="inline" method="post" action="/video/{{ video.id }}/reject">
-          <input type="hidden" name="form_token" value="{{ form_token }}">
-          <button class="btn btn-red" type="submit">Reject</button>
-        </form>
+        <a class="btn btn-red" href="/video/{{ video.id }}#review">Reject…</a>
         {% endif %}
       </td>
     </tr>

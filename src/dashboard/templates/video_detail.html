@@ -1,4 +1,5 @@
-{# Review one script/video, render it, and record already-published platform IDs. #}
+{# templates/video_detail.html — review one script/video, render it, and record published posts.
+   Videos made from a stream clip use clip_detail.html instead (see app.video_detail). #}
 {% extends 'base.html' %}{% block title %}{{ video.story_title[:50] }}{% endblock %}{% block content %}
 <div class="page-heading">
 <div>
@@ -17,38 +18,31 @@
 <a href="{{ source_url }}" target="_blank" rel="noopener noreferrer">Read source article ↗</a>
 </p>{% endif %}
 {% if video.reviewer_notes %}<div class="notice">Review notes: {{ video.reviewer_notes }}</div>{% endif %}
-{% if video.status == 'drafted' %}<h2>Review decision</h2>
-<p class="note">Check the source, script, and on-screen claims. Approval does not publish anything from this page.</p>
-<form method="post" action="/video/{{ video.id }}/approve">
+{% if video.status in ['drafted', 'failed', 'discarded'] %}{% set reason_config = review_reason_config() %}{% set edits_waiting = pending_review_edits(video.id) %}
+{% if video.status in ['failed', 'discarded'] %}<details>
+<summary>{% if video.status == 'discarded' %}Discarded by autopilot. Review it yourself{% else %}Changed your mind? Review this video again{% endif %}</summary>{% endif %}
+<h2 id="review">Review decision</h2>
+<p class="note">Check the source, script, and on-screen claims. Approving does not post anything by itself: use "Post now" afterwards, or a channel posting schedule. Every decision is saved for the Acceptance page: tick every reason that applies, and add a short note when a video is close.</p>
+{% if edits_waiting %}<div class="notice">Changed in the app since the last review, so approving now counts as <strong>approved with edits</strong>:<ul>{% for edit in edits_waiting %}<li>{{ edit.kind.replace('_', ' ') }}: {{ edit.before or '—' }} → {{ edit.after or '—' }}</li>{% endfor %}</ul></div>{% endif %}
+<form method="post" action="/video/{{ video.id }}/decide">
 <input type="hidden" name="form_token" value="{{ form_token }}">
+<fieldset class="form-group">
+<legend>Reject reasons (needed to reject; more than one allowed)</legend>
+{% for reason in reason_config.reasons %}<label class="checkbox"><input type="checkbox" name="reasons" value="{{ reason.code }}"> {{ reason.label }}</label>
+{% endfor %}</fieldset>
+<fieldset class="form-group">
+<legend>Changed outside the app (only for "Approve with edits")</legend>
+{% for kind in reason_config.edit_kinds %}<label class="checkbox"><input type="checkbox" name="edit_kinds" value="{{ kind.code }}"> {{ kind.label }}</label>
+{% endfor %}</fieldset>
 <div class="form-group">
-<label for="approve-notes">Review notes (optional)</label>
-<input id="approve-notes" name="notes" maxlength="2000">
+<label for="review-notes">Note (optional)</label>
+<input id="review-notes" name="notes" maxlength="2000">
 </div>
-<button class="btn btn-primary">Approve {{ 'video' if has_video_file else 'script' }}</button>
+<button class="btn btn-primary" name="decision" value="approved">Approve</button>
+<button class="btn" name="decision" value="approved_with_edits">Approve with edits</button>
+<button class="btn btn-red" name="decision" value="rejected">Reject</button>
 </form>
-<details>
-<summary>Reject this draft</summary>
-<form method="post" action="/video/{{ video.id }}/reject">
-<input type="hidden" name="form_token" value="{{ form_token }}">
-<div class="form-group">
-<label for="reject-notes">Reason</label>
-<input id="reject-notes" name="notes" maxlength="2000">
-</div>
-<button class="btn btn-red">Reject draft</button>
-</form>
-</details>{% endif %}
-{% if video.status == 'failed' %}<details>
-<summary>Changed your mind? Approve this rejected draft</summary>
-<form method="post" action="/video/{{ video.id }}/approve">
-<input type="hidden" name="form_token" value="{{ form_token }}">
-<div class="form-group">
-<label for="reapprove-notes">Review notes (optional)</label>
-<input id="reapprove-notes" name="notes" maxlength="2000">
-</div>
-<button class="btn btn-primary">Approve {{ 'video' if has_video_file else 'script' }}</button>
-</form>
-</details>{% endif %}
+{% if video.status in ['failed', 'discarded'] %}</details>{% endif %}{% endif %}
 {% if video.status != 'posted' and render_estimate is not none %}<details>
 <summary>{{ 'Render again' if has_video_file else 'Make an animated video' }}</summary>
 <p class="note">The finished video returns to the review queue. Re-rendering replaces the current MP4.</p>
@@ -67,41 +61,21 @@
 <button class="btn">Start rendering</button>
 </form>
 </details>{% endif %}
+{% if video.status != 'posted' and not deliveries and not public_posts %}<details>
+<summary>Delete this video</summary>
+<p class="note">Removes the video file, its script and storyboard, and this record. Money already spent on it stays on the Money page.</p>
+<form method="post" action="/video/{{ video.id }}/delete">
+<input type="hidden" name="form_token" value="{{ form_token }}">
+<label class="checkbox">
+<input type="checkbox" name="confirmed" value="true" required> I understand this cannot be undone.</label>
+<button class="btn btn-red">Delete video</button>
+</form>
+</details>{% else %}<p class="note">Videos sent to a platform are kept, so their upload history and statistics stay accurate.</p>{% endif %}
 </section>
 <section>
 <h2>Script and sources</h2>{% if script_text %}<div class="script-box">{{ script_text }}</div>{% else %}<div class="panel empty">The script file could not be found.</div>{% endif %}</section>
 </div>
-<div class="section-heading">
-<h2>Public posts</h2>
-</div>
-<section class="panel">
-<p class="note">Record a post after you publish it in the platform app. A TikTok inbox upload is not a public post. These IDs let the daily collector find the video's statistics.</p>
-{% for post in public_posts %}<p>{{ post.platform|title }} · {{ post.post_id }} <span class="badge">Confirmed public</span>
-</p>{% endfor %}
-{% if video.status in ['approved', 'posted'] %}<details>
-<summary>Record an already-published post</summary>
-<form method="post" action="/video/{{ video.id }}/published">
-<input type="hidden" name="form_token" value="{{ form_token }}">
-<div class="form-row">
-<div class="form-group">
-<label for="post-platform">Platform</label>
-<select id="post-platform" name="platform">
-<option value="tiktok">TikTok</option>
-<option value="instagram">Instagram</option>
-</select>
-</div>
-<div class="form-group">
-<label for="post-id">Numeric public video / media ID</label>
-<input id="post-id" name="post_id" inputmode="numeric" required>
-</div>
-</div>
-<label class="checkbox">
-<input type="checkbox" name="confirmed" value="true" required> I have already published this video and checked this post ID.</label>
-<button class="btn">Save public post ID</button>
-</form>
-</details>{% else %}<p class="muted">Approve this video before recording a public post.</p>{% endif %}
-{% if deliveries %}<details>
-<summary>Upload history</summary>{% for delivery in deliveries %}<p class="meta">{{ delivery.platform|title }} · {{ delivery.status }} · {{ delivery.post_id or 'No returned ID' }}</p>{% endfor %}</details>{% endif %}</section>
+{% include 'post_panel.html' %}
 {% if visual_plan %}<details class="panel">
 <summary>Visual plan</summary>
 <div class="table-wrap">

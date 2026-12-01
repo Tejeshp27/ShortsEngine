@@ -1,0 +1,81 @@
+# =============================================================
+# config/safety.yaml — word lists for the content safety filter
+#
+# Used by src/clips/safety.py when a clips channel has
+# `safety: enabled: true`. The filter runs on every finished clip
+# BEFORE the autopilot judge; any hit keeps the clip in your review
+# queue (it is never approved automatically and never thrown away).
+#
+# This file is different from config/profanity.yaml:
+#   profanity.yaml = words that are BLEEPED (the clip can still post)
+#   safety.yaml    = words that need YOUR eyes before anything posts
+#
+# Matching works like the bleeper's: upper/lower case, stretched
+# letters ("fa**ot", "f4ggot") and number/symbol swaps are caught, so
+# you only list the plain spelling. Edit freely.
+# =============================================================
+
+hate_speech:
+  # Slurs. One of these anywhere in the clip's words = a hit.
+  # (Whole words plus the endings in `suffixes`.)
+  words:
+    - nigger
+    - faggot
+    - fag
+    - tranny
+    - kike
+    - spic
+    - chink
+    - gook
+    - wetback
+    - beaner
+    - dyke
+    - paki
+    - raghead
+    - towelhead
+    - retard
+    - coon
+  # Roots that count even inside a longer word ("sandnigger").
+  match_inside:
+    - nigger
+    - faggot
+  # Words that look like a match but are fine (add false alarms here).
+  allow:
+    - snigger
+    - sniggers
+    - sniggering
+    - raccoon
+    - cocoon
+    - tycoon
+    - spice
+    - spicy
+    - spices
+  # Endings added to every entry in `words`.
+  suffixes: [s, es, ed, y]
+  # Words several of these streamers use casually about themselves and
+  # their friends. They are already bleeped (config/profanity.yaml), and
+  # flagging them would send almost every clip to review, so by default
+  # they are only COUNTED in the safety record. Change `casual_words_are`
+  # to "review" to get a flag for each clip that has one.
+  casual_words:
+    - nigga
+  casual_words_are: note        # note | review
+  # Whole phrases (compared without punctuation, lower case).
+  phrases:
+    - "heil hitler"
+    - "white power"
+    - "gas the jews"
+    - "kill all"
+    - "go back to your country"
+
+personal_info:
+  # Words on screen that usually mean a private conversation is showing.
+  # A match is "uncertain" (please look), not a definite problem:
+  # streamers often show messages on purpose.
+  private_message_markers:
+    - "direct messages"
+    - "direct message"
+    - "imessage"
+    - "text message"
+    - "new message from"
+    - "whatsapp"

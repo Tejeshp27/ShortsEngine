@@ -48,6 +48,8 @@ class JobSettings(BaseModel):
         stale_after_seconds: A job whose worker has been silent this
                              long is marked "interrupted".
         max_source_chars: Largest article size a channel may send to the AI.
+        quiet: Run every job at low (background) priority, so rendering uses the
+               Mac's efficiency cores and the fan stays quiet (jobs take longer).
     """
 
     daily_limit_usd: float = Field(default=2.0, gt=0, le=1000)
@@ -55,6 +57,7 @@ class JobSettings(BaseModel):
     max_job_minutes: int = Field(default=60, ge=1, le=240)
     stale_after_seconds: int = Field(default=90, ge=30, le=600)
     max_source_chars: int = Field(default=20000, ge=1000, le=50000)
+    quiet: bool = True
 
 
 def job_settings():
@@ -91,7 +94,7 @@ def channel_config(channel):
                     the YAML is broken, or the channel has no name.
 
     Example:
-        channel_config("news")["name"]   # → "News Explained"
+        channel_config("news")["name"]   # → "News Made Simple"
     """
     if not re.fullmatch(VALID_CHANNEL_NAME, channel):
         raise ValueError("Choose a valid channel.")

@@ -87,6 +87,7 @@ def _pick_best_photo(photos):
 
     # Sort by how portrait-like the photo is (height / width ratio).
     def portrait_score(photo):
+        """Return a photo's height divided by its width (bigger = taller, better for a phone screen)."""
         w = photo.get("width", 1)
         h = photo.get("height", 1)
         return h / w

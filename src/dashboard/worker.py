@@ -7,7 +7,8 @@
 # It reuses the normal pipeline (story fetching, script writing,
 # rendering) and saves progress to the database so the job page can
 # show it. A finished video always goes back to "drafted" for human
-# review. Nothing in this file publishes anything.
+# review. The only job that posts is "publish", started by the
+# "Post now" button on an approved video (see publish_saved_video).
 #
 # Note on imports: several pipeline functions are imported INSIDE
 # the functions below rather than at the top. Two reasons:
@@ -17,6 +18,8 @@
 # =============================================================
 
 import json
+import os
+import subprocess
 import signal
 import sys
 import threading
@@ -619,6 +622,72 @@ def claim_job(job_id):
     return changed == 1
 
 
+def publish_saved_video(job):
+    """
+    Post an approved video to its channel's platforms (the "Post now" button).
+
+    Args:
+        job (dict): The job record; its payload holds "video_id".
+
+    Returns:
+        dict: The video ID and a message per platform.
+
+    Raises:
+        RuntimeError: If any platform did not succeed, so the job page
+                      shows it as failed with the reason for each platform.
+    """
+    from src.publishing.scheduler import channel_platforms, publish_video_now
+
+    video_id = job["payload"]["video_id"]
+    config = job["payload"]["config"]
+    if job["dry_run"]:
+        from src.publishing.scheduler import video_platforms
+        from src.storage.queries import get_video_by_id
+        video = get_video_by_id(video_id)
+        destinations = channel_platforms(config)
+        if video:
+            destinations = video_platforms(video, config)
+        platforms = ", ".join(destinations)
+        return {"video_id": video_id, "message": f"Dry run: would post to {platforms}. Nothing was sent."}
+
+    messages, fully_posted = publish_video_now(job["channel"], config, video_id)
+    summary = " ".join(messages)
+    if not fully_posted:
+        raise RuntimeError(summary)
+    return {"video_id": video_id, "message": summary}
+
+
+def recut_clip(job):
+    """
+    Save a clip's new moment/title from the review page and render it again.
+
+    No AI call is made, so this job is free. The video was already put
+    back to "drafted" when the job was created, so it must be watched
+    and approved again.
+
+    Args:
+        job (dict): The job record; its payload holds "video_id",
+                    "start", "end", "hook_title" and "layout" ("auto" or a
+                    layout the owner picked).
+
+    Returns:
+        dict: The video ID and a message for the job page.
+    """
+    from src.clips.maker import rerender_clip, save_new_moment
+
+    payload = job["payload"]
+    video_id = payload["video_id"]
+    if job["dry_run"]:
+        return {"video_id": video_id, "message": "Dry run: nothing was changed."}
+    update_job(job["id"], "Saving the new moment", 10, video_id=video_id)
+    save_new_moment(video_id, payload["start"], payload["end"], payload["hook_title"], payload["config"],
+                    payload.get("layout", "auto"))
+    update_job(job["id"], "Rendering the clip", 30, video_id=video_id)
+    rerender_clip(video_id, payload["config"])
+    mark_video_for_review(video_id)
+    return {"video_id": video_id, "message": "Clip re-cut. It is back in the review queue."}
+
+
 def do_job_work(job, llm, tracker):
     """
     Do the work for a job's kind.
@@ -642,6 +711,29 @@ def do_job_work(job, llm, tracker):
         video_id = job["payload"]["video_id"]
         render_saved_video(job, video_id, llm, tracker)
         return {"video_id": video_id, "message": "Rendered video is ready for review."}
+    if kind == "publish":
+        return publish_saved_video(job)
+    if kind == "clip_render":
+        return recut_clip(job)
+    if kind == "clip_discovery":
+        from src.clips.discovery import discover_sources
+        update_job(job["id"], "Discovering public Twitch clip and VOD metadata", 15)
+        return discover_sources(job["channel"], job["payload"]["config"],
+                                job["payload"].get("streamer"), bool(job["dry_run"]))
+    if kind == "autopilot_weekly":
+        from src.clips.weekly import run_weekly
+        update_job(job["id"], "Writing the weekly autopilot report", 15)
+        result = run_weekly(job["channel"], job["payload"]["config"], llm)
+        return {"message": f"Weekly report for {result['week']} saved.", "path": result["path"]}
+    if kind == "autopilot":
+        from src.clips.autopilot import run_autopilot
+        update_job(job["id"], "Judging new clips (autopilot)", 15)
+        return run_autopilot(job["channel"], job["payload"]["config"], llm)
+    if kind == "clip_pipeline":
+        from src.clips.automation import run_pipeline
+        update_job(job["id"], "Monitoring sources and preparing highlights", 15)
+        return run_pipeline(job["channel"], job["payload"]["config"], llm,
+                            bool(job["dry_run"]), job["payload"].get("recording"))
 
     from src.analytics.accounts import sync_channel
     return {"message": sync_channel(job["channel"], dry_run=bool(job["dry_run"]))}
@@ -667,6 +759,12 @@ def run_job(job_id):
     if job["dry_run"]:
         cost_tracker = None
     max_calls = config.get("llm", {}).get("max_calls_per_run", 5)
+    if job["kind"] in ("autopilot", "autopilot_weekly"):
+        # Judge calls (+1 for the weekly taste-guide proposal), no more than the allowance covers.
+        max_calls = int((config.get("autopilot") or {}).get("max_judge_calls", 40))
+        if job["payload"].get("clips"):
+            max_calls = min(max_calls, int(job["payload"]["clips"]))
+        max_calls += 1
     llm = LLMClient(dry_run=bool(job["dry_run"]), max_calls=max_calls, cost_tracker=cost_tracker)
 
     try:
@@ -696,15 +794,35 @@ def time_limit_reached(signum, frame):
     raise TimeoutError("This job exceeded the configured time limit. Any saved draft remains in the library.")
 
 
+def run_quietly():
+    """
+    Lower this job's priority so it does not make the computer loud or slow.
+
+    On a Mac, "background" mode (taskpolicy -b) keeps the job on the
+    energy-saving cores; every program it starts (FFmpeg, Whisper) inherits
+    the mode, so one call covers the whole job. Elsewhere it only lowers the
+    priority (nice). Jobs take longer but the fan stays quiet.
+    """
+    try:
+        os.nice(10)
+    except OSError:
+        pass
+    if sys.platform == "darwin":
+        subprocess.run(["taskpolicy", "-b", "-p", str(os.getpid())], capture_output=True)
+
+
 def main():
     """
     Run the job whose ID was given on the command line.
 
     Also starts the heartbeat thread and an alarm that stops the job
-    after `max_job_minutes`.
+    after `max_job_minutes`. Jobs run at low priority (config/dashboard.yaml
+    jobs.quiet) so the computer stays quiet.
     """
     load_dotenv()
     create_tables()
+    if job_settings().quiet:
+        run_quietly()
     job_id = sys.argv[1]
 
     finished = threading.Event()

@@ -1,0 +1,228 @@
+{# templates/clip_detail.html — review ONE stream clip: watch it, decide, change it.
+
+   /video/<id> shows this page when the video was made from a stream clip
+   (every other video uses video_detail.html). The player stays on the left
+   while you scroll (sized to fit the window, so its controls are always in view).
+   On the right, under the title, from top to bottom:
+     1. what to check before approving (warnings from the quality gate),
+     2. your decision (or the posting panel once the clip is approved),
+     3. the post title and caption (saved at once),
+     4. the video itself: timing, text on screen, layout (a free re-cut),
+     5. everything that is rarely needed, folded away.
+   The buttons that fill in boxes (title ideas, time steps) are in static/dashboard.js.
+   The autopilot judge's score is never shown here (it must not sway the review). #}
+{% extends 'base.html' %}
+{% block title %}{{ video.story_title[:50] }}{% endblock %}
+{% block content %}
+{% set framing = clip_decision.get('framing', {}) %}
+{% set qa = clip_decision.get('qa', {}) %}
+{% set can_edit = video.status != 'posted' and not deliveries and not public_posts %}
+{% set show_posting = video.status in ['approved', 'posted'] or deliveries or public_posts %}
+{% set status_names = {'drafted': 'waiting for your review', 'failed': 'rejected', 'discarded': 'set aside by autopilot'} %}
+{% set list_names = {'drafted': 'Review queue', 'failed': 'Rejected clips', 'approved': 'Approved clips', 'posted': 'Posted clips'} %}
+
+{# ---- Where you are: back to the list, position, previous / next ---- #}
+<nav class="review-nav" aria-label="Move between clips">
+<a href="/videos?status={{ video.status }}">← {{ list_names.get(video.status, 'All clips') }}</a>
+{% if queue.position %}<span class="meta">Clip {{ queue.position }} of {{ queue.total }}</span>{% endif %}
+<span class="review-nav-buttons">
+{% if queue.previous_id %}<a class="btn" href="/video/{{ queue.previous_id }}">← Previous</a>{% endif %}
+{% if queue.next_id %}<a class="btn" href="/video/{{ queue.next_id }}">Next →</a>{% endif %}
+</span>
+</nav>
+
+<div class="clip-review">
+
+{# ---- Left: the video (stays in view while the right side scrolls) ---- #}
+<div class="clip-player">
+{% if has_video_file %}<video id="clip-player" class="player" controls preload="metadata" src="/media/video/{{ relative|urlencode }}">
+</video>{% else %}<div class="panel empty">
+<strong>No video file</strong>It was cleaned up after the clip was posted or rejected.</div>{% endif %}
+</div>
+
+{# ---- Right: check, decide, change ---- #}
+<div class="clip-side">
+
+<div class="clip-heading">
+<h1>{{ video.story_title }}</h1>
+<p class="meta">
+<span class="badge badge-{{ video.status }}">{{ status_names.get(video.status, video.status) }}</span>
+· {{ clip.streamer }}{% if clip_seconds %} · {{ '%.0f'|format(clip_seconds) }} seconds{% endif %} · clip number {{ video.id }}
+{% if source_url %} · <a href="{{ source_url }}" target="_blank" rel="noopener noreferrer">Watch the original clip ↗</a>{% endif %}
+</p>
+</div>
+
+{% if saved_message %}<p class="notice" role="status">{{ saved_message }}</p>{% endif %}
+{% if active_job_id %}<p class="notice">This clip is being re-cut right now, so the video here is still the old one. <a href="/jobs/{{ active_job_id }}">See the progress</a></p>{% endif %}
+
+{% set warnings = clip_quality.get('warnings', []) %}
+{% if warnings or (clip_quality and not clip_quality.passed) %}<div class="notice check-list">
+<strong>{{ 'Needs review: check these before approving' if clip_quality.get('needs_review') else 'Worth a look before approving' }}</strong>
+<ul>{% if clip_quality and not clip_quality.passed %}<li>The technical check failed (see "Why this clip and quality checks" below).</li>{% endif %}
+{% for warning in warnings %}<li>{{ warning|replace('Needs review: ', '') }}</li>{% endfor %}</ul>
+</div>{% endif %}
+{# Another live video shows the same moment (src/clips/duplicates.py): approve only one. #}
+{% if same_moment %}<div class="notice check-list"><strong>Same moment as another clip: approve only one</strong>
+<ul>{% for other in same_moment %}<li><a href="/video/{{ other.video_id }}">Video {{ other.video_id }}</a> ({{ other.status }}): {{ other.title[:70] }}. {{ other.why|capitalize }}.</li>{% endfor %}</ul>
+<p class="note">The same moment is never uploaded to a platform twice: the second one is refused when you try to post it.</p></div>{% endif %}
+{% if video.reviewer_notes %}<p class="notice subtle">Your last note: {{ video.reviewer_notes }}</p>{% endif %}
+
+{# 2a. The decision (clips waiting for review, and clips you may want to review again) #}
+{% if video.status in ['drafted', 'failed', 'discarded'] %}{% set reason_config = review_reason_config() %}{% set edits_waiting = pending_review_edits(video.id) %}
+<section class="panel" id="review">
+{% if video.status != 'drafted' %}<details>
+<summary>{{ 'Autopilot set this clip aside. Review it yourself' if video.status == 'discarded' else 'You rejected this clip. Changed your mind? Review it again' }}</summary>{% endif %}
+<h2>Your decision</h2>
+{% if edits_waiting %}<div class="notice">You changed this clip, so approving now counts as <strong>approved with edits</strong>:<ul>{% for change in edits_waiting %}<li>{{ change.kind.replace('_', ' ') }}: {{ change.before or '—' }} → {{ change.after or '—' }}</li>{% endfor %}</ul></div>{% endif %}
+<form method="post" action="/video/{{ video.id }}/decide" data-decision-form>
+<input type="hidden" name="form_token" value="{{ form_token }}">
+<div class="form-group">
+<label for="review-notes">Note (optional): what was good, or what was wrong</label>
+<input id="review-notes" name="notes" maxlength="2000" autocomplete="off">
+</div>
+<p><button class="btn btn-primary btn-large" name="decision" value="approved">Approve</button>
+<span class="note">Approving posts nothing yet.</span></p>
+<fieldset class="form-group reasons">
+<legend>Or reject it: tick every reason that fits</legend>
+{% for reason in reason_config.reasons %}<label class="checkbox"><input type="checkbox" name="reasons" value="{{ reason.code }}"> {{ reason.label }}</label>
+{% endfor %}</fieldset>
+<p class="form-error" data-reason-error hidden>Tick at least one reason first.</p>
+<button class="btn btn-red btn-large" name="decision" value="rejected">Reject</button>
+<details class="fold">
+<summary>I changed this clip outside the app first (CapCut, TikTok's editor…)</summary>
+<fieldset class="form-group reasons">
+<legend>What you changed</legend>
+{% for kind in reason_config.edit_kinds %}<label class="checkbox"><input type="checkbox" name="edit_kinds" value="{{ kind.code }}"> {{ kind.label }}</label>
+{% endfor %}</fieldset>
+<button class="btn" name="decision" value="approved_with_edits">Approve with edits</button>
+</details>
+</form>
+{% if video.status != 'drafted' %}</details>{% endif %}
+</section>{% endif %}
+
+{# 2b. Posting (once the clip is approved or has been sent somewhere) #}
+{% if show_posting %}{% include 'post_panel.html' %}{% endif %}
+
+{% if can_edit %}
+{# 3. The words of the post: saved at once, the video does not change #}
+<section class="panel">
+<h2>Post title and caption</h2>
+{# The text checked against each platform's rules (src/clips/post_text.py). An error stops the upload. #}
+{% for check in post_text_checks if check.errors or check.warnings %}<div class="notice{% if not check.errors %} subtle{% endif %}"><strong>{{ platform_names.get(check.platform, check.platform) }}:</strong>
+{% if check.errors %}fix before posting:{% else %}worth a look:{% endif %}
+<ul>{% for error in check.errors %}<li><strong>{{ error }}</strong></li>{% endfor %}{% for warning in check.warnings %}<li>{{ warning }}</li>{% endfor %}</ul></div>{% endfor %}
+{% if post_text_checks and not (post_text_checks|selectattr('errors')|list) %}<p class="note">✓ The title, caption, credit and hashtags fit the rules of {% for check in post_text_checks %}{{ platform_names.get(check.platform, check.platform) }}{% if not loop.last %}, {% endif %}{% endfor %}.</p>{% endif %}
+<form method="post" action="/video/{{ video.id }}/metadata">
+<input type="hidden" name="form_token" value="{{ form_token }}">
+<div class="form-group">
+<label for="post-title">Title of the post</label>
+<input id="post-title" name="title" maxlength="100" required value="{{ video.story_title }}">
+{% if title_ideas %}<div class="chips"><span class="meta">Other ideas (click to use):</span>
+{% for idea in title_ideas %}<button type="button" class="chip" data-fill-title="{{ idea }}">{{ idea }}</button>
+{% endfor %}</div>{% endif %}
+</div>
+<div class="form-group">
+<label for="post-caption">Caption (the streamer credit and hashtags are added for you)</label>
+<textarea id="post-caption" name="description" maxlength="1500" rows="3">{{ clip_metadata.get('description','') }}</textarea>
+</div>
+<div class="inline-checks">
+<label class="checkbox"><input type="checkbox" name="youtube" value="true" {% if 'youtube' in destinations %}checked{% endif %}> YouTube Shorts</label>
+<label class="checkbox"><input type="checkbox" name="tiktok" value="true" {% if 'tiktok' in destinations %}checked{% endif %}> TikTok inbox</label>
+</div>
+<p><button class="btn">Save title and caption</button>
+<span class="note">Saved at once; the video itself does not change.{% if video.status == 'approved' %} The clip goes back to the review queue.{% endif %}</span></p>
+</form>
+{% if post_caption and not show_posting %}<details class="fold">
+<summary>See the whole post text (title, caption, credit, hashtags)</summary>
+<p class="note">At most 5 hashtags (TikTok's limit). Swear words are starred out.{% if 'tiktok' in destinations %} TikTok drafts arrive without a caption, so you paste this into the TikTok app.{% endif %}</p>
+<textarea readonly rows="7" aria-label="Final caption">{{ post_caption }}</textarea>
+</details>{% endif %}
+</section>
+
+{# 4. The video itself: a free re-cut that takes a few minutes #}
+<section class="panel">
+<h2>Change the video: timing, text on screen, layout</h2>
+<form method="post" action="/video/{{ video.id }}/clip" data-recut-form data-source-seconds="{{ clip.duration_seconds }}"{% if player_offset is not none %} data-player-offset="{{ player_offset }}"{% endif %}>
+<input type="hidden" name="form_token" value="{{ form_token }}">
+<input type="hidden" name="submission_id" value="{{ submission_id }}">
+<div class="form-row">
+<div class="form-group">
+<label for="clip-start">Start (seconds into the saved footage)</label>
+<input id="clip-start" name="start" type="number" step="any" min="0" max="{{ clip.duration_seconds }}" value="{{ clip.start_seconds or 0 }}" required>
+<div class="nudges">
+<button type="button" class="btn btn-small" data-nudge="start" data-seconds="-2">2 s earlier</button>
+<button type="button" class="btn btn-small" data-nudge="start" data-seconds="-0.5">½ s earlier</button>
+<button type="button" class="btn btn-small" data-nudge="start" data-seconds="0.5">½ s later</button>
+<button type="button" class="btn btn-small" data-nudge="start" data-seconds="2">2 s later</button>
+{% if player_offset is not none %}<button type="button" class="btn btn-small btn-blue" data-from-player="start">Start where the video is paused</button>{% endif %}
+</div>
+</div>
+<div class="form-group">
+<label for="clip-end">End</label>
+<input id="clip-end" name="end" type="number" step="any" min="0" max="{{ clip.duration_seconds }}" value="{{ clip.end_seconds or clip.duration_seconds }}" required>
+<div class="nudges">
+<button type="button" class="btn btn-small" data-nudge="end" data-seconds="-2">2 s earlier</button>
+<button type="button" class="btn btn-small" data-nudge="end" data-seconds="-0.5">½ s earlier</button>
+<button type="button" class="btn btn-small" data-nudge="end" data-seconds="0.5">½ s later</button>
+<button type="button" class="btn btn-small" data-nudge="end" data-seconds="2">2 s later</button>
+{% if player_offset is not none %}<button type="button" class="btn btn-small btn-blue" data-from-player="end">End where the video is paused</button>{% endif %}
+</div>
+</div>
+</div>
+<p class="note"><span data-clip-length></span> The saved footage is {{ '%.0f'|format(clip.duration_seconds) }} seconds long{% if clip_max_seconds %}; a clip may be at most {{ '%g'|format(clip_max_seconds) }} seconds{% endif %}.{% if player_offset is none and has_video_file %} Pauses were cut out of this clip, so the player's time does not match the footage: use the earlier / later buttons.{% endif %}</p>
+<div class="form-group">
+<label for="clip-title">Text on screen</label>
+<input id="clip-title" name="hook_title" maxlength="120" value="{{ on_screen_text }}" required>
+</div>
+<div class="form-group">
+<label for="clip-layout">Layout</label>
+<select id="clip-layout" name="layout">{% for value, label in layout_choices %}<option value="{{ value }}" {% if clip_metadata.get('layout_override', 'auto') == value %}selected{% endif %}>{{ label }}</option>{% endfor %}</select>
+</div>
+<p><button class="btn">Re-cut the clip</button>
+<span class="note">Free (no AI). Takes a few minutes, then the clip is back in the review queue.</span></p>
+</form>
+</section>
+{% endif %}
+
+{# 5. Rarely needed: folded away #}
+<section class="panel fold-list">
+<details>
+<summary>Why this clip and quality checks{% if qa %} · QA {{ qa.get('score') }}{% endif %}</summary>
+{% if clip.pick_reason %}<p class="note"><strong>Why this moment:</strong> {{ clip.pick_reason }}</p>{% endif %}
+{% if clip.highlight_score is not none %}<p class="note">Estimated highlight score: <strong>{{ clip.highlight_score }}/100</strong> · <a href="/clips/{{ video.channel }}">See signal breakdown</a></p>{% endif %}
+{% if clip_quality %}<p class="note">Technical quality: {{ 'passed' if clip_quality.passed else 'failed' }} · {{ clip_quality.duration }} seconds</p>{% endif %}
+{% if framing %}<p class="note"><strong>Layout:</strong> {% for segment in framing.get('segments', []) %}{{ segment.mode }} {{ '%.1f'|format(segment.start) }}–{{ '%.1f'|format(segment.end) }} s{% if not loop.last %}, {% endif %}{% endfor %}{% if framing.get('facecam_type') %} · webcam: {{ framing.facecam_type }}{% endif %}{% if framing.get('confidence') is not none %} · layout confidence {{ '%.0f'|format(framing.get('confidence', 0) * 100) }}%{% endif %}{% if framing.get('gameplay_mode') == 'focus' %} · <strong>focus crop (gameplay sides cut, opted in)</strong>{% endif %}{% if clip_metadata.get('layout_override') %} · chosen by hand: {{ clip_metadata.layout_override }}{% endif %}</p>
+{% if framing.get('face_timeline') %}<p class="note">Face check: {{ framing.face_timeline }}</p>{% endif %}
+{% for problem in framing.get('check_problems', []) %}<p class="notice">{{ problem }}</p>{% endfor %}{% endif %}
+{% if clip_value_added %}<p class="note"><strong>Added to the raw stream:</strong> {{ clip_value_added|join(' · ') }}</p>{% endif %}
+<p class="note">Credit: <strong>{{ clip.credit_text }}</strong></p>
+{# The content safety filter (src/clips/safety.py): four checks, each with a plain status. #}
+{% if safety.get('checks') %}<p class="note"><strong>Safety checks</strong> (a flagged clip is never approved automatically):</p>
+<div class="table-wrap"><table><thead><tr><th>Check</th><th>Result</th><th>What was found</th></tr></thead><tbody>{% for check in safety.checks %}<tr><td>{{ check.name.replace('_', ' ') }}</td><td>{{ {'clear': '✓ clear', 'hit': '✗ found', 'uncertain': '? please look', 'not_available': '– could not run', 'off': 'off'}.get(check.status, check.status) }}</td><td>{{ check.detail }}{% for item in check.evidence[:5] %}{% if item.get('time') is not none %} · at {{ item.time }} s{% endif %}{% if item.get('from') is not none %} · {{ item.from }}–{{ item.to }} s{% endif %}{% endfor %}</td></tr>{% endfor %}</tbody></table></div>
+{% else %}<p class="note"><strong>Safety checks:</strong> not run on this clip yet (it was made before the filter existed). Run <code>python -m src.clips.safety --channel {{ video.channel }} --video {{ video.id }}</code>.</p>{% endif %}
+{% if qa.get('checks') %}<div class="table-wrap"><table><thead><tr><th>Check</th><th>Result</th><th>Value</th></tr></thead><tbody>{% for check in qa.checks %}<tr><td>{{ check.group }} · {{ check.name }}{% if check.critical %} (must pass){% endif %}</td><td>{{ 'passed' if check.passed else 'FAILED' }}</td><td>{{ check.value }}</td></tr>{% endfor %}</tbody></table></div>{% endif %}
+</details>
+{% if has_layout_sheet %}<details>
+<summary>Layout check picture: the stream next to the finished clip</summary>
+<p class="note">Six moments (start, 20%, 40%, 60%, 80%, end). The face must never be cut off or covered. Yellow = the apps' safe zone, blue = text, green = faces found, red = webcam box.</p>
+<img src="/media/layout-sheet/{{ relative|urlencode }}" alt="Layout contact sheet" loading="lazy" style="max-width:100%;height:auto">
+</details>{% endif %}
+{% if script_text %}<details>
+<summary>Notes and what was said</summary>
+<div class="script-box">{{ script_text }}</div>
+</details>{% endif %}
+{% if can_edit %}<details>
+<summary>Delete this video</summary>
+<p class="note">Removes the video file, its notes and this record. Money already spent on it stays on the Money page. To say a clip is bad, reject it instead: a rejection teaches the clipper, a deletion does not.</p>
+<form method="post" action="/video/{{ video.id }}/delete">
+<input type="hidden" name="form_token" value="{{ form_token }}">
+<label class="checkbox">
+<input type="checkbox" name="confirmed" value="true" required> I understand this cannot be undone.</label>
+<button class="btn btn-red">Delete video</button>
+</form>
+</details>{% else %}<p class="note">Clips sent to a platform are kept, so their upload history and statistics stay accurate.</p>{% endif %}
+</section>
+
+</div>
+</div>
+{% endblock %}

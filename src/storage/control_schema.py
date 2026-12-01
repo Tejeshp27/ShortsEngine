@@ -7,7 +7,7 @@
 # run again and again.
 #
 # Tables:
-#   accounts          — one connected TikTok/Instagram account per channel
+#   accounts          — one connected TikTok/Instagram/YouTube account per channel
 #                       (its token is stored encrypted)
 #   account_snapshots — follower count per account per day
 #   platform_posts    — public post IDs you confirmed by hand
@@ -16,6 +16,8 @@
 #   source_stories    — stories found by "Find stories"
 #   oauth_states      — one-use codes that protect account logins
 #   collection_locks  — stop two collectors reading one account at once
+#   clips             — stream clips for clips channels (src/clips/)
+#   twitch_logins     — streamers who allowed clip downloads (encrypted token)
 # =============================================================
 
 
@@ -23,7 +25,7 @@ CONTROL_TABLES_SQL = """
     CREATE TABLE IF NOT EXISTS accounts (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         channel TEXT NOT NULL,
-        platform TEXT NOT NULL CHECK (platform IN ('tiktok', 'instagram')),
+        platform TEXT NOT NULL CHECK (platform IN ('tiktok', 'instagram', 'youtube')),
         platform_account_id TEXT NOT NULL,
         display_name TEXT NOT NULL,
         credentials TEXT NOT NULL,
@@ -43,7 +45,7 @@ CONTROL_TABLES_SQL = """
     );
     CREATE TABLE IF NOT EXISTS platform_posts (
         video_id INTEGER NOT NULL REFERENCES videos(id) ON DELETE CASCADE,
-        platform TEXT NOT NULL CHECK (platform IN ('tiktok', 'instagram')),
+        platform TEXT NOT NULL CHECK (platform IN ('tiktok', 'instagram', 'youtube')),
         post_id TEXT NOT NULL,
         confirmed_at TEXT NOT NULL,
         PRIMARY KEY(video_id, platform),
@@ -109,6 +111,45 @@ CONTROL_TABLES_SQL = """
         account_id INTEGER PRIMARY KEY REFERENCES accounts(id) ON DELETE CASCADE,
         expires_at REAL NOT NULL
     );
+    -- Clips channel (src/clips/): one row per stream clip we found or
+    -- were given. UNIQUE(source, source_clip_id) is the duplicate check:
+    -- the same Twitch clip (or the same uploaded file) is never processed twice.
+    -- status: found → downloaded → picked → rendered (or skipped).
+    CREATE TABLE IF NOT EXISTS clips (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        channel TEXT NOT NULL,
+        source TEXT NOT NULL CHECK (source IN ('twitch', 'upload')),
+        source_clip_id TEXT NOT NULL,
+        streamer TEXT NOT NULL,
+        platform TEXT NOT NULL DEFAULT 'twitch',
+        credit_text TEXT NOT NULL,
+        clip_url TEXT NOT NULL DEFAULT '',
+        title TEXT NOT NULL DEFAULT '',
+        view_count INTEGER NOT NULL DEFAULT 0,
+        clip_created_at TEXT NOT NULL DEFAULT '',
+        duration_seconds REAL NOT NULL DEFAULT 0,
+        file_path TEXT,
+        start_seconds REAL,
+        end_seconds REAL,
+        hook_title TEXT NOT NULL DEFAULT '',
+        pick_reason TEXT NOT NULL DEFAULT '',
+        status TEXT NOT NULL DEFAULT 'found',
+        last_error TEXT NOT NULL DEFAULT '',
+        ownership_note TEXT NOT NULL DEFAULT '',
+        video_id INTEGER REFERENCES videos(id) ON DELETE SET NULL,
+        found_at TEXT NOT NULL,
+        UNIQUE(source, source_clip_id)
+    );
+    CREATE INDEX IF NOT EXISTS clips_channel_status ON clips(channel, status);
+    -- Twitch users (streamers) who allowed us to download their clips.
+    -- Their token is encrypted the same way as the publishing accounts.
+    CREATE TABLE IF NOT EXISTS twitch_logins (
+        twitch_user_id TEXT PRIMARY KEY,
+        login TEXT NOT NULL UNIQUE,
+        scopes TEXT NOT NULL,
+        credentials TEXT NOT NULL,
+        connected_at TEXT NOT NULL
+    );
     CREATE INDEX IF NOT EXISTS videos_channel_date ON videos(channel, created_at);
     CREATE INDEX IF NOT EXISTS money_channel_date ON money_entries(channel, entry_date);
 """
@@ -122,6 +163,15 @@ ADDED_COLUMNS = [
     # When an account's token stops working (seconds since 1970).
     # Empty (NULL) means unknown, e.g. a token pasted by hand.
     ("accounts", "token_expires_at", "REAL"),
+    # Which streaming site a clip's streamer is on ("twitch" or "kick").
+    # Listed here as well for databases whose clips table is older.
+    ("clips", "platform", "TEXT NOT NULL DEFAULT 'twitch'"),
+    # Automatic retries (src/dashboard/retries.py): which try this job is (1 = the
+    # first), which failed job it repeats, and what was decided about retrying it
+    # ("" = not decided, "queued", or "gave up: why").
+    ("jobs", "attempt", "INTEGER NOT NULL DEFAULT 1"),
+    ("jobs", "retry_of", "TEXT NOT NULL DEFAULT ''"),
+    ("jobs", "retry_state", "TEXT NOT NULL DEFAULT ''"),
 ]
 
 # Date-time columns that older versions saved in the computer's local
@@ -135,6 +185,12 @@ TIMESTAMP_COLUMNS = [
     ("cost_events", "created_at"),
     ("metrics", "collected_at"),
 ]
+
+# Older databases only allowed these two platforms. allow_youtube_platform()
+# widens the rule in existing tables (see the function for how).
+OLD_PLATFORM_RULE = "CHECK (platform IN ('tiktok', 'instagram'))"
+NEW_PLATFORM_RULE = "CHECK (platform IN ('tiktok', 'instagram', 'youtube'))"
+TABLES_WITH_PLATFORM_RULE = ("accounts", "platform_posts")
 
 # A local time saved by the old code is exactly 19 characters long:
 # "YYYY-MM-DDTHH:MM:SS". UTC values are longer because of "+00:00".
@@ -156,6 +212,8 @@ def create_control_tables(connection):
     connection.executescript(CONTROL_TABLES_SQL)
     add_missing_columns(connection)
     convert_old_local_times_to_utc(connection)
+    for table in TABLES_WITH_PLATFORM_RULE:
+        allow_youtube_platform(connection, table)
 
 
 def table_exists(connection, table):
@@ -240,3 +298,51 @@ def convert_old_local_times_to_utc(connection):
             WHERE length({column}) = ?
               AND strftime('%Y-%m-%dT%H:%M:%S+00:00', {column}, 'utc') IS NOT NULL
         """, (OLD_LOCAL_TIME_LENGTH,))
+
+
+def allow_youtube_platform(connection, table):
+    """
+    Let an older table accept "youtube" as a platform, keeping every record.
+
+    SQLite cannot edit a CHECK rule in place, so this follows SQLite's own
+    documented recipe: build a copy of the table with the new rule, copy
+    all rows across (with the same IDs), delete the old table and give
+    the copy the old name. Tables already allowing YouTube are skipped,
+    so running this again changes nothing.
+
+    Args:
+        connection: An open SQLite connection.
+        table (str): "accounts" or "platform_posts" (from a fixed list,
+                     never from a user, so building SQL text is safe).
+
+    Returns:
+        Nothing.
+    """
+    row = connection.execute(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", (table,)
+    ).fetchone()
+    if row is None or OLD_PLATFORM_RULE not in row[0]:
+        return
+
+    # The saved table definition already includes columns added later
+    # (e.g. token_expires_at), so the copy has exactly the same columns.
+    new_definition = row[0].replace(OLD_PLATFORM_RULE, NEW_PLATFORM_RULE)
+    new_definition = new_definition.replace(f"CREATE TABLE {table}", f"CREATE TABLE {table}_upgrade", 1)
+
+    # Foreign-key checks must be off while the old table is briefly
+    # missing; otherwise follower history linked to accounts would be
+    # deleted. This setting only works outside a transaction.
+    connection.commit()
+    connection.execute("PRAGMA foreign_keys = OFF")
+    try:
+        connection.execute("BEGIN")
+        connection.execute(new_definition)
+        connection.execute(f"INSERT INTO {table}_upgrade SELECT * FROM {table}")
+        connection.execute(f"DROP TABLE {table}")
+        connection.execute(f"ALTER TABLE {table}_upgrade RENAME TO {table}")
+        connection.commit()
+    except Exception:
+        connection.rollback()
+        raise
+    finally:
+        connection.execute("PRAGMA foreign_keys = ON")

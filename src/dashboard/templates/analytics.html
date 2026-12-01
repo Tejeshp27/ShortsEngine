@@ -40,4 +40,27 @@
 </table>
 </div>
 <p class="note">Run <code>python -m src.analytics.collector</code> daily to collect fresh metrics.</p>
+
+{# Posting-time suggestions (src/analytics/posting_times.py). Suggestions only: no setting is changed. #}
+<h2>Best posting times so far</h2>
+<p class="note">Each post is measured by its first statistics reading 36 hours after it went up, so posts are compared at the same age. A slot is only recommended once it has 3 posts and the channel has 15. <strong>These are suggestions: nothing changes your schedule.</strong></p>
+{% for report in posting_times %}
+<h3>{{ report.channel }} <span class="note">(times in {{ report.time_zone }}; currently set: {{ report.current_times|join(', ') or 'none' }})</span></h3>
+{% for platform in report.platforms %}
+<p><strong>{{ platform.platform }}</strong>: {{ platform.measured }} posts measured{% if platform.unknown_time %}, {{ platform.unknown_time }} left out (real posting time unknown){% endif %}{% if platform.too_young %}, {{ platform.too_young }} too new{% endif %}. {{ platform.message }}</p>
+{% if platform.slots %}<div class="table-wrap">
+<table>
+<thead><tr><th>Days</th><th>Time</th><th>Posts</th><th>Usual early views</th><th>Compared with the channel's usual</th></tr></thead>
+<tbody>{% for slot in platform.slots %}<tr>
+<td>{{ slot.day_type }}</td>
+<td>{{ slot.slot }}</td>
+<td>{{ slot.posts }}{% if not slot.enough %} <span class="note">(too few to judge)</span>{% endif %}</td>
+<td>{{ "{:,.0f}".format(slot.median_views) }}</td>
+<td>{% if slot.vs_usual is not none %}{{ slot.vs_usual }}x{% else %}—{% endif %}</td>
+</tr>{% endfor %}</tbody>
+</table>
+</div>{% endif %}
+{% endfor %}
+{% else %}<div class="panel empty">No channel with a schedule yet.</div>
+{% endfor %}
 {% endblock %}

@@ -24,7 +24,6 @@
 # =============================================================
 
 import os
-import textwrap
 
 from PIL import Image, ImageDraw, ImageFont
 
@@ -33,8 +32,6 @@ from src.video.captions import _group_words, WORDS_PER_CAPTION
 # Video dimensions for 9:16 portrait (TikTok / Instagram Reels).
 VIDEO_WIDTH = 1080
 VIDEO_HEIGHT = 1920
-
-FRAMES_FOLDER = os.path.join("cache", "frames")
 
 
 def _load_font(size, bold=False):

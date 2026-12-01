@@ -16,7 +16,7 @@
 <span class="brand-mark">SE</span> ShortsEngine</a>
   <div class="nav-label">Workspace</div>
   <nav class="nav-links" aria-label="Main navigation">
-    {% for path, label in [('/', 'Overview'), ('/channels', 'Channels'), ('/library', 'Video library'), ('/videos', 'Review queue'), ('/money', 'Money'), ('/analytics', 'Analytics'), ('/jobs', 'Activity'), ('/new', 'New video')] %}
+    {% for path, label in [('/', 'Overview'), ('/channels', 'Channels'), ('/clips', 'Stream clips'), ('/library', 'Video library'), ('/videos', 'Review queue'), ('/acceptance', 'Acceptance'), ('/money', 'Money'), ('/analytics', 'Analytics'), ('/jobs', 'Activity'), ('/health', 'Health'), ('/new', 'New video')] %}
     <a href="{{ path }}" {% if request.url.path == path or (path != '/' and request.url.path.startswith(path + '/')) %}aria-current="page"{% endif %}>{{ label }}</a>
     {% endfor %}
   </nav>
@@ -37,7 +37,13 @@
 <button class="btn btn-plain" type="submit">Log out</button>
 </form>
   </header>
-  <main class="container" id="main">{% block content %}{% endblock %}</main>
+  <main class="container" id="main">
+  {% set out_of_credits = credit_alert() %}
+  {% if out_of_credits %}<div class="alert" role="alert"><strong>Out of Anthropic API credits</strong>{% if out_of_credits.since %} since {{ out_of_credits.since.replace('T', ' ') }}{% endif %}. AI steps (clip editor, scout, titles) are being skipped, so clips fall back to local scoring. Top up at console.anthropic.com (Billing); this message clears after the next successful AI call.</div>{% endif %}
+  {% for alert in autopilot_alerts() %}<div class="alert" role="alert"><strong>Autopilot is back in shadow mode ({{ alert.channel }})</strong>: {{ alert.reason }} <a href="/acceptance?channel={{ alert.channel }}">Open the Acceptance page</a> to clear it once you have checked why.</div>{% endfor %}
+  {# Health warnings (src/dashboard/health.py): at most three lines, the rest are on the Health page. #}
+  {% if request.url.path != '/health' %}{% for alert in health_alerts()[:3] %}<div class="alert" role="alert"><strong>{{ alert.name }}: {{ alert.summary }}.</strong> {{ alert.detail }} <a href="/health">Health page</a></div>{% endfor %}{% endif %}
+  {% block content %}{% endblock %}</main>
 </div>
 {% else %}
 <main class="login-container">{% block login_content %}{% endblock %}{% if self.login_content()|trim == '' %}{{ self.content() }}{% endif %}</main>

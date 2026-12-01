@@ -1,0 +1,38 @@
+# =============================================================
+# config/platform_rules.yaml — what each platform accepts in a post's text
+#
+# Used by src/clips/post_text.py. Before a clip is uploaded, its title,
+# caption, credit and hashtags are checked against these limits; a text
+# that breaks a hard limit is not uploaded (the review page says what to
+# change). The numbers are deliberately the STRICTER published value
+# where sources differ, so a post that passes here passes on the platform.
+#
+# hard limits  = the upload is refused (or the post is hidden) beyond them
+# recommended  = only a note on the review page
+# =============================================================
+
+platforms:                        # one block per platform a channel can post to
+  tiktok:
+    caption_max_chars: 2200       # TikTok's caption limit (some accounts get 4,000; 2,200 is safe for all)
+    max_hashtags: 5               # hard: a post with more than 5 hashtags did not appear (found by hand, 2026-11-19)
+    recommended_hashtags: 5       # note above this many
+    title_max_chars: 0            # 0 = this platform has no separate title
+    forbidden_characters: []      # characters the platform rejects
+  youtube:
+    title_max_chars: 100          # YouTube Data API: a longer title is rejected (the uploader shortens it with "...")
+    caption_max_chars: 5000       # the description limit
+    max_hashtags: 15              # YouTube ignores EVERY hashtag on a video that has too many; 15 is the strict limit
+    recommended_hashtags: 5       # note above this many
+    forbidden_characters: ["<", ">"]   # the API rejects titles and descriptions with angle brackets
+  instagram:
+    caption_max_chars: 2200       # Instagram's caption limit
+    max_hashtags: 30              # hard limit per post
+    recommended_hashtags: 5       # Instagram's own advice is three to five
+    title_max_chars: 0            # 0 = no separate title
+    forbidden_characters: []      # none known
+  facebook:
+    caption_max_chars: 2200       # Reels descriptions follow Instagram's limit
+    max_hashtags: 30              # hard limit per post (same as Instagram)
+    recommended_hashtags: 5       # note above this many
+    title_max_chars: 0            # 0 = no separate title
+    forbidden_characters: []      # none known
