@@ -232,7 +232,7 @@ After comparing options, the recommended (and implemented) stack is:
 PEXELS_API_KEY=your-key-here
 ```
 
-**V.2 Visual plan per script** ✅ — `src/video/visual_planner.py`
+**V.2 Visual plan per script** ✅ — first built as `src/video/visual_planner.py`; superseded by `src/video/scene_planner.py` (M.2), and the old file was removed on 2026-12-01
 
 After a script is written, Claude Haiku analyses each spoken section and assigns a visual type
 (`stock_photo`, `chart`, or `text_card`) plus a search query. The plan is saved as JSON next

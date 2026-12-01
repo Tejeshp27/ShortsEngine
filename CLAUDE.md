@@ -5,7 +5,54 @@
 Read this file at the start of every session before reviewing or changing code.
 Update this file whenever significant behavior or architecture changes.
 
-### Latest: overnight pass — safety filter, reliability, fast review, monitors (2026-11-29)
+### Latest: project cleanup, review page checked, recording back on (2026-12-01)
+
+Owner: clean up the whole project, get it ready for reviewing clips, turn recording back on
+(no new features, nothing works differently). Done on a `cleanup` branch, one commit per kind
+of cleanup, `pytest` and `pytest -m golden` after each (golden 23/23 every time, ~6 min a run).
+- **Dead code removed:** unused functions, constants and imports (old metric fetchers in
+  `collector.py`, `scheduler._is_posting_time`, unused `queries.py` helpers, the ASS subtitle
+  writer in `captions.py`, the first visual planner `src/video/visual_planner.py`, small
+  wrappers only tests called). Code only tests used is kept in `_to_delete/removed_code/`.
+- **`_to_delete/`** (git-ignored, ~1.2 GB): things removed that the owner may want to look at
+  before deleting for good: service logs, renders that better renders replaced
+  (`output/backups/`), one-off database copies from before finished migrations, layout option
+  pictures, one orphaned excerpt (clip 8805, its video was deleted by hand). Delete the folder
+  when happy.
+- **Git:** four large research data files (39 MB) are no longer tracked (they stay in
+  `docs/research/` on this computer); `.gitignore` covers `_to_delete/`, `*.log`, `.pytest_cache/`.
+- **Settings moved to YAML (same values):** `live_recording.failed_start_seconds`,
+  `retry_failed_start_seconds`, `min_seconds_left_today`, `live_clip_tolerance_seconds`,
+  `spare_disk_gb`; `config/runtime.yaml` `publish_check_seconds`, `autopilot_retry_seconds`,
+  `heartbeat_fresh_seconds`. Every setting in `channels/` and `config/` is read by the code.
+- **Secrets:** `.env` was never committed and no key is in a tracked file. The status report no
+  longer prints TikTok's tracking query string (it carried the app's client key).
+  `.env.example` lists every key the code reads (added `DASHBOARD_PORT`).
+- **`requirements.txt`** matches the imports (removed `lottie`; added `starlette`, `av`,
+  `faster-whisper` for Python below 3.15: on 3.15 its `onnxruntime` requirement has no build, so
+  it is installed by hand with `pip install --no-deps faster-whisper`).
+- **Docstrings and headers:** every file has a header and every function, method and class a
+  docstring (tests included).
+- **Database:** no stuck jobs, sessions, chunks or uploads were found; the only broken record
+  was clip 8805 (see above). A backup from before the cleanup is in `cache/backups/`.
+- **Review page checked end to end** on the real database with three fake clips (then removed):
+  player, contact sheet, QA table, title ideas, on-screen text, layout picker, the three
+  decisions and the 12 reject reasons; every decision was saved to `review_decisions` /
+  `review_edits`. 35 of 35 checks passed.
+- **Recording is on again** (`live_recording.enabled: true`). Only streamers listed with a
+  permission note and date, enabled and not revoked are recorded (10 of 11; an entry without a
+  note or date does not load at all). Used footage is deleted as before (`retention.py`).
+  None of the approved streamers was live when it was switched on (13:01), so no test
+  recording could be made then: the first real recording is the test (a new row in
+  `live_sessions`, then a recording and drafts; the Stream clips page shows it).
+- **Rules learned (keep):** (1) fixture imports in tests (`portal`, `clip_portal`, `token`,
+  `workspace`, `runtime_space`) look unused to a linter but pytest needs them: never remove.
+  (2) `find_approved_streamer(...)` in `production.py` is the permission check even though its
+  result is not used: never remove the call. (3) `cache/clips/recordings/*.audio_events.json`
+  of deleted recordings are read by `moment_benchmark.py`: they are not orphans.
+**1121 tests pass; golden 23/23.** $0 spent on AI by the cleanup itself.
+
+### Earlier: overnight pass — safety filter, reliability, fast review, monitors (2026-11-29)
 
 Owner (asleep): work through 9 tasks alone; report in `docs/OVERNIGHT_REPORT.md` (read it
 first: per-task proof, questions for the owner, "how it works" notes). Nothing was committed.
@@ -429,8 +476,9 @@ use the standard one and note why.
   OpenAPI docs generated automatically, used by companies like Netflix and Uber.
 - **Database:** SQLite for local dev, PostgreSQL for production. Access via raw SQL
   (not an ORM) so the queries are readable and easy to explain.
-- **Frontend (Phase 5+):** React + TypeScript — the most in-demand frontend stack.
-  TypeScript is expected at almost every company hiring frontend engineers.
+- **Frontend:** server-rendered pages (FastAPI + Jinja2 templates, plain CSS and a little
+  JavaScript in `src/dashboard/static/`). React + TypeScript was the original plan; the
+  simpler option was chosen so every page stays easy to explain (revisit if wanted).
 - **Video:** FFmpeg (industry standard for video processing) + `edge-tts` (free
   neural TTS; swap for ElevenLabs later if quality needs to improve).
 - **Testing:** `pytest` — the standard Python test framework.
@@ -447,7 +495,7 @@ job (by GitHub stars, PyPI downloads, or industry surveys such as the Stack Over
 Developer Survey). If a less popular library is chosen for a good reason (e.g. cost,
 licence), add a comment explaining the trade-off.
 
-## Planned folder structure
+## Folder structure
 
 ```
 shortsengine/
@@ -466,9 +514,13 @@ shortsengine/
     publishing/         # TikTok / Instagram APIs
     clips/              # clips channel type (Twitch highlights): python -m src.clips
     storage/            # database models and queries
-    main.py             # command-line entry point
+    analytics/          # statistics, feedback loop, account health
+    dashboard/          # the private website (FastAPI + Jinja2), background jobs
+    main.py             # command-line entry point (news channel)
+  docs/                 # operating guides, plans (clip master plan, autopilot), research reports
   output/               # generated scripts / videos (git-ignored)
   cache/                # cached articles and LLM results (git-ignored)
+  _to_delete/           # cleanup holding folder (git-ignored; safe to delete)
   tests/
 ```
 
@@ -1139,7 +1191,10 @@ report: output/creator_setup_demo_2026_11_17/report.json. Nothing was uploaded.
 
 
 **Phases 1–7 code complete. M-series visual upgrade (M.1–M.6) code complete.
-A-series animated video engine (A.1–A.5) code complete — this is now the main way to render.**
+A-series animated video engine (A.1–A.5) code complete — this is now the main way to render
+news videos. L-series clips channel, the rolling live recorder, the clip master plan
+(phases 0–9) and Phase 10 autopilot (shadow mode) are built; see the "Latest"/"Earlier"
+entries at the top for the newest state.**
 
 - Phase 1: scripts generate for ~$0.013 ✅
 - Phase 2: `--render` produces a real 9:16 MP4 (Pillow + FFmpeg + macOS TTS) ✅
@@ -1315,25 +1370,17 @@ Full write-up in docs/video-quality-upgrade.md. Summary:
   removed. YouTube: Gaming category 20, description = clip caption + #Shorts.
 - 425 offline tests pass (tests/test_clips.py: 59). Real e2e upload→make run cost $0.0008.
 
-**Next human steps:**
-- Clips channel: create the Twitch app (see .env.example), add TWITCH_CLIENT_ID/SECRET,
-  add each streamer (note + date + facecam box) to channels/twitch_clips.yaml after written
-  permission, run `connect <streamer>` (Twitch only), connect a SEPARATE TikTok account
-  and a SEPARATE YouTube channel to twitch_clips, then `run --dry-run`, `run`, and watch the
-  first clip on a phone.
-- Listen to the CC0 music pick ("Stoned Song") or add own licensed tracks to
-  assets/music/news/ with a credits.yaml. Check the ElevenLabs plan covers
-  multilingual_v2 credits (~1,050 characters per 75-second video).
-- Watch draft #6 (FAA, upgraded render) and give visual feedback.
-- Configure approved developer apps/account credentials to validate real OAuth
-  and statistics. Existing .env tokens can be explicitly imported per channel.
-- Watch an animated render and give visual feedback; no paid render was needed
-  for the control-center implementation tests.
-- Choose a hosting approach for C.6 before any deployment.
-- Meta app: add `instagram_content_publish` + `pages_manage_posts`, give the user's
-  account an app role, reconnect Instagram, then try "Post now" on a test video.
-- YouTube: Google Cloud project + YouTube Data API v3 + OAuth client (consent screen
-  "In production" to avoid 7-day expiry), add keys to .env, Connect with Google.
+**Next human steps (checked 2026-12-01):**
+- Review the waiting drafts (53 on 2026-12-01) with reasons: http://localhost:8000/review or
+  the clip page. Autopilot needs about 100 reviewed clips with reasons before its numbers mean much.
+- Decide the "credit in the overlay" hard rule (it blocks autopilot "on" while
+  `credit.enabled: false`) and press Apply or Discard on the taste-guide proposal
+  (Acceptance page).
+- Draft 165 needs its own webcam box for Jason (not approved yet).
+- Look through `_to_delete/` and delete it when nothing in it is wanted.
+- Choose a hosting approach for C.6 before any deployment (nothing is deployed).
+- News channel: listen to the CC0 music pick or add own licensed tracks to
+  assets/music/news/ with a credits.yaml; give feedback on an animated render.
 
 ## Roadmap
 
@@ -1516,7 +1563,8 @@ C.1–C.5 together after confirming the C.0 login works.
 
 L.1 research/plan ✅ · L.2 config + permission check ✅ · L.3 find/download ✅ · L.4 Whisper +
 moment pick ✅ · L.5 vertical render ✅ · L.6 review/re-cut/TikTok drafts/scheduler ✅ ·
-L.7 live mode (EventSub chat spikes → Create Clip, N per stream) — later, not built ·
+L.7 live mode: built differently on 2026-11-19 as the rolling live recorder (Streamlink
+recording in chunks + anonymous chat counts; `src/clips/live_recorder.py`) ·
 L.8 tests + README ✅. Run with `python -m src.clips --channel twitch_clips run`.
 
 **Decisions so far:** server-rendered pages (FastAPI + Jinja2) rather than React for
@@ -1559,22 +1607,31 @@ python -m src.main --channel news --render             # classic still-picture v
 ```
 To change a graphic, edit `output/<channel>/<script>_storyboard.json` and render again (free).
 
-**Clips channel (Twitch highlights):**
+**Clips channel (stream highlights):** the supervisor does the work on its own (records
+approved streamers while live, makes clips, puts drafts in the review queue).
 ```bash
-python -m src.clips --channel twitch_clips connect <streamer>  # once per approved streamer
-python -m src.clips --channel twitch_clips run --dry-run       # free preview
-python -m src.clips --channel twitch_clips run                 # find, download, make drafts
-python -m src.clips --channel twitch_clips upload f.mp4 --streamer <kick name> --i-own-this
+python -m src.clips.runtime --health                           # is the supervisor alive?
+launchctl kickstart -k gui/$UID/com.shortsengine.clips         # restart it (Mac login service)
+python -m src.clips --channel twitch_clips decisions           # why moments were kept or skipped
+python -m src.clips --channel twitch_clips layout-preview <streamer>   # picture of a webcam box
+python -m src.clips --channel twitch_clips layout-approve <streamer>   # approve it
+python -m src.clips --channel twitch_clips record f.mp4 --streamer <name> --platform kick --i-own-this
+python -m src.clips --channel twitch_clips cycle --dry-run     # one pipeline cycle, nothing paid
 ```
+Older manual path (official Twitch clip downloads): `connect <streamer>`, `run --dry-run`, `run`,
+`upload f.mp4 --streamer <kick name> --i-own-this`.
 
 **Dashboard:**
 ```bash
 python -m src.dashboard.set_password   # first time (or to change the password)
 python -m src.dashboard.app            # then open http://localhost:8000
 ```
+Review clips at http://localhost:8000/review (fast, one at a time) or
+http://localhost:8000/videos?status=drafted (the queue; each clip has its own page).
+On this Mac the dashboard also runs as a login service (`com.shortsengine.dashboard`).
 
 **Tests:**
 ```bash
-pytest          # run all tests
-pytest -v       # verbose (shows each test name)
+pytest             # the fast offline tests (about a minute)
+pytest -m golden   # the golden layout tests: 23 cases from real clips (about 6 minutes)
 ```

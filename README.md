@@ -1,7 +1,7 @@
 # ShortsEngine
 
 A multi-channel content automation app. Its main channel records approved
-Twitch/Kick streamers live, finds the genuinely funny or surprising moments, edits
+Twitch, Kick and YouTube streamers live, finds the genuinely funny or surprising moments, edits
 them into vertical clips with the streamer's face kept whole, accurate captions and
 natural titles, checks every clip automatically, and sends it to a human review
 queue before anything is posted.
@@ -9,20 +9,23 @@ queue before anything is posted.
 **How a stream becomes a clip (2026-11-20 overhaul):**
 
 1. **Record** — the [rolling live recorder](docs/live-recording.md) captures approved
-   public streams in hour-long chunks and counts live chat reactions.
+   public streams in 30-minute pieces and counts live chat reactions.
 2. **Find moments** — Whisper words, sound labels (laughter, screams, cheering,
    music; local model), chat bursts and motion propose possible payoffs. Seven
    weighted categories (humor, surprise, hook, clarity, pacing, conversation,
    quality) rank them — loudness alone never wins.
-3. **Judge like an editor** — one cheap Claude Haiku call per recorded hour reads the
-   best few moments, explains the joke, picks setup-start and payoff-end, and
-   rejects anything without a payoff. Fewer clips (or none) is a valid result.
+3. **Judge like an editor** — for each piece, a scout model (Claude Sonnet) skims the
+   whole transcript for moments worth a look, then an editor model (Claude Haiku)
+   reads the best few, explains the joke, picks setup-start and payoff-end, and
+   rejects anything without a payoff (about 1.5 cents per 30-minute piece). Fewer
+   clips (or none) is a valid result.
 4. **Edit** — tight start/end, dead air cut but comedic pauses kept; Whisper
    mistakes (stock phrases over silence, loops) removed from captions; other voices
    captioned only when they talk with the streamer.
 5. **Frame** — face detection finds the streamer's webcam in every clip and stacks
-   it on top of the gameplay with the whole head visible (or a tall/square crop for
-   IRL); unsafe crops fall back to the full picture.
+   it big on top of the gameplay with the whole head visible (camera-only parts
+   follow the main person full-screen); a layout that would cut the face falls
+   back to the whole picture.
 6. **Title** — specific, natural titles from what actually happened; clickbait
    phrases, shouting and invented names are rejected.
 7. **Check and record** — automated QA (picture, sound, captions, content) and a
@@ -66,8 +69,9 @@ AI integration, OAuth, database design, data pipelines, Docker, and CI/CD.
                                                     ▼
                   ┌──────────────── quality gate (every render) ────────────────┐
                   │ layout check + contact sheet · audio · captions · content   │
-                  │ content safety filter: slurs · personal info on screen ·    │
-                  │ music · NSFW frames  (a hit → "needs review", never auto)   │
+                  │ content safety filter: personal info on screen · music      │
+                  │ (a hit → "needs review", never auto; slur and adult-picture │
+                  │ checks exist and are switched off on this channel)          │
                   └──────────────────────────────┬───────────────────────────────┘
                                                  ▼
                     review queue  ◄── owner: clip page or fast review (/review)
@@ -137,11 +141,12 @@ A typical full run costs **$0.05–$0.08** in AI API calls (script + self-check 
 | Layer | Technology | Why |
 |-------|-----------|-----|
 | Language | Python 3.11 | Industry standard for data/AI pipelines |
-| AI | Anthropic Claude (Haiku 4.5 + Sonnet 4.6) | Best-in-class reasoning; dual-model cost control |
+| AI | Anthropic Claude (Haiku 4.5, Sonnet 4.6, Sonnet 5.5; chosen per task by benchmark) | Cheapest model that does each job well; model names live in the channel YAML |
 | News | RSS + feedparser | Free; no scraping ToS issues |
 | Web framework | FastAPI + uvicorn | Industry standard, async, auto-docs, used at scale |
 | Database | SQLite (Postgres upgrade path) | Zero-setup for development; easy migration |
 | Video | edge-tts, Pillow, FFmpeg; optional ElevenLabs | Free voice/rendering path, with tracked estimates for optional paid voice |
+| Stream clips | Streamlink, whisper.cpp, OpenCV (YuNet faces), sherpa-onnx (voices, sounds) | Recording, speech-to-text and detection all run locally for free |
 | Publishing | TikTok Content Posting API, Meta Graph API, YouTube Data API v3 | Official APIs only |
 | Auth | bcrypt passwords, signed sessions and encrypted per-channel OAuth tokens | Platform flows still need approved apps and live credential testing |
 | Testing | pytest | Industry standard Python test framework |
@@ -152,7 +157,8 @@ A typical full run costs **$0.05–$0.08** in AI API calls (script + self-check 
 
 ## Setup
 
-**Requirements:** Python 3.11+, FFmpeg (`brew install ffmpeg`), Anthropic API key
+**Requirements:** Python 3.11+, FFmpeg (`brew install ffmpeg`), Anthropic API key.
+The clips channel also needs whisper.cpp and Streamlink (`brew install whisper-cpp streamlink`).
 
 ```bash
 # 1. Clone the repo
@@ -198,7 +204,7 @@ python -m src.main --channel news --render --animated
 # Classic render: one still picture per caption (free, no AI call)
 python -m src.main --channel news --render
 
-# Print a cost and activity report
+# Print a cost and activity report (every channel; add --channel news for one)
 python -m src.main --report
 ```
 
@@ -251,8 +257,8 @@ commercial use.
 Current status, counts and owner actions are in [AUTOMATION_STATUS.md](AUTOMATION_STATUS.md)
 and [HUMAN_SETUP_GUIDE.md](HUMAN_SETUP_GUIDE.md).
 
-The **Stream clips** dashboard now manages Twitch/Kick streamers, written
-permissions, live status, completed recordings, scored highlights and automation.
+The **Stream clips** dashboard manages the approved streamers, written
+permissions, live status, recordings, scored highlights and automation.
 It reuses the existing encrypted accounts, review queue and publishing scheduler.
 
 ```bash
@@ -280,7 +286,7 @@ render, `src/clips/layout_check.py` compares the finished frames with the source
 (whole picture shown, shape kept, the face whole and uncovered about 4 times a
 second, text inside the platforms' safe zone) and saves a contact sheet next to the
 video (`<video>.layout.png`, also on the video page) plus `<video>.qa.json`; any
-failure marks the clip "needs review". A golden test set of 14 real clips with
+failure marks the clip "needs review". A golden test set of 23 cases cut from real clips with
 known correct layouts (`tests/golden/`, `pytest -m golden`) proves it, and a
 deliberately broken render fails it. Since 2026-11-27 every streamer uses the
 research layouts ([docs/LAYOUT_RESEARCH.md](docs/LAYOUT_RESEARCH.md)): gameplay
@@ -291,8 +297,8 @@ main person full-screen, as the most-viewed clips do. The face is never cut. The
 
 Editing rules (ranking weights, framing, trimming, caption style, titles, QA) are
 in the `ranking`, `framing`, `trimming`, `titles`, `qa` and `captions` sections of
-`channels/twitch_clips.yaml` and the versioned profile `config/clip_ranking/v3.yaml`
-(earlier versions v1/v2 are kept for rollback); see
+`channels/twitch_clips.yaml` and the versioned profile `config/clip_ranking/v4.yaml`
+(earlier versions v1-v3 are kept for rollback); see
 [how moments are chosen and edited](docs/stream-clips.md#how-moments-are-chosen-and-edited-overhaul-2026-11-20).
 The rules come from watching about 13,900 TikTok streamer clips and comparing each
 account's breakouts with its own flops: [CLIP_PLAYBOOK.md](docs/CLIP_PLAYBOOK.md).
@@ -304,19 +310,16 @@ download workflow; the supervisor no longer calls that finder. Kick uses
 creator-supplied recordings or a completed-recording inbox; its published API has
 no clip/VOD-download endpoint. Neither platform grants arbitrary footage access.
 
-The configured sources are now **KaiCenat, StableRonaldo, Adapt, Marlon, Lacy,
-JasonTheWeen and Silky on Twitch**, plus **AdinRoss on Kick**, using consent
-reported by the project owner on November 17, 2026. Separate completed-recording
-inboxes are configured under `recordings/<platform>/<username>/`. Consent notes
-record the owner's confirmation date; they do not imply a creator API login.
-The persistent clip-processing flag is enabled and the independent runtime checks
-it automatically. Scheduled clip publishing remains a dry run. The owner's
-autonomous-workflow request enables approval of technically passing clips without
-quality warnings; news still requires human review.
-The setup demo report is `output/creator_setup_demo_2026_11_17/report.json`;
-it uses original synthetic media, not footage from any listed creator. A live
-readiness cycle confirmed that creator footage still needs API authorization or
-an authorized local recording.
+The approved streamers are listed in `channels/twitch_clips.yaml` (and in the
+permission table in `CLAUDE.md`): **Kai Cenat, StableRonaldo, Adapt, Marlon, Lacy,
+JasonTheWeen, DDG and DUB on Twitch, Adin Ross on Kick and IShowSpeed on YouTube**
+(Silky is listed but switched off). Every entry needs a permission note and date;
+a streamer without them, switched off, or marked `permission_revoked` is refused
+everywhere (recording, rendering and posting). Their live streams are recorded by
+the [rolling live recorder](docs/live-recording.md); recordings can also be
+imported by hand from `recordings/<platform>/<username>/`. The owner approves
+every clip before it can be posted (`automation.require_approval: true`), and
+scheduled clip publishing is a dry run (`automation.publish_dry_run: true`).
 
 ```bash
 python -m src.clips --channel twitch_clips connect TWITCH_USERNAME
@@ -371,18 +374,22 @@ Corrupt files and unreadable inboxes are reported on the cycle's job page while
 other recordings continue. Renamed duplicates do not use the per-cycle import
 limit, and moving an inbox to another creator reports any attribution conflicts.
 
-New channels default to review and publishing dry runs. The configured clips
-channel now opts into automatic approval after clean quality checks; scheduled
-publishing remains a dry run. After validating
-clips, connect this channel's own YouTube/TikTok accounts and configure posting
-times. YouTube begins with private uploads; choose public explicitly when ready.
+New channels default to review and publishing dry runs, and the configured clips
+channel keeps both: every clip waits for the owner's approval and scheduled
+publishing is a dry run ("Post now" on an approved clip is the only way one is
+sent). The channel has its own YouTube and TikTok connections; YouTube uploads
+use the `youtube.privacy` setting (public on this channel).
 TikTok uses the authorized inbox/manual workflow: current Direct Post guidelines
 restrict private upload utilities and cross-platform copying, so this app does not
 promise unattended public TikTok posts. You can export every MP4 manually.
 
 The supervisor reuses those same queues, checks stale workers, pauses heavy work
-below the configured free-disk threshold and removes only old temporary render
-fragments while idle. Originals and finished media are retained. Official API
+below the configured free-disk threshold and frees disk space as it goes: each
+recorded piece is deleted once its clips are made (a short excerpt around every
+clip is kept for re-cuts), a clip's files are deleted 24 hours after it was
+posted everywhere or rejected, and old temporary render fragments are removed
+while idle (`src/clips/retention.py`). Recordings imported by hand, and clips
+waiting for review or approved, are never deleted. Official API
 status polling records accepted uploads, TikTok inbox states and verified public
 URLs separately; it never resends a file to resolve an uncertain outcome.
 Runtime settings: `config/runtime.yaml`; health and rotating events:
@@ -397,8 +404,8 @@ its build still needs validation on a Docker host. No paid resources were provis
 
 The older `find`, `make`, `run`, `upload`, `list` commands still work; `make`/`run`
 use the older per-clip Claude picker and its configured API costs. Use `record` and
-`cycle` for the new free default. Automatic subject tracking and semantic gameplay
-recognition are not implemented. Live Twitch chat activity is counted by the rolling
+`cycle` for the newer path. Semantic gameplay recognition is not implemented (the
+picker works from speech, sound, faces, chat and motion). Live Twitch chat activity is counted by the rolling
 live recorder ([docs/live-recording.md](docs/live-recording.md)).
 
 [Complete Mac/server setup, API research, configuration, recovery, demo and limitations](docs/stream-clips.md).
@@ -584,7 +591,7 @@ shortsengine/
     dashboard/          # FastAPI web app: login, pages, job queue + retries, health, fast review
     main.py             # command-line entry point
   assets/fonts/         # Montserrat font (open licence) used for on-screen text
-  docs/                 # deployment guide, resume bullets
+  docs/                 # operating guides, the clip master plan and autopilot plan, research reports
   tests/                # 1,100+ offline pytest tests, golden layout set (tests/golden), taste test set (tests/taste)
   Dockerfile            # containerised build
   docker-compose.yml    # dashboard + pipeline services
@@ -601,7 +608,7 @@ only a new config file — no Python changes.
 
 ```yaml
 # channels/news.yaml (excerpt)
-name: "News Explained"
+name: "News Made Simple"
 niche: "US politics and current events"
 audience: "College students who don't follow the news closely"
 models:
@@ -643,8 +650,9 @@ sources:
 | 4 | ✅ Done | Instagram + Facebook Reels, YouTube Shorts, TikTok drafts, "Post now" + schedule |
 | 5 | ✅ Done | FastAPI dashboard |
 | 6 | ✅ Done | Analytics + feedback loop |
-| L | ✅ Code done | Twitch + Kick clips channel → TikTok + YouTube (needs a Twitch app and streamer logins) |
-| 7 | ✅ Done | Docker deploy + GitHub Actions CI + portfolio polish |
+| L | ✅ Running | Stream clips channel: live recorder → moments → clips → review queue (posting is a dry run until the owner turns it on) |
+| 7 | ✅ Done | Dockerfile + GitHub Actions CI + portfolio polish (no server deployed yet) |
+| Clips 0-9 | ✅ Done | Clip master plan: layouts that never cut the face, quality gate, golden test set ([plan](docs/CLIP_MASTER_PLAN.md)) |
 | 10 | 🟡 Shadow mode | Autopilot: structured reviews, owner judge, shadow mode, weekly learning ([plan](docs/AUTOPILOT_PLAN.md)) |
 
 ---
@@ -653,7 +661,7 @@ sources:
 
 ```bash
 pytest -v                       # 1,100+ fast offline tests (under a minute)
-pytest -m golden                # golden layout tests: renders 23 real clips (long: 1-3 hours)
+pytest -m golden                # golden layout tests: renders 23 cases from real clips (about 6 minutes)
 python -m src.clips.taste_test run   # frozen taste test: fails if the judge agrees with the owner less than before
 ```
 
@@ -706,7 +714,8 @@ python -m src.publishing.scheduler --dry-run
 
 Analytics totals use the latest cumulative snapshot per video/platform, rather than
 adding daily snapshots. Render AI spending is added to the video's database total
-even if rendering fails. ElevenLabs voice spending is not yet tracked.
+even if rendering fails. ElevenLabs voice spending is tracked as an estimate from the
+number of characters sent (`video.elevenlabs_usd_per_1000_chars` in the channel YAML).
 
 Run the offline regression tests with the virtual environment activated:
 
