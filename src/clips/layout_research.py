@@ -72,8 +72,6 @@ MIN_NEIGHBOURS = 5       # ...when it has at least this many, else all its video
 # Frame analysis size (a 9:16 frame).
 FRAME_WIDTH = 270
 FRAME_HEIGHT = 480
-# A row is "blurred fill" when its sharpness is below this share of the frame's sharp rows.
-BLUR_SHARE = 0.22
 # A row is a "black bar" when it is this dark and this flat.
 BLACK_BRIGHTNESS = 22
 BLACK_SPREAD = 10
