@@ -105,6 +105,7 @@ def test_ai_second_opinion_never_turns_an_unreadable_answer_into_clear():
     class RefusingLLM:
         """An AI client whose spending limit is used up."""
         def ask(self, *arguments, **options):
+            """Stand in for the AI client when the run's call limit is reached."""
             from src.generation.llm import CallLimitReached
             raise CallLimitReached("limit reached")
 
@@ -160,6 +161,7 @@ def test_a_private_message_marker_asks_for_a_look():
 def test_text_decoding_merges_repeats_and_keeps_doubled_letters():
     """The recogniser's step-by-step output becomes text: repeats merge, a 'nothing' step splits doubles."""
     def step(number):
+        """Build one output row of the fake text reader with a single character scored high."""
         row = np.zeros(97, dtype=np.float32)
         row[number] = 0.9
         return row
@@ -496,6 +498,7 @@ def test_an_unchecked_clip_is_checked_before_the_judge_and_a_crash_blocks_it(cli
     assert autopilot.safety_block(video_id, config) == ""
 
     def broken(video, config, llm=None):
+        """Stand in for a safety check whose model file is damaged."""
         raise RuntimeError("model file damaged")
 
     monkeypatch.setattr(safety, "check_existing_clip", broken)

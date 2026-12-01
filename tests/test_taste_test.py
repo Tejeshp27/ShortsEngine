@@ -112,6 +112,7 @@ def test_frozen_decisions_are_never_shown_to_the_live_judge(clip_portal):
     seen_pools = []
 
     def fake_judge(video, config, llm, pool, mode="shadow"):
+        """Stand in for the judge: remember which examples and mode it was given and always answer 0.9."""
         seen_pools.append(([decision["video_id"] for decision in pool], mode))
         return {"probability": 0.9}
 

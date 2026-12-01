@@ -355,6 +355,7 @@ def test_cleanup_waits_while_a_job_runs_and_one_broken_task_does_not_stop_the_ot
     (root / "output" / "runtime" / "maintenance.json").unlink()
 
     def broken(folder, keep):
+        """Stand in for a backup that fails because the disk cannot be written."""
         raise OSError("disk is read-only")
 
     monkeypatch.setattr(backups, "run_daily_backup", broken)
@@ -371,6 +372,7 @@ def test_supervisor_tick_runs_the_housekeeping_in_its_own_folder(tmp_path, monke
     seen = {}
 
     def fake_maintenance(now=None, busy=False, root=None):
+        """Stand in for the housekeeping: remember the folder and busy flag it was given."""
         seen["root"] = root
         seen["busy"] = busy
         return {"errors": {}, "retries": ["retry-1"]}
@@ -499,6 +501,7 @@ def test_token_warnings_only_for_tokens_that_cannot_renew_themselves():
     day = 86400
 
     def account(platform, expires=None, error="", connected_days_ago=1):
+        """Build one connected-account row for the token checks."""
         connected = datetime.fromtimestamp(now - connected_days_ago * day, timezone.utc).isoformat()
         return {"channel": "news", "platform": platform, "token_expires_at": expires, "connected_at": connected,
                 "last_error": error}
@@ -521,6 +524,7 @@ def test_collect_gathers_alerts_and_survives_a_broken_check(portal, monkeypatch)
     monkeypatch.setattr(health, "check_power", lambda: health.make_check("Power", "warn", "on battery", "Plug it in."))
 
     def crash():
+        """Stand in for a check that fails with a database error."""
         raise RuntimeError("database is locked")
 
     monkeypatch.setattr(health, "check_deliveries", crash)

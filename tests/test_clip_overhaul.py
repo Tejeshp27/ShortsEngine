@@ -184,11 +184,13 @@ class FakeLLM:
     """Returns a fixed answer and remembers the request."""
 
     def __init__(self, answer):
+        """Remember the answer to give back and start an empty list of requests."""
         self.answer = answer
         self.dry_run = False
         self.requests = []
 
     def ask(self, **request):
+        """Record the request and return the prepared answer (no real AI call)."""
         self.requests.append(request)
         return self.answer
 
@@ -519,7 +521,9 @@ def test_sound_labels_are_grouped_and_summarised():
     from src.clips import audio_events
 
     class Event:
+        """One sound the fake sound model heard: its name and how sure it is."""
         def __init__(self, name, prob):
+            """Save the sound's name and its chance (0-1)."""
             self.name = name
             self.prob = prob
     scores = audio_events.group_scores([Event("Giggle", 0.4), Event("Speech", 0.9), Event("Video game music", 0.5)])
@@ -743,9 +747,11 @@ def test_youtube_live_check_uses_streamlink(monkeypatch):
     calls = []
 
     class Result:
+        """What a finished Streamlink command returns: JSON listing one playable stream."""
         stdout = json.dumps({"streams": {"best": {}}})
 
     def fake_run(command, **options):
+        """Stand in for subprocess.run: remember the command and return the prepared result."""
         calls.append(command)
         return Result()
     monkeypatch.setattr(live_recorder.subprocess, "run", fake_run)
@@ -907,6 +913,7 @@ def test_keep_awake_follows_the_process(monkeypatch):
     started = []
 
     class FakeProcess:
+        """An empty stand-in for a child process."""
         pass
 
     monkeypatch.setattr(keep_awake.shutil, "which", lambda name: "/usr/bin/caffeinate")

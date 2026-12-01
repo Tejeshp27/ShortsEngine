@@ -78,12 +78,14 @@ class FakeLLM:
     """A stand-in for LLMClient that returns a fixed answer (or raises) and remembers the question."""
 
     def __init__(self, answer=None, error=None):
+        """Prepare the answer (or error) the fake AI client gives, and an empty call list."""
         self.answer = answer
         self.error = error
         self.total_cost = 0.0
         self.calls = []
 
     def ask(self, model, system_prompt, user_message, max_tokens, purpose, effort=None, images=None):
+        """Record what the judge sent (prompt, message, pictures) and return the prepared answer or raise the error."""
         self.calls.append({"system": system_prompt, "message": user_message, "images": images or []})
         if self.error:
             raise self.error

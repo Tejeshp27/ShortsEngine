@@ -639,6 +639,7 @@ class TestFootage:
         searched = []
 
         def fake_search(query, variant=0):
+            """Stand in for the footage search: remember the topic and return a made-up clip."""
             searched.append(query)
             return f"{query}.mp4"
 
@@ -652,6 +653,7 @@ class TestFootage:
     def test_scene_without_clip_reuses_previous_clip(self, monkeypatch):
         """If nothing can be found, the previous scene's clip keeps playing."""
         def fake_search(query, variant=0):
+            """Stand in for the footage search: only the topic "voting" has a clip."""
             if query == "voting":
                 return "voting.mp4"
             return None

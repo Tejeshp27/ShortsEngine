@@ -84,6 +84,7 @@ def test_requests_go_to_the_official_endpoints_in_batches_with_the_token_in_a_he
     calls = []
 
     def fake_api(method, url, token=None, **options):
+        """Stand in for the platform API: remember the call and say every asked video still exists."""
         calls.append((method, url, token, options))
         if "youtube" in url:
             return {"items": [youtube_item(video_id) for video_id in options["params"]["id"].split(",")]}
@@ -157,6 +158,7 @@ def test_a_removed_post_pauses_the_channel_once_and_is_not_asked_about_again(por
     asked = []
 
     def fake_check(platform, post_ids, access):
+        """Stand in for one platform check: remember the post IDs and report only "yt-fine" as found."""
         asked.append(sorted(post_ids))
         return account_health.youtube_findings(post_ids, {"items": [youtube_item("yt-fine")]})
 
@@ -195,6 +197,7 @@ def test_a_failed_request_is_never_treated_as_a_removed_post(portal):
     posted_video(root, post_id="yt-1")
 
     def unreachable(platform, post_ids, access):
+        """Stand in for a platform that cannot be reached."""
         raise ValueError("The platform could not be reached. Try again later.")
 
     summary = account_health.check_channel("news", now=NOW, check=unreachable, token_for=lambda account: "t")
@@ -202,6 +205,7 @@ def test_a_failed_request_is_never_treated_as_a_removed_post(portal):
     assert len(summary["errors"]) == 1 and summary["errors"][0].startswith("youtube:")
     # An expired token (the token lookup itself fails) is handled the same way.
     def no_token(account):
+        """Stand in for an account whose token has expired."""
         raise ValueError("This account token has expired. Reconnect it on the channel page.")
     summary = account_health.check_channel("news", now=NOW, check=unreachable, token_for=no_token)
     assert summary["new_events"] == [] and not summary["paused"]

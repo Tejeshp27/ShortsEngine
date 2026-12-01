@@ -35,6 +35,7 @@ def fake_instagram_graph(statuses):
     remaining = list(statuses)
 
     def fake_call(method, path, token, fields=None):
+        """Stand in for Meta's API: create a container, report its status step by step, then publish."""
         if path.endswith("/media"):
             return {"id": "container-1"}
         if path == "/container-1":
@@ -76,6 +77,7 @@ def test_instagram_processing_error_is_safe_to_retry(video_file, monkeypatch):
 def test_instagram_publish_step_failure_is_not_safe(video_file, monkeypatch):
     """A failure in the final publish step stays a normal (uncertain) error."""
     def fake_call(method, path, token, fields=None):
+        """Stand in for Meta's API where the final publish step loses its connection."""
         if path.endswith("/media_publish"):
             raise RuntimeError("connection lost")
         if path.endswith("/media"):
@@ -111,6 +113,7 @@ def test_facebook_finds_page_linked_to_instagram(monkeypatch):
 def test_facebook_reel_start_upload_finish(video_file, monkeypatch):
     """Start → upload → finish (PUBLISHED), all with the Page's token."""
     def fake_call(method, path, token, fields=None):
+        """Stand in for Meta's API for a Facebook Page upload: list the Pages, start, then finish."""
         if path == "/me/accounts":
             return PAGES
         if fields["upload_phase"] == "start":

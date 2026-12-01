@@ -265,6 +265,7 @@ def test_photo_lookups_are_cached_even_when_nothing_is_found(tmp_path, monkeypat
     calls = []
 
     def fake_download(subject, image_path):
+        """Stand in for the photo download: remember the subject and find nothing."""
         calls.append(subject)
         return None
 

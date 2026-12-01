@@ -304,19 +304,23 @@ def _extract_page_title(url):
     class TitleFinder(HTMLParser):
         """Minimal HTML parser that records the first <title> tag."""
         def __init__(self):
+            """Start with no title found yet."""
             super().__init__()
             self.in_title = False
             self.title = ""
 
         def handle_starttag(self, tag, attrs):
+            """Called by the parser for every opening tag; remember when <title> opens."""
             if tag == "title":
                 self.in_title = True
 
         def handle_endtag(self, tag):
+            """Called by the parser for every closing tag; remember when </title> closes."""
             if tag == "title":
                 self.in_title = False
 
         def handle_data(self, data):
+            """Called by the parser for the text between tags; keep it while inside <title>."""
             if self.in_title:
                 self.title += data
 

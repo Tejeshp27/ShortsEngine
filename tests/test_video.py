@@ -44,6 +44,7 @@ class TestGroupWords:
         assert groups[1]["text"] == "D"
 
     def test_empty_input_gives_empty_output(self):
+        """No words in gives no caption groups out."""
         assert _group_words([], 3) == []
 
     def test_chunk_size_one(self):

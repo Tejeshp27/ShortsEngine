@@ -15,6 +15,7 @@ def reading(time, happiness=0.0, surprise=0.0, faces=1):
 
 
 def test_read_jsonl_handles_gzip_and_bad_lines(tmp_path):
+    """A gzipped file is read line by line, skipping broken and empty lines."""
     path = tmp_path / "rows.jsonl.gz"
     with gzip.open(path, "wt") as handle:
         handle.write(json.dumps({"id": "1"}) + "\nbroken\n\n" + json.dumps({"id": "2"}) + "\n")
@@ -22,16 +23,19 @@ def test_read_jsonl_handles_gzip_and_bad_lines(tmp_path):
 
 
 def test_faces_by_video_joins_parts_in_time_order():
+    """Face readings saved in several parts for one video are joined in time order."""
     rows = [{"id": "a", "per_frame": [reading(5.0)]}, {"id": "a", "per_frame": [reading(1.0)]}]
     joined = watch.faces_by_video(rows)
     assert [item["time"] for item in joined["a"]] == [1.0, 5.0]
 
 
 def test_count_runs():
+    """Runs of at least two True values in a row are counted."""
     assert watch.count_runs([True, True, False, True, True, True, False, True]) == 2
 
 
 def test_face_measures_shock_only_counts_when_nobody_talks():
+    """Shocked faces count only while nobody talks; laughing runs and two-face shares are measured too."""
     cues = [[0.0, 2.0, "talking here"]]
     readings = [reading(0.5, surprise=0.9), reading(1.0, surprise=0.9),     # talking: not counted
                 reading(4.0, surprise=0.8), reading(4.5, surprise=0.7),     # quiet: counted
@@ -44,6 +48,7 @@ def test_face_measures_shock_only_counts_when_nobody_talks():
 
 
 def test_compare_uses_thresholds_and_counts_accounts():
+    """Hits and flops are picked by the given thresholds and compared inside each account."""
     clips = []
     for value in (1.0, 2.0, 3.0):
         clips.append({"author": "a", "rel": 6.0, "x": value + 5})
@@ -56,6 +61,7 @@ def test_compare_uses_thresholds_and_counts_accounts():
 
 
 def test_clip_measures_needs_speech_and_sound():
+    """A clip is measured only when it has speech and sound levels; otherwise it is left out."""
     row = {"author": "a", "rel": 3.0, "duration": 10, "cues": [[0.0, 3.0, "one two three four five six seven eight"]],
            "audio_env": [-20] * 100}
     measures = watch.clip_measures(row, [])

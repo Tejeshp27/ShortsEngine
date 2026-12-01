@@ -18,22 +18,26 @@ def make_words(times):
 
 
 def test_loud_gap_is_a_reaction_quiet_gap_is_not():
+    """A gap without words counts as a reaction when it is as loud as the talking, not when it is silent."""
     volume = [-20] * 5 + [-18, -19, -20] + [-55, -55, -55] + [-20] * 5
     assert ranking.gap_is_reaction(5, 8, volume, -20.0, []) is True
     assert ranking.gap_is_reaction(8, 11, volume, -20.0, []) is False
 
 
 def test_sound_model_laughter_makes_a_reaction_even_when_quieter():
+    """Laughter heard by the sound model makes a gap a reaction even when it is quieter than the talking."""
     volume = [-20] * 10 + [-40] * 3
     sounds = [{"laughter": 0.0}] * 10 + [{"laughter": 0.6}, {"laughter": 0.1}, {"laughter": 0.0}]
     assert ranking.gap_is_reaction(10, 13, volume, -20.0, sounds) is True
 
 
 def test_unknown_talk_level_without_sounds_is_not_a_reaction():
+    """With no talking level to compare with and no sound readings, a gap is never called a reaction."""
     assert ranking.gap_is_reaction(0, 3, [-20, -20, -20], None, []) is False
 
 
 def test_pacing_does_not_punish_a_laughing_gap():
+    """A loud gap is counted as a reaction beat (no dead air); a silent gap is dead air and lowers the pacing score."""
     # Talking 0-6 s and 9-15 s; a 3-second gap at 6-9 s.
     words = make_words([(second, second + 0.9) for second in range(0, 6)] +
                        [(second, second + 0.9) for second in range(9, 15)])
@@ -49,6 +53,7 @@ def test_pacing_does_not_punish_a_laughing_gap():
 
 
 def test_editor_message_marks_reaction_beats():
+    """The editor model's message marks a loud gap without words as a reaction."""
     from src.clips import editor
 
     words = make_words([(second, second + 0.9) for second in range(0, 6)] +
@@ -61,6 +66,7 @@ def test_editor_message_marks_reaction_beats():
 
 
 def test_editor_message_without_volume_has_no_beats():
+    """Without sound levels the editor's message has no reaction marks."""
     from src.clips import editor
 
     words = make_words([(0, 1), (5, 6)])
@@ -69,6 +75,7 @@ def test_editor_message_without_volume_has_no_beats():
 
 
 def test_trimming_keeps_a_loud_gap_and_cuts_a_quiet_one():
+    """Trimming shortens a silent gap but leaves a loud (reaction) gap alone."""
     from types import SimpleNamespace
 
     from src.clips.trimming import plan_trim
@@ -88,6 +95,7 @@ def test_trimming_keeps_a_loud_gap_and_cuts_a_quiet_one():
 
 
 def test_editor_message_shows_face_marks():
+    """Face marks such as "laughing hard" appear in the editor's message at their second."""
     from src.clips import editor
 
     words = make_words([(0, 1), (5, 6)])
@@ -97,11 +105,13 @@ def test_editor_message_shows_face_marks():
 
 
 def test_candidate_face_tracks_read_the_shown_range(monkeypatch):
+    """Faces are read over the same range the editor sees (context before, seconds after) and become marks."""
     from src.clips import expressions, recordings
 
     seen = []
 
     def fake_track(source, start, end, step_seconds=1.0):
+        """Stand in for the face reader: remember the range asked for and return two laughing readings."""
         seen.append((start, end))
         return [{"time": start + 1, "happiness": 0.95, "surprise": 0}, {"time": start + 2, "happiness": 0.95, "surprise": 0}]
 
@@ -113,6 +123,7 @@ def test_candidate_face_tracks_read_the_shown_range(monkeypatch):
 
 
 def test_people_hashtags_keep_names_and_skip_roles_and_the_streamer():
+    """People hashtags keep real names and skip roles ("his friend", "chat") and the streamer."""
     from src.clips import packaging
     tags = packaging.people_hashtags("Kai Cenat, Druski and his friend, chat", "kaicenat", "Kai Cenat")
     assert tags == ["#druski"]
@@ -120,6 +131,7 @@ def test_people_hashtags_keep_names_and_skip_roles_and_the_streamer():
 
 
 def test_people_hashtag_option_puts_other_people_after_the_streamer():
+    """The "people" hashtag option lists other named people after the streamer; older options are unchanged."""
     from src.clips import packaging
     tags = packaging.styled_hashtags("kaicenat", "twitch", "GTA V", "people", 4,
                                      who="Kai Cenat & Chris Rock", display_name="Kai Cenat")
@@ -136,6 +148,7 @@ def make_candidate(start, end, surprise, conversation, score):
 
 
 def test_face_evidence_reads_only_inside_the_window():
+    """Face evidence uses only the readings inside the moment's window."""
     readings = [{"time": 1, "surprise": 0.9, "faces": 2},
                 {"time": 12, "surprise": 0.3, "faces": 1},
                 {"time": 14, "surprise": 0.5, "faces": 2}]
@@ -145,6 +158,7 @@ def test_face_evidence_reads_only_inside_the_window():
 
 
 def test_profile_without_face_weights_changes_nothing():
+    """A profile without face_weights records the face evidence but leaves the scores alone."""
     profile = {"weights": {"humor": 25, "surprise": 25, "hook": 15, "clarity": 15,
                            "pacing": 5, "conversation": 10, "quality": 5}}
     candidate = make_candidate(0, 30, 0.2, 0.2, 40.0)
@@ -155,6 +169,7 @@ def test_profile_without_face_weights_changes_nothing():
 
 
 def test_surprised_face_lifts_a_moment_into_the_shortlist():
+    """A clearly surprised face lifts a moment above a slightly higher-scored calm one."""
     profile = {"weights": {"humor": 25, "surprise": 25, "hook": 15, "clarity": 15,
                            "pacing": 5, "conversation": 10, "quality": 5},
                "face_weights": {"surprise_peak": 0.25, "multi_face": 0.15}}
@@ -170,6 +185,7 @@ def test_surprised_face_lifts_a_moment_into_the_shortlist():
 
 
 def test_v3_profile_loads_with_face_weights_and_longer_lengths():
+    """Profile v3 loads with its face weights and longer preferred lengths."""
     profile = ranking.load_profile("config/clip_ranking/v3.yaml")
     assert profile["version"] == "v3"
     assert profile["face_weights"]["surprise_peak"] > 0
@@ -193,6 +209,7 @@ def quiet_sounds(seconds):
 
 
 def test_v3_does_not_count_a_scream_as_shock_but_v2_does():
+    """Profile v3 no longer counts a scream as shock (v2 does); a gasp still counts."""
     words = steady_words(60)
     sounds = quiet_sounds(40)
     sounds[10]["scream"] = 0.9
@@ -209,6 +226,7 @@ def test_v3_does_not_count_a_scream_as_shock_but_v2_does():
 
 
 def test_v3_leans_less_on_heard_laughter_and_scores_stay_in_range():
+    """Profile v3 gives heard laughter less weight than v2, and scores stay between 0 and 1."""
     words = steady_words(60)
     sounds = quiet_sounds(40)
     for second in range(10, 14):
@@ -223,6 +241,7 @@ def test_v3_leans_less_on_heard_laughter_and_scores_stay_in_range():
 
 
 def test_unknown_shock_sound_is_refused():
+    """A profile naming a sound the model does not know is refused with a clear message."""
     try:
         ranking.sound_rules({"shock_sounds": ["explosion"]})
     except ValueError as error:
@@ -232,6 +251,7 @@ def test_unknown_shock_sound_is_refused():
 
 
 def test_title_naming_the_other_person_scores_higher():
+    """A title that names the other person in the clip scores higher."""
     from src.clips import titles
     transcript = "chris rock just walked in bro what is happening druski"
     plain, _ = titles.title_score("Druski could not believe who walked in", transcript, ["Druski"], [], 12)
@@ -241,6 +261,7 @@ def test_title_naming_the_other_person_scores_higher():
 
 
 def test_in_gta_title_gets_a_small_penalty():
+    """A title with the flop phrase "in GTA" scores lower and the problem is reported."""
     from src.clips import titles
     transcript = "he stole the police car and drove into the ocean"
     clean, _ = titles.title_score("Jason stole a police car and drove into the ocean", transcript, ["Jason"], [], 12)
@@ -251,16 +272,19 @@ def test_in_gta_title_gets_a_small_penalty():
 
 
 def test_merge_ranges_joins_overlaps():
+    """Overlapping time ranges are joined into one; separate ones stay apart."""
     from src.clips.recordings import merge_ranges
     assert merge_ranges([(10, 20), (0, 5), (15, 30)]) == [(0, 5), (10, 30)]
     assert merge_ranges([]) == []
 
 
 def test_overlapping_candidates_read_each_stretch_once(monkeypatch):
+    """When moments overlap, each stretch of video is face-read only once."""
     from src.clips import expressions, recordings
     calls = []
 
     def fake_track(source, start, end):
+        """Stand in for the face reader: remember the range asked for and return one calm reading per second."""
         calls.append((start, end))
         readings = []
         second = start
@@ -278,6 +302,7 @@ def test_overlapping_candidates_read_each_stretch_once(monkeypatch):
 
 
 def test_a_moment_without_a_visible_face_gets_the_typical_face_values():
+    """A moment with no visible face gets the pool's typical face values, so it is not favoured."""
     profile = {"weights": {"humor": 25, "surprise": 25, "hook": 15, "clarity": 15,
                            "pacing": 5, "conversation": 10, "quality": 5},
                "face_weights": {"surprise_peak": 0.25, "multi_face": 0.15}}
