@@ -5,10 +5,10 @@
 Read this file at the start of every session before reviewing or changing code.
 Update this file whenever significant behavior or architecture changes.
 
-### Latest: project cleanup, review page checked, recording back on (2026-12-01)
+### Latest: project cleanup, review page checked, recording off (2026-12-01)
 
 Owner: clean up the whole project, get it ready for reviewing clips, turn recording back on
-(no new features, nothing works differently). Done on a `cleanup` branch, one commit per kind
+(no new features, nothing works differently); later the same day: stop the recording. Done on a `cleanup` branch, one commit per kind
 of cleanup, `pytest` and `pytest -m golden` after each (golden 23/23 every time, ~6 min a run).
 - **Dead code removed:** unused functions, constants and imports (old metric fetchers in
   `collector.py`, `scheduler._is_posting_time`, unused `queries.py` helpers, the ASS subtitle
@@ -39,12 +39,13 @@ of cleanup, `pytest` and `pytest -m golden` after each (golden 23/23 every time,
   player, contact sheet, QA table, title ideas, on-screen text, layout picker, the three
   decisions and the 12 reject reasons; every decision was saved to `review_decisions` /
   `review_edits`. 35 of 35 checks passed.
-- **Recording is on again** (`live_recording.enabled: true`). Only streamers listed with a
-  permission note and date, enabled and not revoked are recorded (10 of 11; an entry without a
-  note or date does not load at all). Used footage is deleted as before (`retention.py`).
-  None of the approved streamers was live when it was switched on (13:01), so no test
-  recording could be made then: the first real recording is the test (a new row in
-  `live_sessions`, then a recording and drafts; the Stream clips page shows it).
+- **Recording is OFF** (`live_recording.enabled: false`). It was switched on at 13:01 for the
+  check; none of the approved streamers was live, so no test recording could be made, and the
+  owner then asked to stop the recording. To record again set it to `true` (the supervisor
+  reads the YAML on every tick; no restart needed). Checked while it was on: only streamers
+  listed with a permission note and date, enabled and not revoked are recorded (10 of 11; an
+  entry without a note or date does not load at all), and used footage is deleted as before
+  (`retention.py`).
 - **Rules learned (keep):** (1) fixture imports in tests (`portal`, `clip_portal`, `token`,
   `workspace`, `runtime_space`) look unused to a linter but pytest needs them: never remove.
   (2) `find_approved_streamer(...)` in `production.py` is the permission check even though its
