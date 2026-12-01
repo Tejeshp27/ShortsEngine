@@ -96,7 +96,7 @@ def test_editor_message_shows_face_marks():
     assert "[3.0] (face: laughing hard)" in message
 
 
-def test_candidate_face_marks_uses_the_shown_range(monkeypatch):
+def test_candidate_face_tracks_read_the_shown_range(monkeypatch):
     from src.clips import expressions, recordings
 
     seen = []
@@ -106,7 +106,8 @@ def test_candidate_face_marks_uses_the_shown_range(monkeypatch):
         return [{"time": start + 1, "happiness": 0.95, "surprise": 0}, {"time": start + 2, "happiness": 0.95, "surprise": 0}]
 
     monkeypatch.setattr(expressions, "read_face_track", fake_track)
-    marks = recordings.candidate_face_marks("video.mp4", [{"start": 30, "end": 50}], [], 100, 20)
+    tracks = recordings.candidate_face_tracks("video.mp4", [{"start": 30, "end": 50}], 100, 20)
+    marks = recordings.face_marks_for(tracks, [])
     assert seen == [(10, 65)]
     assert marks == [[(11, "laughing hard")]]
 

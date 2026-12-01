@@ -39,19 +39,6 @@ def test_strongest_reaction_takes_the_highest_face():
     assert expressions.strongest_reaction([])["faces"] == 0
 
 
-def sample(time, happiness=0.0, surprise=0.0):
-    """One sampled picture's strongest reaction."""
-    return {"time": time, "happiness": happiness, "surprise": surprise,
-            "sadness": 0.0, "anger": 0.0, "fear": 0.0}
-
-
-def test_reaction_moments_need_two_pictures_in_a_row():
-    per_frame = [sample(0.0), sample(0.5, happiness=0.95), sample(1.0, happiness=0.9),
-                 sample(1.5), sample(2.0, surprise=0.8), sample(2.5)]
-    moments = expressions.reaction_moments(per_frame)
-    assert moments == [{"kind": "happiness", "start": 0.5, "end": 1.0, "peak": 0.95}]
-
-
 def reading_at(time, happiness=0.0, surprise=0.0):
     """One per-second face reading."""
     return {"time": time, "happiness": happiness, "surprise": surprise}

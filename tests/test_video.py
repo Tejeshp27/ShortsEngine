@@ -6,11 +6,7 @@
 # or FFmpeg, so they run entirely offline and cost nothing.
 # =============================================================
 
-import os
-
-import pytest
-
-from src.video.captions import _group_words, _seconds_to_ass_time, build_subtitle_file
+from src.video.captions import _group_words
 from src.video.tts import _extract_spoken_text
 
 
@@ -60,55 +56,6 @@ class TestGroupWords:
         assert len(groups) == 2
         assert groups[0]["text"] == "Hello"
         assert groups[1]["text"] == "world"
-
-
-class TestSecondsToAssTime:
-    """Tests for _seconds_to_ass_time — converts seconds to H:MM:SS.cs format."""
-
-    def test_zero_seconds(self):
-        assert _seconds_to_ass_time(0) == "0:00:00.00"
-
-    def test_one_minute(self):
-        assert _seconds_to_ass_time(60) == "0:01:00.00"
-
-    def test_fractional_seconds(self):
-        result = _seconds_to_ass_time(73.456)
-        assert result == "0:01:13.45"
-
-    def test_over_one_hour(self):
-        result = _seconds_to_ass_time(3661)
-        assert result == "1:01:01.00"
-
-
-class TestBuildSubtitleFile:
-    """Tests for build_subtitle_file — writes an .ass file from word timings."""
-
-    def test_creates_file(self, tmp_path):
-        """The function should create the output file."""
-        word_timings = [
-            {"word": "Hello", "start": 0.0, "end": 0.5},
-            {"word": "world", "start": 0.5, "end": 1.0},
-        ]
-        output_path = str(tmp_path / "test.ass")
-        result = build_subtitle_file(word_timings, output_path)
-        assert os.path.exists(result)
-
-    def test_file_contains_dialogue_lines(self, tmp_path):
-        """The output file should have at least one Dialogue line."""
-        word_timings = [
-            {"word": "Hello", "start": 0.0, "end": 0.5},
-            {"word": "world", "start": 0.5, "end": 1.0},
-        ]
-        output_path = str(tmp_path / "test.ass")
-        build_subtitle_file(word_timings, output_path)
-        with open(output_path) as f:
-            content = f.read()
-        assert "Dialogue:" in content
-
-    def test_raises_on_empty_timings(self, tmp_path):
-        """Passing an empty timing list should raise a ValueError."""
-        with pytest.raises(ValueError):
-            build_subtitle_file([], str(tmp_path / "test.ass"))
 
 
 # ---------------------------------------------------------------------------

@@ -5,7 +5,7 @@
 # a simple chart instead of a stock photo. The chart is generated
 # locally using matplotlib — no API key or internet connection needed.
 #
-# The visual planner (visual_planner.py) produces a "query" string
+# The scene planner (scene_planner.py) produces a "query" string
 # in the format "Label1:Value1, Label2:Value2" for chart segments.
 # This module parses that string and draws the chart.
 #
@@ -27,9 +27,6 @@ matplotlib.use("Agg")
 
 import matplotlib.pyplot as plt
 
-
-# Output folder for generated chart images.
-CHARTS_FOLDER = os.path.join("cache", "charts")
 
 # 9:16 portrait dimensions in pixels.
 VIDEO_WIDTH = 1080

@@ -40,7 +40,6 @@ from src.dashboard.settings import PROJECT_ROOT, channel_config, job_settings
 from src.storage.database import get_connection
 from src.storage.finance import ROUNDING_TOLERANCE, spent_today, utc_now
 
-ACTIVE_STATUSES = ("queued", "running")
 JOB_KINDS = ("discover", "generate", "render", "sync", "publish", "clip_render", "clip_pipeline", "clip_discovery",
              "autopilot", "autopilot_weekly")
 

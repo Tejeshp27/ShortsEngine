@@ -30,7 +30,6 @@ from zoneinfo import ZoneInfo
 from src.storage.database import get_connection
 
 DEFAULTS = {"min_posts_per_slot": 3, "min_posts_total": 15, "measure_after_hours": 36, "block_hours": 3}
-DAY_TYPES = ("weekdays", "weekend")
 
 
 def slot_of(moment, block_hours=3):

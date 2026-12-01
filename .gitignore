@@ -48,3 +48,7 @@ tests/golden/sources/
 
 # R history file an editor leaves behind (not part of this project)
 .Rhistory
+
+# --- Cleanup holding folder: things removed from the project that the owner may
+# want to look at before deleting them for good (never part of the project) ---
+_to_delete/

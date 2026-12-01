@@ -30,8 +30,6 @@ from PIL import Image, ImageDraw, ImageFont
 VIDEO_WIDTH = 1080
 VIDEO_HEIGHT = 1920
 
-ANIMATED_CACHE = os.path.join("cache", "animated")
-
 # Colour palette — dark background with bright accents.
 DARK_BG = (15, 20, 35)       # near-black navy
 ACCENT_GOLD = (255, 200, 60) # warm gold for numbers

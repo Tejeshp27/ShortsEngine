@@ -1,22 +1,21 @@
 # =============================================================
-# src/analytics/collector.py — collect video performance metrics
+# src/analytics/collector.py — the metrics table: save and read
+#                              video performance numbers
 #
-# Fetches views, likes, comments, shares and watch time from
-# Instagram and TikTok once per day for every posted video,
-# and saves them to the metrics table.
+# Views, likes, comments, shares and watch time are saved once a
+# day for every posted video. The numbers themselves are fetched
+# by the account-aware collector (src/analytics/accounts.py),
+# which knows each channel's connected accounts; this file holds
+# the metrics table, save_metrics() and the summary query the
+# dashboard and the ranking feedback read.
 #
 # Run once a day from a cron job or scheduler:
 #   python -m src.analytics.collector
 #
 # Data flows:
-#   TikTok API  → fetch_tiktok_metrics()  ─┐
-#   Instagram API → fetch_instagram_metrics() ─┤─► save_metrics()
-#                                            └► metrics table in DB
+#   accounts.sync_channel() ─► save_metrics() ─► metrics table in DB
 # =============================================================
 
-import json
-import urllib.request
-import urllib.parse
 from datetime import datetime, timezone
 
 from src.storage.database import get_connection
@@ -75,61 +74,6 @@ def save_metrics(video_id, platform, views=0, likes=0,
     )
     conn.commit()
     conn.close()
-
-
-def fetch_instagram_metrics(post_id, access_token):
-    """
-    Fetch like count and comment count for one Instagram post.
-
-    Args:
-        post_id (str): The Instagram media ID.
-        access_token (str): Valid Instagram access token.
-
-    Returns:
-        dict: {"likes": int, "comments": int}
-    """
-    params = urllib.parse.urlencode({
-        "fields": "like_count,comments_count",
-        "access_token": access_token,
-    })
-    url = f"https://graph.facebook.com/v20.0/{post_id}?{params}"
-    with urllib.request.urlopen(url, timeout=15) as resp:
-        data = json.loads(resp.read())
-    return {
-        "likes": data.get("like_count", 0),
-        "comments": data.get("comments_count", 0),
-    }
-
-
-def fetch_tiktok_metrics(video_id_tiktok, access_token):
-    """
-    Fetch view count, like count, comment count and share count for a TikTok video.
-
-    Args:
-        video_id_tiktok (str): The TikTok video ID.
-        access_token (str): Valid TikTok access token.
-
-    Returns:
-        dict: {"views": int, "likes": int, "comments": int, "shares": int}
-    """
-    url = "https://open.tiktokapis.com/v2/video/query/"
-    payload = json.dumps({
-        "filters": {"video_ids": [video_id_tiktok]},
-        "fields": ["id", "view_count", "like_count", "comment_count", "share_count"],
-    }).encode("utf-8")
-    request = urllib.request.Request(url, data=payload, method="POST")
-    request.add_header("Authorization", f"Bearer {access_token}")
-    request.add_header("Content-Type", "application/json; charset=UTF-8")
-    with urllib.request.urlopen(request, timeout=15) as resp:
-        data = json.loads(resp.read())
-
-    video_data = data.get("data", {}).get("videos", [{}])[0]
-    return {
-        "views": video_data.get("view_count", 0),
-        "likes": video_data.get("like_count", 0),
-        "comments": video_data.get("comment_count", 0),
-        "shares": video_data.get("share_count", 0),
-    }
 
 
 def collect_all_metrics():

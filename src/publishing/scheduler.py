@@ -72,35 +72,6 @@ def _load_all_channels():
     return channels
 
 
-def _is_posting_time(schedule, now_local_hour, now_local_minute, window_minutes=30):
-    """
-    Check whether the current time falls within any scheduled posting slot.
-
-    Args:
-        schedule (dict): The 'schedule' block from the channel config.
-        now_local_hour (int): Current hour in the channel's timezone (0-23).
-        now_local_minute (int): Current minute (0-59).
-        window_minutes (int): How many minutes before/after the target to allow.
-
-    Returns:
-        bool: True if it's time to post.
-    """
-    post_times = schedule.get("post_times", [])
-    for time_str in post_times:
-        # Time is stored as "HH:MM" in the config.
-        parts = time_str.split(":")
-        target_hour = int(parts[0])
-        target_minute = int(parts[1]) if len(parts) > 1 else 0
-
-        # Convert both times to minutes since midnight for easy comparison.
-        current_minutes = now_local_hour * 60 + now_local_minute
-        target_minutes = target_hour * 60 + target_minute
-
-        if abs(current_minutes - target_minutes) <= window_minutes:
-            return True
-    return False
-
-
 def find_posting_slot(schedule, now_utc):
     """Return the nearest scheduled UTC time as text, or None outside its window.
 

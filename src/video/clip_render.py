@@ -65,9 +65,6 @@ logger = logging.getLogger(__name__)
 # Used when FFprobe cannot tell a video's frame rate.
 DEFAULT_FRAMES_PER_SECOND = 30
 
-# A caption group ends at a pause longer than this (seconds), so a
-# new sentence after a pause starts on a fresh caption.
-CAPTION_PAUSE_SECONDS = 0.7
 # Keep a finished caption on screen this much longer, so short words
 # don't flash by.
 CAPTION_LINGER_SECONDS = 0.4

@@ -22,7 +22,6 @@
 # =============================================================
 
 import math
-import re
 from pathlib import Path
 
 import numpy as np
@@ -1167,21 +1166,3 @@ def describe_local(candidate):
     if not parts:
         parts.append("speech and activity")
     return "Local estimate: " + "; ".join(parts) + "."
-
-
-def similar_text(first, second):
-    """
-    Check whether two transcripts are nearly the same (a repeated moment).
-
-    Args:
-        first (str): One transcript.
-        second (str): Another.
-
-    Returns:
-        bool: True when they share more than 85% of their words.
-    """
-    words_one = set(re.findall(r"\w+", first.lower()))
-    words_two = set(re.findall(r"\w+", second.lower()))
-    if len(words_one) < 8 or len(words_two) < 8:
-        return False
-    return len(words_one & words_two) / len(words_one | words_two) > 0.85

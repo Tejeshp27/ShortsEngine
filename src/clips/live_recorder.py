@@ -313,29 +313,13 @@ def clip_spans_of(clips):
     return spans
 
 
-def viewer_clip_spans(broadcaster_id, wall_start, wall_end, stream_started_at):
-    """
-    List the clock spans of viewer-made Twitch clips made live during part of a stream.
-
-    Args:
-        broadcaster_id (str): The streamer's numeric Twitch ID.
-        wall_start (float): Start of the period (clock time).
-        wall_end (float): End of the period (clock time).
-        stream_started_at (float): When the broadcast began (0 if unknown).
-
-    Returns:
-        list[tuple]: (start clock time, end clock time) for each clip.
-    """
-    return clip_spans_of(live_viewer_clips(broadcaster_id, wall_start, wall_end, stream_started_at))
-
-
 def save_chunk_evidence(recording_id, session, stream_start, duration, clock, clips):
     """
     Keep a small record of what the audience did during one chunk, for later checks.
 
     The raw video is deleted after clipping, but this file stays (a few KB).
     It lets us check later whether the ranker found the moments viewers
-    clipped (src/clips/viewer_clip_check.py): it holds the clock-to-video
+    clipped (src/clips/moment_benchmark.py): it holds the clock-to-video
     timing and each viewer clip's ID, place and view count at this moment.
 
     Args:

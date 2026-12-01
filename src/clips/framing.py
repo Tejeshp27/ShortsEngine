@@ -351,39 +351,6 @@ def head_box(face):
             "bottom": face["y"] + face["h"] * (1 + HEAD_BELOW)}
 
 
-def box_contains(outer, inner, tolerance=0.0):
-    """
-    Check whether one box is completely inside another.
-
-    Args:
-        outer (dict): {"left", "top", "right", "bottom"}.
-        inner (dict): Same keys.
-        tolerance (float): How far the inner box may stick out.
-
-    Returns:
-        bool: True when inner fits inside outer.
-    """
-    return (inner["left"] >= outer["left"] - tolerance and inner["top"] >= outer["top"] - tolerance
-            and inner["right"] <= outer["right"] + tolerance and inner["bottom"] <= outer["bottom"] + tolerance)
-
-
-def crop_to_box(crop, source_width, source_height):
-    """
-    Turn a pixel crop into a fractional box.
-
-    Args:
-        crop (dict): {"x", "y", "width", "height"} in pixels.
-        source_width (int): Picture width.
-        source_height (int): Picture height.
-
-    Returns:
-        dict: {"left", "top", "right", "bottom"} as fractions.
-    """
-    return {"left": crop["x"] / source_width, "top": crop["y"] / source_height,
-            "right": (crop["x"] + crop["width"]) / source_width,
-            "bottom": (crop["y"] + crop["height"]) / source_height}
-
-
 # ---------------------------------------------------------------------------
 # Finding the webcam's border
 # ---------------------------------------------------------------------------

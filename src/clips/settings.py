@@ -41,22 +41,6 @@ class StreamerNotApproved(Exception):
     """Raised when someone tries to use clips from a streamer who is not approved."""
 
 
-class FacecamBox(BaseModel):
-    """
-    Where a streamer's webcam sits in their 16:9 stream picture.
-
-    Saved in each streamer's layout profile (streamers/<username>.yaml,
-    see src/clips/facecam.py). All four numbers are fractions of the
-    picture (0.0 to 1.0), so the same box works for 720p and 1080p streams.
-    For example x=0.75, y=0.0, width=0.25, height=0.3 is a webcam in the
-    top-right corner.
-    """
-    x: float = Field(ge=0, le=1)
-    y: float = Field(ge=0, le=1)
-    width: float = Field(gt=0, le=1)
-    height: float = Field(gt=0, le=1)
-
-
 class ApprovedStreamer(BaseModel):
     """
     One streamer who agreed in writing that we may use their clips.

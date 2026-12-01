@@ -370,16 +370,3 @@ def caption_words_per_second(words):
                 break
         peak = max(peak, count / 2.0)
     return peak
-
-
-def has_letters(text):
-    """
-    Check that a caption word contains at least one letter or digit.
-
-    Args:
-        text (str): A word.
-
-    Returns:
-        bool: True for real words.
-    """
-    return re.search(r"[A-Za-z0-9]", text) is not None

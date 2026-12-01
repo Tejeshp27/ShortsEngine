@@ -18,7 +18,6 @@
 import argparse
 import json
 import re
-import re
 import statistics
 import time
 from datetime import datetime, timedelta, timezone

@@ -238,57 +238,6 @@ def strongest_reaction(faces):
     return summary
 
 
-def reaction_moments(per_frame, threshold=0.6, minimum_frames=2):
-    """
-    Find the moments where a face clearly shows a strong reaction.
-
-    Args:
-        per_frame (list[dict]): strongest_reaction() for each sampled picture,
-            each with an added "time" (seconds).
-        threshold (float): A reaction counts when its chance is at least this.
-        minimum_frames (int): It must last this many pictures in a row, so a
-            single misread picture does not count.
-
-    Returns:
-        list[dict]: {"kind": "happiness"/"surprise"/..., "start", "end",
-        "peak"} for each reaction moment, in time order.
-
-    Example:
-        reaction_moments([{"time": 1, "happiness": 0.9, ...},
-                          {"time": 1.5, "happiness": 0.8, ...}])
-        # [{"kind": "happiness", "start": 1, "end": 1.5, "peak": 0.9}]
-    """
-    moments = []
-    for kind in ("happiness", "surprise", "sadness", "anger", "fear"):
-        run = []
-        for sample in per_frame + [None]:
-            if sample is not None and sample.get(kind, 0.0) >= threshold:
-                run.append(sample)
-                continue
-            if len(run) >= minimum_frames:
-                peak = 0.0
-                for item in run:
-                    peak = max(peak, item[kind])
-                moments.append({"kind": kind, "start": run[0]["time"], "end": run[-1]["time"],
-                                "peak": round(peak, 3)})
-            run = []
-    moments.sort(key=moment_start)
-    return moments
-
-
-def moment_start(moment):
-    """
-    Return when a reaction moment starts (used for sorting).
-
-    Args:
-        moment (dict): From reaction_moments.
-
-    Returns:
-        float: Start time in seconds.
-    """
-    return moment["start"]
-
-
 # ---------------------------------------------------------------------------
 # Face marks for the editor model
 # ---------------------------------------------------------------------------

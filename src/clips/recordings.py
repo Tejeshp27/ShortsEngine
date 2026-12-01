@@ -565,25 +565,6 @@ def read_engagement(path, duration):
     return cleaned
 
 
-def candidate_face_marks(source, candidates, words, duration, context_seconds, after_seconds=15):
-    """
-    Read faces across each shortlisted moment and turn them into editor marks.
-
-    Args:
-        source (str): The recording file.
-        candidates (list[dict]): Shortlisted windows (start, end).
-        words (list[dict]): Timed words.
-        duration (float): Recording length.
-        context_seconds (float): Seconds shown before each window (same as the editor).
-        after_seconds (float): Seconds shown after each window (same as the editor).
-
-    Returns:
-        list: For each candidate, a list of (second, "laughing hard"/"shocked").
-    """
-    tracks = candidate_face_tracks(source, candidates, duration, context_seconds, after_seconds)
-    return face_marks_for(tracks, words)
-
-
 def candidate_face_tracks(source, candidates, duration, context_seconds, after_seconds=15):
     """
     Read faces once a second across each candidate (plus the context the editor sees).
@@ -659,4 +640,3 @@ def face_marks_for(tracks, words):
     for track in tracks:
         marks.append(face_marks(track, words))
     return marks
-

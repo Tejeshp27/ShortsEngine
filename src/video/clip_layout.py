@@ -1125,20 +1125,6 @@ def shows_whole_frame(plan, source_width, source_height):
     return whole and on_screen
 
 
-def panel_box(panel):
-    """
-    Give a panel's screen rectangle as left/top/right/bottom.
-
-    Args:
-        panel (dict): From make_panel().
-
-    Returns:
-        dict: {"left", "top", "right", "bottom"} in screen pixels.
-    """
-    return {"left": panel["left"], "top": panel["top"],
-            "right": panel["left"] + panel["width"], "bottom": panel["top"] + panel["height"]}
-
-
 def text_blocks(positions, caption_height=CAPTION_BLOCK_HEIGHT, hook_height=HOOK_BLOCK_HEIGHT):
     """
     Describe the screen rows the hook and the captions will cover.

@@ -21,7 +21,6 @@
 # =============================================================
 
 import difflib
-import json
 import statistics
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path

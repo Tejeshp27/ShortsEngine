@@ -11,7 +11,7 @@
 #
 # How it fits in:
 #   main.py → render.py → tts.py  (get_voiceover)
-#                       → captions.py (build_subtitle_file)
+#                       → captions.py (_group_words: the caption groups drawn on the frames)
 # =============================================================
 
 import asyncio

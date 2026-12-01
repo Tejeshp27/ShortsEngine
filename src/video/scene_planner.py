@@ -2,7 +2,7 @@
 # src/video/scene_planner.py — plan which visual to show for each
 # segment of a script (M.2 of the M-series visual upgrade)
 #
-# This module supersedes visual_planner.py. It uses Claude Haiku
+# It replaced the first visual planner (removed 2026-12-01). It uses Claude Haiku
 # to plan a richer "scene plan" with five visual types:
 #
 #   footage   — short B-roll video clip from Pexels Video

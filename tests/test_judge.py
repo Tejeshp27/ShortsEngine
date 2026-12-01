@@ -6,11 +6,9 @@
 # counts correctly. No paid calls: the AI client is replaced by a fake.
 # =============================================================
 
-import json
-
 import pytest
 
-from src.clips import judge, reviews
+from src.clips import judge
 from tests.test_clips import clip_portal  # noqa: F401 (a fixture)
 from tests.test_control_center import execute, portal, token  # noqa: F401 (fixtures)
 

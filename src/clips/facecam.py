@@ -1585,71 +1585,6 @@ def face_focus_x(samples, run, full_camera_face_height, slice_width=None):
     return (left + right) / 2
 
 
-def follow_main_person(samples, run, full_camera_face_height, slice_width, min_seconds):
-    """
-    Split a camera-only stretch into pieces that each crop around the main person.
-
-    Top IRL clips "cut to whoever is in focus". Walking through the checked
-    frames, a piece grows while the main person (the biggest face) stays
-    inside one full-screen slice; when they move out of it, a new piece
-    starts. Pieces shorter than min_seconds (too jumpy to crop steadily)
-    show the whole picture instead.
-
-    Args:
-        samples (list[dict]): From read_samples().
-        run (dict): {"start", "end"} — one camera-only range.
-        full_camera_face_height (float): Only faces at least half this tall count.
-        slice_width (float): The full-screen slice's width as a share of the frame.
-        min_seconds (float): Shortest cropped piece.
-
-    Returns:
-        list[dict]: {"start", "end", "focus"} pieces covering the run, in order;
-                    "focus" is the slice centre (0-1) or None for the whole picture.
-    """
-    inside = []
-    for sample in samples:
-        if run["start"] <= sample["time"] <= run["end"]:
-            inside.append(sample)
-    groups = []
-    current = None
-    for sample in inside:
-        main = None
-        for face in sample["faces"]:
-            if face["h"] >= full_camera_face_height * 0.5 and (main is None or face["h"] > main["h"]):
-                main = face
-        if main is None:
-            if current is not None:
-                current["times"].append(sample["time"])
-            continue
-        left = main["x"] - FOLLOW_PADDING * main["w"]
-        right = main["x"] + main["w"] * (1 + FOLLOW_PADDING)
-        if current is not None and max(current["right"], right) - min(current["left"], left) <= slice_width:
-            current["left"] = min(current["left"], left)
-            current["right"] = max(current["right"], right)
-            current["times"].append(sample["time"])
-            continue
-        current = {"left": left, "right": right, "times": [sample["time"]]}
-        groups.append(current)
-    if not groups:
-        return [{"start": run["start"], "end": run["end"], "focus": None}]
-    pieces = []
-    for number, group in enumerate(groups):
-        start = run["start"]
-        if number > 0:
-            start = round((groups[number - 1]["times"][-1] + group["times"][0]) / 2, 3)
-        end = run["end"]
-        if number < len(groups) - 1:
-            end = round((group["times"][-1] + groups[number + 1]["times"][0]) / 2, 3)
-        focus = (group["left"] + group["right"]) / 2
-        if end - start < min_seconds:
-            focus = None
-        if pieces and pieces[-1]["focus"] is None and focus is None:
-            pieces[-1]["end"] = end
-        else:
-            pieces.append({"start": start, "end": end, "focus": focus})
-    return pieces
-
-
 def track_main_person(samples, run, full_camera_face_height, frame_width_share, max_speed=0.6, cut_jump=0.15):
     """
     Follow the main person (the biggest face) through a camera-only range, for a moving crop.
@@ -1981,22 +1916,6 @@ def describe_ranges(ranges):
     for run in ranges:
         parts.append(f"{run['label']} {run['start']:.1f}-{run['end']:.1f} s")
     return ", ".join(parts) + "."
-
-
-def latest_source_for(username):
-    """
-    Find the most recent saved video of a streamer (for the layout preview).
-
-    Args:
-        username (str): The streamer's login.
-
-    Returns:
-        str or None: A video path that exists on disk.
-    """
-    sources = recent_sources_for(username, 1)
-    if sources:
-        return sources[0]
-    return None
 
 
 def recent_sources_for(username, limit=8):

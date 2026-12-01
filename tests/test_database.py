@@ -133,20 +133,6 @@ def test_set_video_path_updates_row():
     assert video["video_path"] == "output/videos/news/2026-11-07-video.mp4"
 
 
-def test_save_cost_event():
-    """Saving a cost event should not raise an error."""
-    video_id = q_module.save_video("news", "Cost story", "https://c.com", "c.md", 0.0)
-    q_module.save_cost_event(
-        video_id=video_id,
-        channel="news",
-        purpose="ranking",
-        model="claude-haiku-4-5",
-        input_tokens=2000,
-        output_tokens=50,
-        cost_usd=0.0022,
-    )
-
-
 def test_mark_posted_changes_status():
     """mark_posted should set status to 'posted' and record posted_at."""
     video_id = q_module.save_video("news", "Posted", "https://p.com", "p.md", 0.0)

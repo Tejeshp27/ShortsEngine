@@ -142,7 +142,8 @@ def test_only_clips_made_live_inside_the_chunk_count(monkeypatch):
              clip(5200, None),        # brand new, no offset yet: treated as live
              clip(9000, 9000)]        # outside the chunk (Twitch's filter is loose)
     monkeypatch.setattr(twitch, "discover_clips", lambda *args, **kwargs: {"items": items, "truncated": False})
-    spans = live_recorder.viewer_clip_spans("1", started + 4800, started + 5400, started)
+    clips = live_recorder.live_viewer_clips("1", started + 4800, started + 5400, started)
+    spans = live_recorder.clip_spans_of(clips)
     assert spans == [(started + 4970, started + 5000), (started + 5170, started + 5200)]
 
 

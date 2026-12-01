@@ -540,13 +540,13 @@ def produce_clip(config, settings, clip, moment, words, video_path, notes_path):
         # This clip's packaging experiment: its caption style and context-line time.
         from src.clips.packaging import render_overrides
         settings = render_overrides(settings, metadata_options)
-    streamer = find_approved_streamer(settings, clip["streamer"], platform=clip["platform"])
+    # The permission check: this raises (and stops the render) when the streamer is not approved.
+    find_approved_streamer(settings, clip["streamer"], platform=clip["platform"])
     source = clip["file_path"]
     signals = json.loads(clip.get("signals_json") or "{}")
     metadata = json.loads(clip.get("metadata_json") or "{}")
     decision = json.loads(clip.get("decision_json") or "{}")
     review = signals.get("review") or {}
-    category = signals.get("category", "")
     try:
         profile = load_profile(settings.ranking.profile)
     except ValueError:

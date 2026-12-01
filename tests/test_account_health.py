@@ -13,8 +13,6 @@
 from datetime import datetime, timedelta, timezone
 from unittest.mock import Mock
 
-import pytest
-
 from src.analytics import account_health
 from src.dashboard import accounts, health
 from src.publishing import scheduler

@@ -49,35 +49,6 @@ def save_video(channel, story_title, story_url, script_path, cost_usd):
     return video_id
 
 
-def save_cost_event(video_id, channel, purpose, model,
-                    input_tokens, output_tokens, cost_usd):
-    """
-    Record one AI call's token usage and cost linked to a video.
-
-    Args:
-        video_id (int): The ID of the video this call belongs to.
-        channel (str): The channel key.
-        purpose (str): What the call was for, e.g. "ranking" or "writing".
-        model (str): The model used, e.g. "claude-haiku-4-5".
-        input_tokens (int): Tokens sent to the model.
-        output_tokens (int): Tokens the model wrote back.
-        cost_usd (float): The cost of this call in US dollars.
-    """
-    conn = get_connection()
-    conn.execute(
-        """
-        INSERT INTO cost_events
-            (video_id, channel, purpose, model, input_tokens,
-             output_tokens, cost_usd, created_at)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        """,
-        (video_id, channel, purpose, model, input_tokens, output_tokens,
-         cost_usd, datetime.now(timezone.utc).isoformat(timespec="seconds")),
-    )
-    conn.commit()
-    conn.close()
-
-
 def set_video_path(video_id, video_path):
     """
     Store the path to the finished MP4 video file.
@@ -90,23 +61,6 @@ def set_video_path(video_id, video_path):
     conn.execute(
         "UPDATE videos SET video_path = ? WHERE id = ?",
         (video_path, video_id),
-    )
-    conn.commit()
-    conn.close()
-
-
-def set_video_cost(video_id, cost_usd):
-    """
-    Update the total AI cost on a video row.
-
-    Args:
-        video_id (int): The video row to update.
-        cost_usd (float): New total cost in US dollars.
-    """
-    conn = get_connection()
-    conn.execute(
-        "UPDATE videos SET total_cost_usd = ? WHERE id = ?",
-        (cost_usd, video_id),
     )
     conn.commit()
     conn.close()
@@ -243,30 +197,6 @@ def get_video_by_id(video_id):
     ).fetchone()
     conn.close()
     return row
-
-
-def get_all_videos(channel=None):
-    """
-    Fetch every video row, newest first.
-
-    Args:
-        channel (str or None): If given, only return videos for that channel.
-
-    Returns:
-        list[sqlite3.Row]: All matching rows.
-    """
-    conn = get_connection()
-    if channel:
-        rows = conn.execute(
-            "SELECT * FROM videos WHERE channel = ? ORDER BY created_at DESC",
-            (channel,),
-        ).fetchall()
-    else:
-        rows = conn.execute(
-            "SELECT * FROM videos ORDER BY created_at DESC"
-        ).fetchall()
-    conn.close()
-    return rows
 
 
 def add_video_cost(video_id, cost_usd):
