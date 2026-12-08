@@ -11,7 +11,7 @@
 
 # Build the already-used whisper.cpp CLI for CPU transcription on Linux.
 # A separate build stage keeps compilers and source out of the runtime image.
-FROM python:3.11-slim AS whisper-builder
+FROM python:3.12-slim AS whisper-builder
 RUN apt-get update && apt-get install -y --no-install-recommends \
     git cmake g++ ca-certificates \
     && rm -rf /var/lib/apt/lists/*
@@ -23,9 +23,9 @@ RUN git clone --depth 1 --branch v1.9.5 https://github.com/ggml-org/whisper.cpp.
        -DGGML_OPENMP=OFF -DWHISPER_BUILD_TESTS=OFF -DWHISPER_CURL=OFF \
     && cmake --build /tmp/whisper/build --config Release --target whisper-cli -j 2
 
-# Start from the official slim Python 3.11 image.
+# Start from the official slim Python 3.12 image (PyAV 19 needs 3.12+).
 # "slim" means no extra OS packages — keeps the image small.
-FROM python:3.11-slim
+FROM python:3.12-slim
 
 # Set the working directory inside the container.
 WORKDIR /app
