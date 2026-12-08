@@ -226,14 +226,17 @@ def strongest_reaction(faces):
         dict: {"happiness": highest happiness chance, "surprise": highest
         surprise chance, "sadness", "anger", "fear": the same,
         "faces": how many faces were read, "biggest_face": the tallest face's
-        height as a share of the picture}. All 0 when there is no face.
+        height as a share of the picture, "face_spots": [x, y, w, h] of each
+        face as shares of the picture}. All 0 (and no spots) when there is no face.
 
     Example:
         strongest_reaction([])   # {"happiness": 0.0, ..., "faces": 0}
     """
     summary = {"happiness": 0.0, "surprise": 0.0, "sadness": 0.0, "anger": 0.0, "fear": 0.0,
-               "faces": len(faces), "biggest_face": 0.0}
+               "faces": len(faces), "biggest_face": 0.0, "face_spots": []}
     for face in faces:
+        # Where each face is: a face inside the streamer's webcam panel means gameplay with a webcam.
+        summary["face_spots"].append([round(float(face.get(key, 0.0)), 3) for key in ("x", "y", "w", "h")])
         # A tall face means the streamer's camera fills the screen (no game on screen).
         summary["biggest_face"] = max(summary["biggest_face"], round(float(face.get("h", 0.0)), 3))
         for name in ("happiness", "surprise", "sadness", "anger", "fear"):
