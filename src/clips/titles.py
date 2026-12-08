@@ -442,7 +442,11 @@ def choose_titles(review, transcript, name, username, platform, other_names, rec
     minimum = title_settings.minimum_score
     if not youtube or not usable(youtube, youtube_scores, minimum):
         quoted = quote_title(transcript, title_settings.youtube_max_words - 2)
-        youtube = f"{name}: {quoted}" if quoted else f"{name} on stream"
+        # "On Name's stream" and not "Name: ...": the quote is the clip's last
+        # short sentence, and code cannot tell who said it (a friend, a kid, a
+        # video the streamer is watching). Drafts 177, 181 and 182 put someone
+        # else's line in the streamer's mouth.
+        youtube = f"On {name}'s stream: {quoted}" if quoted else f"{name} on stream"
         method = "quote from the clip (no model title passed the checks)"
     elif name.lower() not in youtube.lower() and username.lower() not in youtube.lower():
         youtube = f"{name}: {youtube}"
