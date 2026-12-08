@@ -429,7 +429,7 @@ def build_hashtags(username, platform, game, channel_tags, maximum=4):
 
 
 def choose_titles(review, transcript, name, username, platform, other_names, recent_titles,
-                  title_settings, channel_tags):
+                  title_settings, channel_tags, topic_names=None):
     """
     Produce the four separate texts for one clip.
 
@@ -443,12 +443,23 @@ def choose_titles(review, transcript, name, username, platform, other_names, rec
         recent_titles (list[str]): Recent YouTube titles of this channel.
         title_settings (TitleSettings): Limits from the channel YAML.
         channel_tags (list[str]): The channel YAML's hashtags.
+        topic_names (list[str]): Names of the channel's current big stories
+            (for example ["GTA 6"]); None means no such list.
 
     Returns:
         dict: {"hook_text", "youtube_title", "tiktok_description", "hashtags",
                "title_candidates": [...scored ideas...], "title_method"}.
     """
     known = [name, username] + other_names
+    # The game on screen and the channel's current stories are facts the clip
+    # shows but nobody has to say out loud. Without this, every idea with
+    # "GTA 6" in it was thrown out on drafts 156 and 164 because the speech
+    # recognition heard "GT" and never wrote the "6".
+    game = str((review or {}).get("game", "")).strip()
+    if game:
+        known.append(game)
+    for topic_name in topic_names or []:
+        known.append(topic_name)
     titles = review.get("titles", {}) if review else {}
     hook, hook_scores = pick_best(titles.get("hook", []), transcript, known, [],
                                   title_settings.hook_max_words, title_settings.max_emoji, other_names)

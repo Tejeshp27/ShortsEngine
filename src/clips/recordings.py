@@ -403,8 +403,9 @@ def rank_moments(recording, words, media, engagement, config, settings, streamer
         for part in str(review.get("who", "")).replace(" and ", ",").split(","):
             if part.strip():
                 others.append(part.strip())
+        from src.clips.editor import current_topic_names
         titles = choose_titles(review, transcript, name, streamer.username, streamer.platform, others,
-                               recent, settings.titles, hashtags)
+                               recent, settings.titles, hashtags, topic_names=current_topic_names(config))
         recent.append(titles["youtube_title"])
         from src.clips.metadata import mask_post_text
         youtube_title = mask_post_text(titles["youtube_title"])
@@ -416,7 +417,6 @@ def rank_moments(recording, words, media, engagement, config, settings, streamer
                                  "method": titles["title_method"]}
         if settings.packaging.enabled:
             # Keep experimenting with titles/hashtags/caption looks, guided by past results.
-            from src.clips.editor import current_topic_names
             from src.clips.packaging import apply_packaging, choose_packaging
             packaging = choose_packaging(recording["channel"], settings, outcomes=outcomes)
             candidate["metadata"] = apply_packaging(candidate["metadata"], titles, review, streamer, settings, packaging,

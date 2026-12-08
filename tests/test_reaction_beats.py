@@ -465,3 +465,22 @@ def test_title_fallbacks_prefer_the_context_line_then_the_real_punchline():
     # A punchline the model changed is not in the clip, so it is never shown as a quote.
     assert titles.punchline_quote("I packed ninety pairs of socks", transcript, 10) == ""
     assert titles.punchline_quote("", transcript, 10) == ""
+
+
+def test_the_game_on_screen_and_current_stories_are_known_names():
+    """A title may name the game or a current story even when nobody says it out loud (drafts 156, 164)."""
+    from src.clips import titles
+    from src.clips.settings import TitleSettings
+    transcript = "GT is pride game of the year chat I am telling you right now it is over for everybody"
+    idea = "Jason says GTA 6 already won game of the year"
+    review = {"titles": {"hook": [], "youtube": [idea], "tiktok": ""}, "game": "GTA 6"}
+    result = titles.choose_titles(review, transcript, "Jason", "jasontheween", "twitch", [], [], TitleSettings(), [])
+    assert result["youtube_title"] == idea
+    # The same idea with no game named by the editor, but the story on the channel's list.
+    review["game"] = ""
+    result = titles.choose_titles(review, transcript, "Jason", "jasontheween", "twitch", [], [], TitleSettings(), [],
+                                  topic_names=["GTA 6"])
+    assert result["youtube_title"] == idea
+    # With neither, the "6" nobody said still blocks the idea.
+    result = titles.choose_titles(review, transcript, "Jason", "jasontheween", "twitch", [], [], TitleSettings(), [])
+    assert result["youtube_title"] != idea
