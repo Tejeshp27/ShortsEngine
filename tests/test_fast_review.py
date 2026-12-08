@@ -155,3 +155,14 @@ def test_two_drafts_of_one_moment_say_so(clip_portal):
     assert items[first]["warnings"] == [f"Same moment as clip {second} (waiting): approve only one"]
     assert items[second]["warnings"] == [f"Same moment as clip {first} (waiting): approve only one"]
     assert items[third]["warnings"] == []
+
+
+def test_the_page_offers_playback_speed_and_jumps(clip_portal):
+    """F / the Speed button change the speed; J / L jump 5 seconds (listed under Keys)."""
+    client, root, video_id = clip_portal
+    give_video_file(root, video_id)
+    page = client.get("/review").text
+    assert "data-speed" in page and "Speed 1×" in page
+    assert "<kbd>F</kbd> speed" in page and "<kbd>J</kbd> / <kbd>L</kbd>" in page
+    script = client.get("/static/review.js").text
+    assert "defaultPlaybackRate" in script and "key === 'f'" in script and "jump(5)" in script
