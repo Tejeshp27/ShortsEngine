@@ -45,7 +45,7 @@ from src.storage.database import get_connection
 DEFAULT_DIMENSIONS = {
     "title_emoji": ["none", "one"],
     "title_case": ["natural", "lowercase"],
-    "hashtags": ["minimal", "game", "people"],
+    "hashtags": ["minimal", "game", "people", "search"],
     "caption_style": ["punch", "clean"],
     "context_line": ["whole", "opening"],
     "description": ["summary", "question"],
@@ -360,7 +360,44 @@ def people_hashtags(who, username, display_name=""):
     return tags
 
 
-def styled_hashtags(username, platform, game, option, maximum, who="", display_name=""):
+def topic_hashtags(topics, text):
+    """
+    Turn the channel's current big stories into hashtags, but only the ones
+    this clip is really about.
+
+    A story counts when its name is said or written in the clip's own text
+    (the transcript, the title, the editor's summary). "GTA 6" also matches
+    "GTA6" and "gta six" is not guessed: only the name as written, with or
+    without its spaces.
+
+    Args:
+        topics (list[str]): Story names from the channel YAML's `current_topics`,
+            e.g. ["GTA 6"].
+        text (str): Everything known about the clip, joined into one string.
+
+    Returns:
+        list[str]: e.g. ["#gta6"] (empty when the clip is not about any of them).
+
+    Example:
+        topic_hashtags(["GTA 6"], "bro GTA 6 is not better than GTA 5") → ["#gta6"]
+    """
+    lower = (text or "").lower()
+    squeezed = re.sub(r"[^a-z0-9]", "", lower)
+    tags = []
+    for topic in topics or []:
+        name = str(topic).strip().lower()
+        tag = re.sub(r"[^a-z0-9]", "", name)
+        if not 2 <= len(tag) <= 20:
+            continue
+        # A short tag like "gta6" could hide inside another word once the spaces
+        # are gone, so the squeezed match is only used for tags of 4+ characters.
+        if name in lower or (len(tag) >= 4 and tag in squeezed):
+            if "#" + tag not in tags:
+                tags.append("#" + tag)
+    return tags
+
+
+def styled_hashtags(username, platform, game, option, maximum, who="", display_name="", topics=None, text=""):
     """
     Build the hashtag set for the chosen hashtag option.
 
@@ -368,14 +405,37 @@ def styled_hashtags(username, platform, game, option, maximum, who="", display_n
         username (str): Streamer login.
         platform (str): "twitch", "kick" or "youtube".
         game (str): Game name or "".
-        option (str): "minimal", "game", "broad" or "people".
+        option (str): "minimal", "game", "broad", "people" or "search".
         maximum (int): Most hashtags.
-        who (str): The editor's "who" field (used by "people").
-        display_name (str): The streamer's display name (used by "people").
+        who (str): The editor's "who" field (used by "people" and "search").
+        display_name (str): The streamer's display name (used by "people" and "search").
+        topics (list[str] or None): Current big stories (used by "search").
+        text (str): The clip's transcript and titles (used by "search" to check
+            that a story is really in the clip).
 
     Returns:
         list[str]: The hashtags.
     """
+    if option == "search":
+        # "search" = the words a viewer would type to find this clip, most
+        # specific first: the streamer, the other people in it, the story of
+        # the week (only when the clip is about it), the game, then
+        # "#<streamer>clips" (how fans search for clip channels). The streaming
+        # site comes last and is the first to be dropped at the limit, because
+        # nobody searches "#twitch" to find one moment.
+        tags = ["#" + username.lower()]
+        tags.extend(people_hashtags(who, username, display_name))
+        tags.extend(topic_hashtags(topics, text))
+        game_tag = re.sub(r"[^a-z0-9]", "", game.lower())
+        if 2 <= len(game_tag) <= 20:
+            tags.append("#" + game_tag)
+        tags.append("#" + username.lower() + "clips")
+        tags.append("#" + platform.lower())
+        unique = []
+        for tag in tags:
+            if tag not in unique:
+                unique.append(tag)
+        return unique[:maximum]
     tags = ["#" + username.lower(), "#" + platform.lower()]
     # "people" puts the other named people first: on TikTok, each account's
     # breakouts carried more specific name/topic hashtags than its flops
@@ -394,7 +454,7 @@ def styled_hashtags(username, platform, game, option, maximum, who="", display_n
     return unique[:maximum]
 
 
-def apply_packaging(metadata, titles, review, streamer, settings, packaging):
+def apply_packaging(metadata, titles, review, streamer, settings, packaging, transcript="", topics=None):
     """
     Change a clip's texts to match its packaging choice.
 
@@ -405,19 +465,32 @@ def apply_packaging(metadata, titles, review, streamer, settings, packaging):
         streamer (ApprovedStreamer): The streamer.
         settings (ClipChannelSettings): Channel settings.
         packaging (dict): From choose_packaging().
+        transcript (str): What was said in the clip. Used to check the viewer
+            question for guessed pronouns and to see which stories the clip is about.
+        topics (list[str] or None): Current big stories from the channel YAML.
 
     Returns:
         dict: The updated metadata (also recorded under "packaging").
     """
+    from src.clips.titles import guessed_pronouns
+
     options = packaging["options"]
     updated = dict(metadata)
     updated["youtube_title"] = style_title(metadata["youtube_title"], options)
     updated["hashtags"] = styled_hashtags(streamer.username, streamer.platform, (review or {}).get("game", ""),
                                           options.get("hashtags", "minimal"), settings.titles.max_hashtags,
                                           who=(review or {}).get("who", ""),
-                                          display_name=getattr(streamer, "display_name", "") or "")
+                                          display_name=getattr(streamer, "display_name", "") or "",
+                                          topics=topics,
+                                          text=" ".join([transcript, metadata.get("youtube_title", ""),
+                                                         (review or {}).get("what_happened", ""),
+                                                         (review or {}).get("event", "")]))
     question = ((review or {}).get("titles") or {}).get("question", "")
-    if options.get("description") == "question" and question:
+    # The question becomes the post caption, so it gets the same pronoun rule as
+    # a title: "did she deserve that one?" guessed a gender the clip never said
+    # (draft 151). Without a transcript there is nothing to check against.
+    question_guesses = guessed_pronouns(question, transcript) if transcript else []
+    if options.get("description") == "question" and question and not question_guesses:
         updated["description"] = question
     updated["packaging"] = options
     return updated

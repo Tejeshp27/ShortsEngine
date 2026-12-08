@@ -406,7 +406,7 @@ titles:
   hook_max_words: 11          # on-screen context line (5-11 words explaining the situation)
   youtube_max_words: 12       # YouTube Shorts title (research median: 9 words)
   max_emoji: 1                # most emoji in a title
-  max_hashtags: 4             # streamer, platform, game, one channel tag
+  max_hashtags: 5             # TikTok shows at most 5; room for streamer, people, story, game and #<streamer>clips
   minimum_score: 55           # title ideas scoring below this (0-100) are replaced by a quote from the clip
 
 # Final quality control (src/clips/qa.py).
@@ -462,7 +462,7 @@ packaging:
   dimensions:                 # options being tested (remove one to stop testing it)
     title_emoji: [none, one]            # no emoji vs one at the end (😭 is the most common in hits)
     title_case: [natural, lowercase]    # "Jason Got Banned" vs "jason got banned"
-    hashtags: [minimal, game, people]  # streamer+platform / +game / +other named people (TikTok hits tag them more, 88/35 accounts); broad (#funny #fyp) dropped: generic tags made no difference
+    hashtags: [minimal, game, people, search]  # streamer+platform / +game / +other named people (TikTok hits tag them more, 88/35 accounts) / search = streamer, people, the week's story when the clip is about it, game, #<streamer>clips; broad (#funny #fyp) dropped: generic tags made no difference
     caption_style: [punch, clean]       # big 1-2 capital words vs sentence case
     context_line: [whole, opening]      # context line the whole clip vs the first 8 seconds
     description: [summary, question]    # post caption describes the moment vs asks viewers a question

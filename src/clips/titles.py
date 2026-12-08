@@ -38,6 +38,11 @@ FLOP_PHRASES = ["in gta"]
 # posts named more of the other people (TIKTOK_CONTENT_RESEARCH.md 2.4d-e).
 OTHER_PERSON_BONUS = 8
 
+# Points lost by a title with a he/she-style word the clip never says. It used
+# to be 15, which a specific title could out-score ("lacy hurts herself" was
+# posted as a draft title for a streamer who is not a woman, draft 151).
+GUESSED_PRONOUN_PENALTY = 25
+
 # Filler words that carry no information when checking specificity.
 COMMON_WORDS = {
     "the", "a", "an", "and", "or", "but", "to", "of", "in", "on", "at", "for", "with", "his", "her", "their",
@@ -150,7 +155,10 @@ def guessed_pronouns(title, transcript):
     Returns:
         list[str]: The guessed pronouns (empty when every one appears in the clip).
     """
-    pronouns = {"he", "him", "his", "she", "her", "hers", "he's", "she's"}
+    # Reflexive forms count too: "lacy hurts herself" passed the old check
+    # because only he/she/his/her were listed (draft 151).
+    pronouns = {"he", "him", "his", "himself", "she", "her", "hers", "herself",
+                "he's", "she's", "he'd", "she'd", "he'll", "she'll"}
     said = set(re.findall(r"[a-z']+", transcript.lower()))
     guessed = []
     for word in re.findall(r"[a-z']+", title.lower()):
@@ -219,7 +227,7 @@ def title_score(title, transcript, known_names, recent_titles, max_words, max_em
         # "Marlon tells his wife" when Marlon said "their wife": a pronoun the clip
         # never uses is a guess (wrong facts or someone's gender).
         problems.append("pronoun not in the clip: " + ", ".join(guessed))
-        score -= 15
+        score -= GUESSED_PRONOUN_PENALTY
     invented = unsupported_names(title, transcript, known_names)
     if invented:
         problems.append("not in the clip: " + ", ".join(invented[:3]))
@@ -265,11 +273,34 @@ def pick_best(options, transcript, known_names, recent_titles, max_words, max_em
         scored.append({"text": text, "score": score, "problems": problems})
     if not scored:
         return "", []
-    best = scored[0]
+    # An idea with a guessed pronoun may only win when no clean idea exists:
+    # getting someone's gender wrong in public is worse than a plainer title.
+    clean = []
     for item in scored:
+        if not has_pronoun_problem(item):
+            clean.append(item)
+    pool = clean if clean else scored
+    best = pool[0]
+    for item in pool:
         if item["score"] > best["score"]:
             best = item
     return best["text"], scored
+
+
+def has_pronoun_problem(scored_idea):
+    """
+    Say whether a scored title idea was flagged for a guessed pronoun.
+
+    Args:
+        scored_idea (dict): One {"text", "score", "problems"} item from pick_best().
+
+    Returns:
+        bool: True when one of its problems is "pronoun not in the clip: ...".
+    """
+    for problem in scored_idea["problems"]:
+        if problem.startswith("pronoun not in the clip"):
+            return True
+    return False
 
 
 def quote_title(transcript, max_words):
@@ -378,6 +409,10 @@ def choose_titles(review, transcript, name, username, platform, other_names, rec
     description = (titles.get("tiktok") or "").strip()
     if not description or title_score(description, transcript, known, [], 30, title_settings.max_emoji)[0] < minimum:
         description = youtube
+    elif name.lower() not in description.lower() and username.lower() not in description.lower():
+        # TikTok search matches the words of the caption, so the sentence must
+        # carry the name people type when they look for this streamer's clips.
+        description = f"{name}: {description}"
     return {"hook_text": hook, "youtube_title": youtube, "tiktok_description": description,
             "hashtags": build_hashtags(username, platform, (review or {}).get("game", ""),
                                        channel_tags, title_settings.max_hashtags),

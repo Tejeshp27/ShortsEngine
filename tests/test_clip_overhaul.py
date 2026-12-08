@@ -259,7 +259,7 @@ def test_repeated_formula_is_penalised():
 
 def test_choose_titles_outputs_four_separate_texts_and_relevant_hashtags():
     """Hook, YouTube title, TikTok description and hashtags are separate; no #kick on a Twitch clip."""
-    review = {"titles": {"hook": ["he really said this on stream"], "youtube": ["told chat he quit his job"],
+    review = {"titles": {"hook": ["Jason really said this on stream"], "youtube": ["told chat he quit his job"],
                          "tiktok": "he really quit his job live"}, "game": "GTA V"}
     result = titles.choose_titles(review, "I quit my job today chat, I really quit", "Jason", "jasontheween",
                                   "twitch", [], [], TitleSettings(), ["#twitch", "#kick", "#streamer"])
@@ -805,6 +805,7 @@ def test_packaging_report_names_a_winner_only_with_enough_evidence(monkeypatch):
         results.append(({"hashtags": "broad"}, False))
         results.append(({"hashtags": "game"}, False))
         results.append(({"hashtags": "people"}, False))
+        results.append(({"hashtags": "search"}, False))
     monkeypatch.setattr(packaging, "published_outcomes", lambda channel: outcomes_with(results))
     report = packaging.packaging_report("demo", settings)
     assert report["dimensions"]["hashtags"]["winner"] == "minimal"

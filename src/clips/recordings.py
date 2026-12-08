@@ -407,9 +407,11 @@ def rank_moments(recording, words, media, engagement, config, settings, streamer
                                  "method": titles["title_method"]}
         if settings.packaging.enabled:
             # Keep experimenting with titles/hashtags/caption looks, guided by past results.
+            from src.clips.editor import current_topic_names
             from src.clips.packaging import apply_packaging, choose_packaging
             packaging = choose_packaging(recording["channel"], settings, outcomes=outcomes)
-            candidate["metadata"] = apply_packaging(candidate["metadata"], titles, review, streamer, settings, packaging)
+            candidate["metadata"] = apply_packaging(candidate["metadata"], titles, review, streamer, settings, packaging,
+                                                    transcript=transcript, topics=current_topic_names(config))
             candidate["metadata"]["youtube_title"] = mask_post_text(candidate["metadata"]["youtube_title"])
             candidate["hook_title"] = candidate["metadata"]["youtube_title"]
             candidate["packaging"] = packaging
