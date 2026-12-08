@@ -128,6 +128,8 @@ Titles (written from the payoff, sound like a real person who watches Twitch, ne
   something only when the lines make that clear; when another person said it, name that person or describe the
   situation ("a kid in {name}'s chat room...", "{name}'s friend..."); when you cannot tell, write the title about
   the situation without saying who spoke.
+  A voice with no name is usually a friend in a call or voice party: never call anyone an NPC, a bot or a game
+  character unless a line says so, and never name a game or a "Right now" story the lines do not show.
 - ONLY FACTS FROM THE LINES: every name, place, number, object and event in a title must be in the lines shown.
   Do not add a detail to make it clearer (whose room, which city, what occasion), do not turn a joke or a
   question into an announcement, and do not flip who gave, said or did something to whom. Words in quote marks

@@ -43,6 +43,11 @@ OTHER_PERSON_BONUS = 8
 # posted as a draft title for a streamer who is not a woman, draft 151).
 GUESSED_PRONOUN_PENALTY = 25
 
+# Labels a title may only give someone when the clip itself says so. Draft 164
+# called the streamer's friends in voice chat a "GTA 6 NPC": the editor guessed
+# that an unnamed voice was a game character.
+GUESSED_LABELS = ["npc", "npcs", "bot", "bots"]
+
 # Filler words that carry no information when checking specificity.
 COMMON_WORDS = {
     "the", "a", "an", "and", "or", "but", "to", "of", "in", "on", "at", "for", "with", "his", "her", "their",
@@ -136,6 +141,9 @@ def unsupported_names(title, transcript, known_names):
         plain = word.strip("'").lower()
         is_number = any(character.isdigit() for character in word)
         is_name = (not title_case and word[:1].isupper() and not word.isupper() and position > 0)
+        if plain in GUESSED_LABELS and not re.search(r"(?<![a-z])" + plain + r"(?![a-z])", said):
+            suspicious.append(word)
+            continue
         if not (is_number or is_name):
             continue
         if plain in allowed or plain.rstrip("'s") in allowed or plain in said:

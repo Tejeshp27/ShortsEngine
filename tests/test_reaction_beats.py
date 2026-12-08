@@ -484,3 +484,15 @@ def test_the_game_on_screen_and_current_stories_are_known_names():
     # With neither, the "6" nobody said still blocks the idea.
     result = titles.choose_titles(review, transcript, "Jason", "jasontheween", "twitch", [], [], TitleSettings(), [])
     assert result["youtube_title"] != idea
+
+
+def test_a_title_may_not_call_someone_an_npc_unless_the_clip_does():
+    """Friends in voice chat were titled "GTA 6 NPC" (draft 164): the label must be said in the clip."""
+    from src.clips import titles
+    transcript = "what about your kid what if he comes out like why is my nose not like yours dad"
+    assert titles.unsupported_names("This NPC interaction is so awkward", transcript, ["StableRonaldo"]) == ["NPC"]
+    assert titles.unsupported_names("This NPC interaction is so awkward", "bro this npc is so awkward",
+                                    ["StableRonaldo"]) == []
+    best, scored = titles.pick_best(["This GTA 6 NPC interaction is so awkward", "Ron's friend asked about the kid's nose"],
+                                    transcript, ["StableRonaldo", "Ron", "GTA 6"], [], 12)
+    assert best == "Ron's friend asked about the kid's nose"
