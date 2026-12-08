@@ -93,6 +93,30 @@ if (review && reviewData) {
       .map((button) => button.dataset.reason);
   }
 
+  // Playback speed: F (or the Speed button) steps 1x → 1.5x → 2x → 1x and the
+  // choice stays for the next clips, so a long queue can be watched faster.
+  const SPEEDS = [1, 1.5, 2];
+  let speedIndex = 0;
+  const speedButton = review.querySelector('[data-speed]');
+
+  function applySpeed() {
+    // Setting a new src resets playbackRate to defaultPlaybackRate, so both are set.
+    video.defaultPlaybackRate = SPEEDS[speedIndex];
+    video.playbackRate = SPEEDS[speedIndex];
+    if (speedButton) speedButton.textContent = `Speed ${SPEEDS[speedIndex]}×`;
+  }
+
+  function nextSpeed() {
+    // Move to the next speed in the list (after 2x comes 1x again).
+    speedIndex = (speedIndex + 1) % SPEEDS.length;
+    applySpeed();
+  }
+
+  function jump(seconds) {
+    // Move the clip forward or back by a few seconds (J / L keys).
+    video.currentTime = Math.max(0, Math.min(video.duration || 0, video.currentTime + seconds));
+  }
+
   function showClip() {
     // Put clip number `index` on screen, or the summary when the queue is done.
     if (index >= items.length) {
@@ -101,6 +125,7 @@ if (review && reviewData) {
     }
     const item = items[index];
     video.src = item.video_url;
+    applySpeed();
     soundButton.hidden = true;
     title.textContent = item.title;
     const parts = [];
@@ -332,6 +357,12 @@ if (review && reviewData) {
       skip();
     } else if (key === 'b') {
       goBack();
+    } else if (key === 'f') {
+      nextSpeed();
+    } else if (key === 'j') {
+      jump(-5);
+    } else if (key === 'l') {
+      jump(5);
     } else if (key === 'e') {
       if (index < items.length) location.href = items[index].edit_url;
     } else {
@@ -339,6 +370,8 @@ if (review && reviewData) {
     }
     event.preventDefault();
   });
+
+  if (speedButton) speedButton.addEventListener('click', nextSpeed);
 
   showClip();
 }
