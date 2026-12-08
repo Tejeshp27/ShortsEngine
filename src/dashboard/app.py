@@ -799,9 +799,13 @@ def clip_page_values(request, video, clip, clip_decision):
 
     edit = clip_decision.get("edit") or {}
     player_offset = player_time_offset(clip, edit)
+    from src.clips.metadata import mask_post_text
+
     ideas = []
     for idea in (clip_decision.get("titles") or {}).get("title_candidates", {}).get("youtube", []):
-        text = str(idea.get("text") or "").strip()
+        # The decision log keeps the ideas as the model wrote them; mask swear words like the
+        # chosen title (draft 146: an unmasked slur was one click away from the post title).
+        text = mask_post_text(str(idea.get("text") or "").strip())
         if text and text != video["story_title"] and text not in ideas and len(ideas) < 4:
             ideas.append(text)
     return {
