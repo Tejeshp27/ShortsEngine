@@ -424,6 +424,8 @@ def test_an_unsupported_only_idea_falls_back_to_the_clips_own_words():
     assert "Bali" not in result["youtube_title"] and "Bali" not in result["hook_text"]
     assert "Bali" not in result["tiktok_description"]
     assert result["title_method"].startswith("quote from the clip")
+    # The fallback does not say WHO spoke: code cannot know (drafts 177, 181, 182).
+    assert result["youtube_title"].startswith("On Jason's stream: ")
 
 
 def test_a_question_with_an_invented_detail_is_not_used_as_the_caption():

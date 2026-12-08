@@ -259,7 +259,7 @@ def test_repeated_formula_is_penalised():
 
 def test_choose_titles_outputs_four_separate_texts_and_relevant_hashtags():
     """Hook, YouTube title, TikTok description and hashtags are separate; no #kick on a Twitch clip."""
-    review = {"titles": {"hook": ["Jason really said this on stream"], "youtube": ["told chat he quit his job"],
+    review = {"titles": {"hook": ["Jason really said this on stream"], "youtube": ["Jason told chat about the job"],
                          "tiktok": "he really quit his job live"}, "game": "GTA V"}
     result = titles.choose_titles(review, "I quit my job today chat, I really quit", "Jason", "jasontheween",
                                   "twitch", [], [], TitleSettings(), ["#twitch", "#kick", "#streamer"])
@@ -272,7 +272,7 @@ def test_choose_titles_falls_back_to_a_real_quote():
     """Without usable model titles, the clip's own words are used, never an invented headline."""
     result = titles.choose_titles({}, "we better be impressed now.", "StableRonaldo", "stableronaldo", "twitch",
                                   [], [], TitleSettings(), [])
-    assert result["youtube_title"] == 'StableRonaldo: "we better be impressed now"'
+    assert result["youtube_title"] == 'On StableRonaldo\'s stream: "we better be impressed now"'
     assert "quote" in result["title_method"]
 
 
