@@ -376,7 +376,7 @@ def rank_moments(recording, words, media, engagement, config, settings, streamer
     if settings.ranking.face_reactions:
         faces = face_marks_for(tracks, words)
     pictures = picture_labels(tracks, len(shortlist), streamer_layout(settings, streamer),
-                              settings.framing.full_camera_face_height)
+                              settings.framing.full_camera_face_height, webcam_boxes(settings, streamer))
     reviews = []
     if settings.ranking.use_editor_model and llm is not None:
         from src.clips.taste import taste_block
@@ -580,6 +580,14 @@ def read_engagement(path, duration):
 # guessed "GTA mission" for DUB's IRL walk to a Target store, draft 183).
 CAMERA_PICTURE = "the streamer's camera fills the screen (IRL or talking to the camera; no game on screen)"
 IRL_PICTURE = "IRL camera footage (this streamer streams IRL with no webcam panel; no game on screen)"
+WIDE_PICTURE = ("real-life or camera footage (faces are on screen but none in the streamer's webcam panel; "
+                "no game on screen)")
+# Gameplay keeps the streamer's face in their saved webcam box: measured 2026-12-08 on real
+# drafts, gameplay had a face in the box in 68-100% of readings, real-life footage 0-6%
+# (131, 138, 140 the monitor prank, 136, 175, 176). A moment counts as real life when faces
+# are seen in at least FACES_SEEN_SHARE of readings but in the box in at most this share.
+MAX_WEBCAM_FACE_SHARE = 0.1
+FACES_SEEN_SHARE = 0.4
 # A moment counts as a camera shot when at least this share of its face readings
 # shows a camera-sized face. Nothing is said otherwise: a small or missing face
 # may be gameplay OR a wide IRL shot, and a wrong "gameplay" would mislead more
@@ -611,7 +619,74 @@ def streamer_layout(settings, streamer):
     return profile.get("default_layout")
 
 
-def picture_labels(tracks, count, layout, camera_face_height):
+def is_wide_real_life(track, boxes):
+    """
+    Decide whether a moment is real-life footage filmed wide (small faces, no webcam face).
+
+    Args:
+        track (list[dict]): The moment's face readings (with "face_spots").
+        boxes (list[dict]): The streamer's saved webcam boxes.
+
+    Returns:
+        bool: True when faces are on screen often enough but almost never in a webcam box.
+    """
+    with_face = 0
+    in_box = 0
+    for reading in track:
+        spots = reading.get("face_spots") or []
+        if spots:
+            with_face += 1
+        if face_in_a_box(spots, boxes):
+            in_box += 1
+    if with_face / len(track) < FACES_SEEN_SHARE:
+        return False
+    return in_box / len(track) <= MAX_WEBCAM_FACE_SHARE
+
+
+def webcam_boxes(settings, streamer):
+    """
+    List the streamer's saved webcam boxes (the main one and the other layouts' ones).
+
+    Args:
+        settings: Checked clip settings (framing.profiles_directory).
+        streamer: The approved streamer.
+
+    Returns:
+        list[dict]: {"left", "top", "right", "bottom"} fractions; empty when none are saved.
+    """
+    from src.clips.facecam import load_profile as load_layout_profile
+
+    try:
+        profile = load_layout_profile(settings.framing.profiles_directory, streamer.username)
+    except ValueError:
+        return []
+    if profile is None or profile.get("facecam") is None:
+        return []
+    return [profile["facecam"]] + list(profile.get("other_facecams") or [])
+
+
+def face_in_a_box(spots, boxes):
+    """
+    Check whether any face of one reading sits in one of the webcam boxes.
+
+    Args:
+        spots (list): [x, y, w, h] of each face (shares of the picture).
+        boxes (list[dict]): Webcam boxes.
+
+    Returns:
+        bool: True when a face's centre is inside a box.
+    """
+    from src.clips.facecam import face_inside
+
+    for spot in spots:
+        face = {"x": spot[0], "y": spot[1], "w": spot[2], "h": spot[3]}
+        for box in boxes:
+            if face_inside(face, box):
+                return True
+    return False
+
+
+def picture_labels(tracks, count, layout, camera_face_height, boxes=None):
     """
     Say what is on screen in each shortlisted moment, for the editor model.
 
@@ -621,6 +696,7 @@ def picture_labels(tracks, count, layout, camera_face_height):
         count (int): How many candidates there are.
         layout (str or None): From streamer_layout(); "irl" = always camera footage.
         camera_face_height (float): A face this tall (share of the picture) = camera shot.
+        boxes (list[dict] or None): The streamer's saved webcam boxes (webcam_boxes()).
 
     Returns:
         list[str or None]: One label per candidate (None = nothing known).
@@ -644,6 +720,8 @@ def picture_labels(tracks, count, layout, camera_face_height):
                 camera += 1
         if camera / len(track) >= CAMERA_READINGS_SHARE:
             labels.append(CAMERA_PICTURE)
+        elif boxes and is_wide_real_life(track, boxes):
+            labels.append(WIDE_PICTURE)
         else:
             labels.append(None)
     return labels
