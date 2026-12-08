@@ -224,6 +224,7 @@ Always choose the tool that is **most widely used in the industry** for that job
 when a less popular one is chosen (cost, licence). The packages in use are in `requirements.txt`
 (each with a comment); the choices that are not obvious from it:
 
+- Python 3.12+ (PyAV 19 needs it).
 - All LLM calls go through one module (`src/generation/llm.py`) so costs are tracked in one place.
 - Database access is raw SQL (not an ORM) so the queries are readable and easy to explain;
   SQLite locally, PostgreSQL later.

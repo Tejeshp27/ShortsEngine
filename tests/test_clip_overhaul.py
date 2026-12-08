@@ -846,10 +846,16 @@ def test_twitch_channel_runs_packaging_experiments():
     assert set(packaging.dimensions_for(settings)) == set(packaging.DEFAULT_DIMENSIONS)
 
 
-def test_young_posts_are_not_judged_yet(monkeypatch):
+def test_young_posts_are_not_judged_yet(monkeypatch, tmp_path):
     """A post only hours old (few views so far) does not count as a failure."""
     from src.clips import feedback, packaging
-    rows = [{"video_id": 1, "platform": "youtube", "views_per_day": 0, "age_hours": 3},
+    from src.storage import database
+    # Use an empty temporary database. Without this the test read the real
+    # shortsengine.db, so it only passed on the owner's Mac and failed on a
+    # fresh checkout (CI) with "no such table: videos".
+    monkeypatch.setattr(database, "DB_PATH", str(tmp_path / "test.db"))
+    database.create_tables()
+    rows =[{"video_id": 1, "platform": "youtube", "views_per_day": 0, "age_hours": 3},
             {"video_id": 2, "platform": "youtube", "views_per_day": 500, "age_hours": 72},
             {"video_id": 3, "platform": "youtube", "views_per_day": 100, "age_hours": 96}]
     monkeypatch.setattr(feedback, "published_clips", lambda channel: [dict(row) for row in rows])
