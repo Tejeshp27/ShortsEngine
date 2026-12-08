@@ -375,12 +375,14 @@ def rank_moments(recording, words, media, engagement, config, settings, streamer
                                                     settings.ranking.context_seconds)
     if settings.ranking.face_reactions:
         faces = face_marks_for(tracks, words)
+    pictures = picture_labels(tracks, len(shortlist), streamer_layout(settings, streamer),
+                              settings.framing.full_camera_face_height)
     reviews = []
     if settings.ranking.use_editor_model and llm is not None:
         from src.clips.taste import taste_block
         reviews = review_candidates(shortlist, words, sounds, engagement, duration, name, config, settings, llm,
                                     taste_block(recording["channel"]), volume=media.get("volume_db", []),
-                                    faces=faces)
+                                    faces=faces, pictures=pictures)
     result = decide_candidates(shortlist, reviews, words, duration, settings, profile)
     recent = recent_titles(recording["channel"])
     hashtags = config.get("publishing", {}).get("hashtags", [])
@@ -572,6 +574,79 @@ def read_engagement(path, duration):
             raise ValueError("Engagement times must be inside the recording and counts must be nonnegative finite numbers.")
         cleaned.append({"time": seconds, "count": count})
     return cleaned
+
+
+# What the editor model is told about the picture (it only reads the words, and
+# guessed "GTA mission" for DUB's IRL walk to a Target store, draft 183).
+CAMERA_PICTURE = "the streamer's camera fills the screen (IRL or talking to the camera; no game on screen)"
+IRL_PICTURE = "IRL camera footage (this streamer streams IRL with no webcam panel; no game on screen)"
+# A moment counts as a camera shot when at least this share of its face readings
+# shows a camera-sized face. Nothing is said otherwise: a small or missing face
+# may be gameplay OR a wide IRL shot, and a wrong "gameplay" would mislead more
+# than saying nothing.
+CAMERA_READINGS_SHARE = 0.6
+
+
+def streamer_layout(settings, streamer):
+    """
+    Read the streamer's default layout from their profile (streamers/<name>.yaml).
+
+    Args:
+        settings: Checked clip settings (framing.profiles_directory).
+        streamer: The approved streamer.
+
+    Returns:
+        str or None: "split", "fit", "full", ... or None when there is no profile.
+    """
+    from src.clips.facecam import load_profile as load_layout_profile
+
+    try:
+        profile = load_layout_profile(settings.framing.profiles_directory, streamer.username)
+    except ValueError:
+        return None
+    if profile is None:
+        return None
+    if profile.get("facecam") is None and profile.get("default_layout") == "fit":
+        return "irl"
+    return profile.get("default_layout")
+
+
+def picture_labels(tracks, count, layout, camera_face_height):
+    """
+    Say what is on screen in each shortlisted moment, for the editor model.
+
+    Args:
+        tracks (list[list[dict]]): Face readings per candidate (from candidate_face_tracks);
+            may be shorter than the shortlist or empty when faces were not read.
+        count (int): How many candidates there are.
+        layout (str or None): From streamer_layout(); "irl" = always camera footage.
+        camera_face_height (float): A face this tall (share of the picture) = camera shot.
+
+    Returns:
+        list[str or None]: One label per candidate (None = nothing known).
+
+    Example:
+        picture_labels([[{"biggest_face": 0.3}, {"biggest_face": 0.25}]], 1, "split", 0.2)
+        # [CAMERA_PICTURE]
+    """
+    labels = []
+    for index in range(count):
+        if layout == "irl":
+            labels.append(IRL_PICTURE)
+            continue
+        track = tracks[index] if index < len(tracks) else []
+        if not track:
+            labels.append(None)
+            continue
+        camera = 0
+        for reading in track:
+            if reading.get("biggest_face", 0.0) >= camera_face_height:
+                camera += 1
+        if camera / len(track) >= CAMERA_READINGS_SHARE:
+            labels.append(CAMERA_PICTURE)
+        else:
+            labels.append(None)
+    return labels
 
 
 def candidate_face_tracks(source, candidates, duration, context_seconds, after_seconds=15):

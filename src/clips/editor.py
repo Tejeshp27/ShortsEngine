@@ -102,6 +102,8 @@ How to judge (streamer culture):
   about nothing.
 - "(LAUGH heard)", "(SCREAM heard)" and "(CHAT x3)" marks are measured from the audio/chat; they help but
   are not proof. Lines may include words from game characters, other people or videos.
+- "Picture:" says what was measured on screen. When it says no game is on screen, the moment is real life:
+  never call it a game scene, a mission or NPC dialogue, and leave "game" empty.
 - Choose start = where the setup gets interesting (skip a dry, slow lead-in, but never start after the
   setup). Choose end = after the LAST funny line and the reaction to it, at the end of a finished sentence:
   never mid-sentence, never before the best line. If the funniest line comes after the rough window, extend
@@ -298,7 +300,7 @@ def reaction_beats(words, start, end, volume, sounds):
 
 
 def build_user_message(candidates, words, sounds, engagement, context_seconds, duration, after_seconds=15,
-                       volume=None, faces=None):
+                       volume=None, faces=None, pictures=None):
     """
     Write the model's input: each candidate with extra context before and after.
 
@@ -312,6 +314,8 @@ def build_user_message(candidates, words, sounds, engagement, context_seconds, d
         after_seconds (float): Extra seconds shown after each window (the best line is often later).
         volume (list[float]): Loudness in dB per second, used to mark reaction beats (optional).
         faces (list): For each candidate, its face marks (expressions.face_marks), or None.
+        pictures (list): For each candidate, what is on screen (recordings.picture_labels),
+            or None when unknown.
 
     Returns:
         str: The message text.
@@ -328,8 +332,12 @@ def build_user_message(candidates, words, sounds, engagement, context_seconds, d
         beats = reaction_beats(words, shown_start, shown_end, volume or [], sounds or [])
         candidate_faces = faces[number - 1] if faces and number - 1 < len(faces) else []
         lines = transcript_lines(words, shown_start, shown_end, marks, peaks, beats, candidate_faces)
-        parts.append(f"Candidate {number} (lines {shown_start:.1f}-{shown_end:.1f}s; "
-                     f"rough window {candidate['start']:.1f}-{candidate['end']:.1f}s):\n{lines or '(no speech)'}")
+        header = (f"Candidate {number} (lines {shown_start:.1f}-{shown_end:.1f}s; "
+                  f"rough window {candidate['start']:.1f}-{candidate['end']:.1f}s)")
+        picture = pictures[number - 1] if pictures and number - 1 < len(pictures) else None
+        if picture:
+            header += f"\nPicture (measured from the video): {picture}"
+        parts.append(f"{header}:\n{lines or '(no speech)'}")
     return "\n\n".join(parts)
 
 
@@ -471,7 +479,7 @@ def current_topics_text(config, today=None):
 
 
 def review_candidates(candidates, words, sounds, engagement, duration, name, config, settings, llm, taste="",
-                      volume=None, faces=None):
+                      volume=None, faces=None, pictures=None):
     """
     Ask the editor model to review shortlisted moments; return one review per candidate.
 
@@ -490,6 +498,7 @@ def review_candidates(candidates, words, sounds, engagement, duration, name, con
         volume (list[float]): Loudness in dB per second (signals.measure_media), so the
             model can see the loud wordless reaction beats (optional).
         faces (list): For each candidate, its face marks (expressions.face_marks), or None.
+        pictures (list): For each candidate, what is on screen (recordings.picture_labels), or None.
 
     Returns:
         list: Reviews (dict or None) in the candidates' order; empty list when the
@@ -500,7 +509,8 @@ def review_candidates(candidates, words, sounds, engagement, duration, name, con
     if llm is None or not candidates:
         return []
     message = build_user_message(candidates, words, sounds, engagement,
-                                 settings.ranking.context_seconds, duration, volume=volume, faces=faces)
+                                 settings.ranking.context_seconds, duration, volume=volume, faces=faces,
+                                 pictures=pictures)
     # About 450 tokens per reviewed moment (titles included) plus the wrapper.
     max_tokens = min(4500, 450 * len(candidates) + 300)
     limits = config.get("llm", {})
