@@ -472,7 +472,7 @@ def apply_packaging(metadata, titles, review, streamer, settings, packaging, tra
     Returns:
         dict: The updated metadata (also recorded under "packaging").
     """
-    from src.clips.titles import guessed_pronouns
+    from src.clips.titles import guessed_pronouns, unsupported_names
 
     options = packaging["options"]
     updated = dict(metadata)
@@ -490,6 +490,12 @@ def apply_packaging(metadata, titles, review, streamer, settings, packaging, tra
     # a title: "did she deserve that one?" guessed a gender the clip never said
     # (draft 151). Without a transcript there is nothing to check against.
     question_guesses = guessed_pronouns(question, transcript) if transcript else []
+    if transcript and not question_guesses:
+        # Same for a name or number the clip never mentions ("her birthday", "Bali").
+        known = [streamer.username, getattr(streamer, "display_name", "") or ""]
+        for part in re.split(r",|&|\band\b|/", (review or {}).get("who", "")):
+            known.append(part.strip())
+        question_guesses = unsupported_names(question, transcript, known)
     if options.get("description") == "question" and question and not question_guesses:
         updated["description"] = question
     updated["packaging"] = options

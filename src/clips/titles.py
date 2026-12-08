@@ -270,14 +270,22 @@ def pick_best(options, transcript, known_names, recent_titles, max_words, max_em
             continue
         score, problems = title_score(text, transcript, known_names, recent_titles, max_words, max_emoji,
                                       other_names)
+        # The quote marks are removed from the text above, so a quote is checked
+        # on the idea as the model wrote it.
+        wrong_quotes = misquotes(option, transcript)
+        if wrong_quotes:
+            problems.append("misquote (never said): " + "; ".join(wrong_quotes))
+            score = max(0.0, score - 20)
         scored.append({"text": text, "score": score, "problems": problems})
     if not scored:
         return "", []
-    # An idea with a guessed pronoun may only win when no clean idea exists:
-    # getting someone's gender wrong in public is worse than a plainer title.
+    # An idea that states something the clip does not support (a guessed
+    # pronoun, a name or number never said, words in quote marks nobody said)
+    # may only win when no clean idea exists: a wrong fact in public is worse
+    # than a plainer title.
     clean = []
     for item in scored:
-        if not has_pronoun_problem(item):
+        if not has_fact_problem(item):
             clean.append(item)
     pool = clean if clean else scored
     best = pool[0]
@@ -287,19 +295,53 @@ def pick_best(options, transcript, known_names, recent_titles, max_words, max_em
     return best["text"], scored
 
 
-def has_pronoun_problem(scored_idea):
+def misquotes(title, transcript):
     """
-    Say whether a scored title idea was flagged for a guessed pronoun.
+    Find text in quote marks that was never said in the clip.
+
+    A title may quote the streamer, but then the words must be the real ones
+    (draft 161 showed a "quote" on screen that nobody said). Case, punctuation
+    and extra spaces are ignored when comparing.
+
+    Args:
+        title (str): A title idea, with its quote marks.
+        transcript (str): What was said in the clip.
+
+    Returns:
+        list[str]: The quoted pieces that do not appear in the transcript.
+
+    Example:
+        misquotes('Ron: "I never said that"', "bro I never said that at all") → []
+        misquotes('Ron: "I hate this game"', "bro I never said that at all") → ["I hate this game"]
+    """
+    said = " ".join(re.findall(r"[a-z0-9']+", transcript.lower()))
+    wrong = []
+    # Straight quotes and the curly ones a model sometimes writes.
+    for quoted in re.findall(r'["\u201c]([^"\u201c\u201d]{3,})["\u201d]', title):
+        words = " ".join(re.findall(r"[a-z0-9']+", quoted.lower()))
+        # A one-word "quote" is usually a nickname or emphasis, not a claim.
+        if len(words.split()) >= 2 and words not in said:
+            wrong.append(quoted.strip())
+    return wrong
+
+
+FACT_PROBLEMS = ("pronoun not in the clip", "not in the clip:", "misquote")
+
+
+def has_fact_problem(scored_idea):
+    """
+    Say whether a scored title idea states something the clip does not support.
 
     Args:
         scored_idea (dict): One {"text", "score", "problems"} item from pick_best().
 
     Returns:
-        bool: True when one of its problems is "pronoun not in the clip: ...".
+        bool: True for a guessed pronoun, a name or number never said, or a misquote.
     """
     for problem in scored_idea["problems"]:
-        if problem.startswith("pronoun not in the clip"):
-            return True
+        for start in FACT_PROBLEMS:
+            if problem.startswith(start):
+                return True
     return False
 
 
@@ -398,16 +440,18 @@ def choose_titles(review, transcript, name, username, platform, other_names, rec
         youtube = best_named["text"]
     method = "editor model + rules"
     minimum = title_settings.minimum_score
-    if not youtube or best_score(youtube_scores) < minimum:
+    if not youtube or not usable(youtube, youtube_scores, minimum):
         quoted = quote_title(transcript, title_settings.youtube_max_words - 2)
         youtube = f"{name}: {quoted}" if quoted else f"{name} on stream"
         method = "quote from the clip (no model title passed the checks)"
     elif name.lower() not in youtube.lower() and username.lower() not in youtube.lower():
         youtube = f"{name}: {youtube}"
-    if not hook or best_score(hook_scores) < minimum:
+    if not hook or not usable(hook, hook_scores, minimum):
         hook = quote_title(transcript, title_settings.hook_max_words) or ""
     description = (titles.get("tiktok") or "").strip()
-    if not description or title_score(description, transcript, known, [], 30, title_settings.max_emoji)[0] < minimum:
+    # The caption sentence gets the same fact checks as a title (pick_best with one idea).
+    _, description_scores = pick_best([description], transcript, known, [], 30, title_settings.max_emoji)
+    if not description or not usable(" ".join(description.replace('"', "").split()), description_scores, minimum):
         description = youtube
     elif name.lower() not in description.lower() and username.lower() not in description.lower():
         # TikTok search matches the words of the caption, so the sentence must
@@ -417,6 +461,29 @@ def choose_titles(review, transcript, name, username, platform, other_names, rec
             "hashtags": build_hashtags(username, platform, (review or {}).get("game", ""),
                                        channel_tags, title_settings.max_hashtags),
             "title_candidates": {"hook": hook_scores, "youtube": youtube_scores}, "title_method": method}
+
+
+def usable(text, scored, minimum):
+    """
+    Say whether the chosen idea is good enough to post: it reaches the
+    minimum score and states nothing the clip does not support.
+
+    Before this check, only the BEST score among all ideas was compared with
+    the minimum, so an idea with an invented name could be posted when it was
+    the only one left.
+
+    Args:
+        text (str): The chosen idea.
+        scored (list[dict]): Every scored idea, from pick_best().
+        minimum (float): The channel's minimum title score.
+
+    Returns:
+        bool: True when the idea may be used; False sends the caller to its fallback.
+    """
+    for item in scored:
+        if item["text"] == text:
+            return item["score"] >= minimum and not has_fact_problem(item)
+    return False
 
 
 def best_score(scored):

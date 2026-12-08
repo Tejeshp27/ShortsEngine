@@ -386,3 +386,61 @@ def test_the_caption_sentence_names_the_streamer():
                          "tiktok": "chat told him to spam the kitty and it got banned"}, "game": ""}
     result = titles.choose_titles(review, transcript, "Jason", "jasontheween", "twitch", [], [], TitleSettings(), [])
     assert "jason" in result["tiktok_description"].lower()
+
+
+# ---------------------------------------------------------------------------
+# Titles never state what the clip does not support (review of 53 drafts, 2026-12-08)
+# ---------------------------------------------------------------------------
+
+def test_an_invented_place_or_number_loses_to_a_clean_idea():
+    """ "Bali" or "9" that nobody said may not win, even with a higher score otherwise (drafts 153, 155)."""
+    from src.clips import titles
+    transcript = "we are going on the trip next week and I already packed everything chat"
+    best, scored = titles.pick_best(["Jason already packed everything for the Bali trip next week",
+                                     "Jason packed for the trip"], transcript, ["Jason"], [], 12)
+    assert best == "Jason packed for the trip"
+    assert any("not in the clip" in problem for problem in scored[0]["problems"])
+
+
+def test_words_in_quote_marks_must_have_been_said():
+    """A "quote" nobody said is a misquote (draft 161); a real one is fine; one quoted word is not a claim."""
+    from src.clips import titles
+    transcript = "bro I never said that at all, you made that up"
+    assert titles.misquotes('Ron: "I never said that"', transcript) == []
+    assert titles.misquotes('Ron: "I hate this game"', transcript) == ["I hate this game"]
+    assert titles.misquotes('Ron got called "bro"', transcript) == []
+    best, _ = titles.pick_best(['Ron: "I hate this game"', "Ron says chat made that up"], transcript, ["Ron"], [], 12)
+    assert best == "Ron says chat made that up"
+
+
+def test_an_unsupported_only_idea_falls_back_to_the_clips_own_words():
+    """When every model idea has a wrong fact, the title is a real quote from the clip, never the wrong idea."""
+    from src.clips import titles
+    from src.clips.settings import TitleSettings
+    transcript = "I am going on the trip next week. I already packed everything chat."
+    review = {"titles": {"hook": ["Jason is flying to Bali"], "youtube": ["Jason packed everything for the Bali trip"],
+                         "tiktok": "Jason packed everything for the Bali trip"}, "game": ""}
+    result = titles.choose_titles(review, transcript, "Jason", "jasontheween", "twitch", [], [], TitleSettings(), [])
+    assert "Bali" not in result["youtube_title"] and "Bali" not in result["hook_text"]
+    assert "Bali" not in result["tiktok_description"]
+    assert result["title_method"].startswith("quote from the clip")
+
+
+def test_a_question_with_an_invented_detail_is_not_used_as_the_caption():
+    """The viewer question may not add a name or number the clip never mentions."""
+    from types import SimpleNamespace
+    from src.clips import packaging
+    settings = SimpleNamespace(titles=SimpleNamespace(max_hashtags=5))
+    streamer = SimpleNamespace(username="jasontheween", platform="twitch", display_name="Jason")
+    meta = {"youtube_title": "Jason packed for the trip", "description": "Jason packed for the trip.", "hashtags": []}
+    choice = {"options": {"hashtags": "minimal", "description": "question"}}
+    review = {"titles": {"question": "would you go to Bali with Jason?"}, "who": "Jason", "game": ""}
+    result = packaging.apply_packaging(meta, {}, review, streamer, settings, choice, transcript="I packed for the trip")
+    assert result["description"] == "Jason packed for the trip."
+
+
+def test_the_editor_is_told_who_said_it_and_only_facts():
+    """The title rules in the editor prompt cover the two biggest title errors found in review."""
+    from src.clips import editor
+    source = open(editor.__file__, encoding="utf-8").read()
+    assert "WHO SAID IT" in source and "ONLY FACTS FROM THE LINES" in source
