@@ -52,6 +52,9 @@ from src.video.clip_layout import (FACE_CROP, FIT, FULL, GAMEPLAY_FOCUS, GAMEPLA
 # Analysis frames fit in 960x540 with the video's shape kept (framing.analysis_size()).
 # A webcam face must be seen in at least this share of frames...
 MIN_FACE_SHARE = 0.3
+# ...or, for an APPROVED box, in at least this many frames when the only steady
+# face elsewhere is outside every approved box (see find_streamer_face).
+MIN_SAVED_BOX_FRAMES = 4
 # ...and may not wander more than this many face widths.
 MAX_FACE_SPREAD = 0.6
 # How far the head-and-shoulders box reaches around the face box
@@ -487,6 +490,21 @@ def find_streamer_face(samples, full_camera_face_height, saved_box=None):
         seen = faces_inside_box(samples, box, full_camera_face_height)
         if samples and len(seen) >= MIN_FACE_SHARE * len(samples):
             return median_face(seen)
+    # The webcam can be on screen for only part of a clip (the stream shows the
+    # camera full screen the rest of the time), so it misses the 30% share. A
+    # face seen a few times inside a box the owner approved is still better
+    # evidence than a steady face outside every approved box, which is usually
+    # another streamer's small picture on screen. (Regression, draft 173: a
+    # tiny face in another stream at the bottom left, in all 31 frames, beat
+    # Jason's webcam, seen in 6 frames of his approved box; the whole clip was
+    # then shown without his webcam and a wrong box was proposed.)
+    most_seen = []
+    for box in saved_boxes:
+        seen = faces_inside_box(samples, box, full_camera_face_height)
+        if len(seen) >= MIN_SAVED_BOX_FRAMES and len(seen) > len(most_seen):
+            most_seen = seen
+    if most_seen:
+        return median_face(most_seen)
     for face in faces:
         # A steady face in the middle of the picture is a toy, a poster or a face in
         # a video, never a webcam overlay (regression: Lacy's box was saved on a plush

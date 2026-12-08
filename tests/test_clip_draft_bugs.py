@@ -169,3 +169,38 @@ def test_no_trim_when_the_face_reaches_past_the_webcam():
     camera = make_panel("facecam", {"x": 0, "y": 0, "width": 628, "height": 502}, 0, 0, 1080, 864)
     face = {"x": 420, "y": 110, "width": 150, "height": 200}
     assert clip_layout.trim_side_spill(camera, JASON_VALORANT_WEBCAM, face, 1920, 1080) is None
+
+
+# ---------------------------------------------------------------------------
+# Draft 173: another streamer's tiny picture beat Jason's webcam
+# ---------------------------------------------------------------------------
+
+def test_an_approved_box_with_a_few_sightings_beats_a_steady_face_outside_every_box():
+    """Draft 173: a tiny face in all 31 frames (bottom left) vs Jason's webcam face in 6 frames of his approved box."""
+    boxes = [{"left": 0.8726, "top": 0.3903, "right": 1.0, "bottom": 0.6804},
+             {"left": 0.0, "top": 0.0, "right": 0.277, "bottom": 0.274},
+             {"left": 0.691, "top": 0.0, "right": 1.0, "bottom": 0.308}]
+    other_stream = {"x": 0.05, "y": 0.683, "w": 0.016, "h": 0.034, "score": 0.85}
+    jason = {"x": 0.9, "y": 0.5, "w": 0.03, "h": 0.06, "score": 0.9}
+    samples = []
+    for number in range(31):
+        faces = [dict(other_stream)]
+        if 16 <= number < 22:
+            faces.append(dict(jason))
+        samples.append({"time": number * 2.0, "faces": faces, "gray": np.zeros((54, 96), dtype=np.uint8)})
+    face = facecam.find_streamer_face(samples, 0.2, boxes)
+    assert facecam.face_inside(face, boxes[0])
+
+
+def test_a_steady_face_outside_the_boxes_still_wins_with_too_few_sightings():
+    """Two sightings in an approved box are not enough evidence (could be a passing face)."""
+    boxes = [{"left": 0.8726, "top": 0.3903, "right": 1.0, "bottom": 0.6804}]
+    other = {"x": 0.05, "y": 0.683, "w": 0.016, "h": 0.034, "score": 0.85}
+    samples = []
+    for number in range(31):
+        faces = [dict(other)]
+        if number < 2:
+            faces.append({"x": 0.9, "y": 0.5, "w": 0.03, "h": 0.06, "score": 0.9})
+        samples.append({"time": number * 2.0, "faces": faces, "gray": np.zeros((54, 96), dtype=np.uint8)})
+    face = facecam.find_streamer_face(samples, 0.2, boxes)
+    assert not facecam.face_inside(face, boxes[0])
