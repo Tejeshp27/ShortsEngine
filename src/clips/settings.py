@@ -581,11 +581,18 @@ class SupplySettings(BaseModel):
         they share at least this share (0-1) of the shorter clip's time.
     duplicate_words: Two clips count as the same moment when at least this share (0-1) of
         their three-word phrases match (catches the same words from another recording).
+    duplicate_same_time_overlap: Two clips from DIFFERENT streams (streamers who play
+        together) that were live at the same clock time count as the same moment when
+        they share at least this share (0-1) of the shorter clip's time...
+    duplicate_same_time_words: ...and at least this share (0-1) of their three-word phrases
+        (each stream hears the other person through a microphone, so fewer words match).
     """
     posts_per_day: float = Field(default=5, gt=0, le=100)
     warn_below_days: float = Field(default=2, ge=0, le=30)
     duplicate_overlap: float = Field(default=0.5, gt=0, le=1)
     duplicate_words: float = Field(default=0.6, gt=0, le=1)
+    duplicate_same_time_overlap: float = Field(default=0.3, gt=0, le=1)
+    duplicate_same_time_words: float = Field(default=0.2, gt=0, le=1)
 
 
 class HookTitleSettings(BaseModel):
