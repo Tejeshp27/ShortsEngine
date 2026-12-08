@@ -41,7 +41,20 @@ detection, layout, trimming, duplicates, the editor's input and the dashboard. E
   runs tell it the moment was kept. Re-running a draft's layout writes `proposed_facecam` into
   `streamers/*.yaml`: revert it. Drafts 150/173/174 were re-rendered (old files in
   `output/backups/2026-12-07/`).
-**~1170 tests pass; golden 23/23 (after #6).** AI spend for measuring: about $0.35.
+- **Later the same night (#17-#19):** titles treat the editor's `game` field and the
+  `current_topics` names as known (#17: "GTA 6" ideas were all refused for the "6"; draft 156
+  now gets "Jason's game of the year take on GTA 6"). Fast review: `F`/Speed button 1x/1.5x/2x
+  (kept for the next clips), `J`/`L` jump 5 s (#18). Wide real-life shots get a "Picture:"
+  label from WHERE the faces are (#19, `recordings.is_wide_real_life`, readings keep
+  `face_spots`): in gameplay the streamer's face sits in a saved webcam box (68-100% of
+  readings on 7 drafts), in real life it does not (0-6% on 131/138/140/175); 131 is no
+  longer called "GTA 6". Draft 164 (a voice party in a game lobby) is gameplay, gets no
+  label, and the editor still calls the friends "NPCs" (the GTA 6 topic biases it).
+- **Picker: unchanged on purpose.** The 18 not-funny drafts differ from the good ones by
+  category ("conversation" vs "awkward"), length and local score, but the owner's 4 real
+  approvals have LOWER local scores than the 6 rejections, and "conversation" holds the
+  TikTok-proven hot takes. Wait for ~50 owner verdicts with reasons before changing it.
+**1184 tests pass; golden 23/23 on main after #19.** AI spend for measuring: about $0.40.
 
 Earlier entries (2026-11-17 to 2026-11-29) are in `docs/PROJECT_HISTORY.md`. To keep this file
 small (it is read at the start of every session): when you add a new "Latest" entry, move the
