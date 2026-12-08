@@ -136,3 +136,22 @@ def test_page_is_private_and_linked_from_the_queue(clip_portal):
     assert client.get("/review", follow_redirects=False).status_code == 303
     assert client.post(f"/review/{video_id}/decide", data={"decision": "approved"},
                        follow_redirects=False).status_code in (303, 401, 403)
+
+
+def test_two_drafts_of_one_moment_say_so(clip_portal):
+    """Both drafts of one moment carry 'approve only one'; a different moment carries nothing."""
+    from tests.test_supply_permissions import second_clip_video
+
+    client, root, first = clip_portal
+    execute("""INSERT INTO recordings (id, channel, platform, streamer, fingerprint, file_path, duration, created_at)
+        VALUES (89, 'twitch_clips', 'twitch', 'someone', 'fingerprint-89', 'chunk.ts', 1800, '2026-11-28')""")
+    execute("UPDATE clips SET recording_id=89, signals_json=? WHERE video_id=?",
+            (json.dumps({"start": 1396.0, "end": 1433.0}), first))
+    second = second_clip_video(root, first, 1400.0, 1438.0)
+    third = second_clip_video(root, first, 1700.0, 1735.0, title="A different moment")
+    for video_id in (first, second, third):
+        give_video_file(root, video_id)
+    items = {item["id"]: item for item in page_items(client.get("/review").text)}
+    assert items[first]["warnings"] == [f"Same moment as clip {second} (waiting): approve only one"]
+    assert items[second]["warnings"] == [f"Same moment as clip {first} (waiting): approve only one"]
+    assert items[third]["warnings"] == []

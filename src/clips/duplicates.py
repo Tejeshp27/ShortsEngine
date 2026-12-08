@@ -87,6 +87,9 @@ def clock_range(clip):
     Returns:
         tuple or None: (session_id, start, end), or None for other clips.
     """
+    if "_clock" in clip:
+        # Already worked out by same_moment_groups() (it checks a whole queue at once).
+        return clip["_clock"]
     if not clip.get("recording_id"):
         return None
     moment = moment_range(clip)
@@ -220,8 +223,14 @@ def same_moment(video, clip, other_video, other_clip, overlap=DEFAULT_OVERLAP, w
         if share >= overlap:
             return f"the same part of the same recording ({share:.0%} overlap)"
     if phrases is None:
+        phrases = video.get("_phrases")
+    if phrases is None:
         phrases = transcript_phrases(video.get("video_path"))
-    share = words_share(phrases, transcript_phrases(other_video.get("video_path")))
+    # "_phrases" is filled in by same_moment_groups(), which reads each transcript once.
+    other_phrases = other_video.get("_phrases")
+    if other_phrases is None:
+        other_phrases = transcript_phrases(other_video.get("video_path"))
+    share = words_share(phrases, other_phrases)
     if share >= words:
         return f"the same words ({share:.0%} of the phrases match)"
     if share >= same_time[1] and same_clock_time(clip, other_clip, same_time[0]):
@@ -284,11 +293,36 @@ def other_clip_videos(connection, video, where_sql, values):
     rows = connection.execute(f"""SELECT v.id AS v_id FROM videos v JOIN clips c ON c.video_id = v.id
         WHERE v.channel=? AND v.id != ? AND {where_sql} ORDER BY v.id DESC""",
                               (video["channel"], video["id"]) + tuple(values)).fetchall()
-    pairs = []
+    ids = []
     for row in rows:
-        other_video = connection.execute("SELECT * FROM videos WHERE id=?", (row["v_id"],)).fetchone()
-        other_clip = connection.execute("SELECT * FROM clips WHERE video_id=?", (row["v_id"],)).fetchone()
-        pairs.append((dict(other_video), dict(other_clip)))
+        ids.append(row["v_id"])
+    return clip_videos_by_id(connection, ids)
+
+
+def clip_videos_by_id(connection, video_ids):
+    """
+    Load videos and their clips rows, two queries in all (not two per video).
+
+    Args:
+        connection: An open SQLite connection.
+        video_ids (list[int]): The videos to load, in the order wanted.
+
+    Returns:
+        list[tuple]: (video dict, clip dict) pairs in the same order.
+    """
+    if not video_ids:
+        return []
+    marks = ",".join("?" for _ in video_ids)
+    videos = {}
+    for row in connection.execute(f"SELECT * FROM videos WHERE id IN ({marks})", tuple(video_ids)).fetchall():
+        videos[row["id"]] = dict(row)
+    clips = {}
+    for row in connection.execute(f"SELECT * FROM clips WHERE video_id IN ({marks})", tuple(video_ids)).fetchall():
+        clips[row["video_id"]] = dict(row)
+    pairs = []
+    for video_id in video_ids:
+        if video_id in videos and video_id in clips:
+            pairs.append((videos[video_id], clips[video_id]))
     return pairs
 
 
@@ -416,3 +450,53 @@ def same_moment_on_another_stream(channel, recording_id, candidate, limits=None)
             return {"video_id": row["video_id"], "clip_id": row["clip_id"],
                     "why": f"the same moment on another stream ({share:.0%} of the phrases match)"}
     return None
+
+
+def same_moment_groups(channel, video_ids):
+    """
+    Find, for each video of a review queue, the other live videos of the same moment.
+
+    The same rules as similar_videos(), but every transcript and clock time is
+    read once for the whole queue (the fast review page checks ~50 clips at once:
+    one by one took 12 seconds).
+
+    Args:
+        channel (str): The clips channel.
+        video_ids (list[int]): The videos to check (usually the waiting ones).
+
+    Returns:
+        dict: {video_id: [{"video_id", "title", "status", "why"}, ...]} for the
+              videos that share their moment with another waiting, approved or
+              posted video; videos without one are left out.
+    """
+    connection = get_connection()
+    try:
+        rows = connection.execute("""SELECT v.id FROM videos v JOIN clips c ON c.video_id = v.id
+            WHERE v.channel=? AND v.status IN ('drafted', 'approved', 'posted') ORDER BY v.id DESC""",
+                                  (channel,)).fetchall()
+        live_ids = []
+        for row in rows:
+            live_ids.append(row["id"])
+        pairs = clip_videos_by_id(connection, live_ids)
+    finally:
+        connection.close()
+    overlap, words, same_time = duplicate_limits(channel)
+    for video, clip in pairs:
+        video["_phrases"] = transcript_phrases(video.get("video_path"))
+        clip["_clock"] = clock_range(clip)
+    wanted = set(video_ids)
+    groups = {}
+    for video, clip in pairs:
+        if video["id"] not in wanted:
+            continue
+        found = []
+        for other_video, other_clip in pairs:
+            if other_video["id"] == video["id"]:
+                continue
+            why = same_moment(video, clip, other_video, other_clip, overlap, words, None, same_time)
+            if why:
+                found.append({"video_id": other_video["id"], "title": other_video["story_title"],
+                              "status": other_video["status"], "why": why})
+        if found:
+            groups[video["id"]] = found
+    return groups

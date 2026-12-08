@@ -107,6 +107,7 @@ def review_items(channel):
     Returns:
         list[dict]: One review_item() per waiting clip that has a video file.
     """
+    from src.clips.duplicates import same_moment_groups
     from src.clips.store import get_clip_for_video
     from src.storage.queries import get_videos_by_status
 
@@ -119,7 +120,33 @@ def review_items(channel):
         item = review_item(video, dict(clip))
         if item is not None:
             items.append(item)
+    # Two drafts of one moment (e.g. the same prank on two streamers' streams):
+    # say so on both, so only one of them is approved.
+    ids = []
+    for item in items:
+        ids.append(item["id"])
+    groups = same_moment_groups(channel, ids)
+    for item in items:
+        for other in groups.get(item["id"], []):
+            item["warnings"].append(same_moment_warning(other))
     return items
+
+
+def same_moment_warning(other):
+    """
+    Write the note shown under a clip that shows the same moment as another video.
+
+    Args:
+        other (dict): {"video_id", "status", "why"} from duplicates.same_moment_groups().
+
+    Returns:
+        str: For example "Same moment as clip 140 (waiting): approve only one".
+    """
+    states = {"drafted": "waiting", "approved": "approved", "posted": "posted"}
+    state = states.get(other["status"], other["status"])
+    if other["status"] == "drafted":
+        return f"Same moment as clip {other['video_id']} ({state}): approve only one"
+    return f"Same moment as clip {other['video_id']} ({state}): it will not be posted twice"
 
 
 def reason_buttons():
