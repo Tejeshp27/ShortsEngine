@@ -41,6 +41,12 @@ MIN_KEPT_SPEECH_SHARE = 0.7
 MAX_PUNCHLINE_EXTENSION_SECONDS = 4.0
 # How far ahead a full stop is looked for before a pause is taken as the sentence's end.
 SENTENCE_SEARCH_SECONDS = 8.0
+# Music near the start: speech-to-text writes sung lyrics between "♪" marks.
+# A song this long that begins this soon after the start is cut off the opening
+# (draft 171 opened on 24 s of a song before anyone talked about the pizza).
+MUSIC_MARK = "♪"
+MIN_OPENING_SONG_SECONDS = 6.0
+OPENING_SONG_WITHIN_SECONDS = 8.0
 
 
 def plain(text):
@@ -392,6 +398,78 @@ def ending_end(start, end, spoken, sounds, payoff_time, tail_seconds, max_tail_s
     return round(new_end, 2), f"Ending trimmed {end - new_end:.1f}s {reason}"
 
 
+def song_end_time(spoken, start):
+    """
+    Find the end of a song that plays right at the start of a clip.
+
+    Speech-to-text writes sung lyrics between "♪" marks ("pieces?♪ This kid
+    that come outside♪♪ ... reverses♪"). Each mark opens or closes a song.
+
+    Args:
+        spoken (list[dict]): Words inside the moment.
+        start (float): The clip's start (source seconds).
+
+    Returns:
+        float or None: When the first word after the song starts, or None when
+        no song of at least MIN_OPENING_SONG_SECONDS begins within
+        OPENING_SONG_WITHIN_SECONDS of the start.
+    """
+    inside = False
+    song_start = None
+    for index, word in enumerate(spoken):
+        was_inside = inside
+        # An odd number of marks opens or closes a song ("outside♪♪" closes one line and opens the next).
+        if word["word"].count(MUSIC_MARK) % 2 == 1:
+            inside = not inside
+        if not was_inside and inside and song_start is None:
+            # The song begins with this word (its mark is at the end of it). Its start
+            # is used: speech-to-text stretches the word over the music (2.1-11.0 s in 171).
+            song_start = word["start"]
+        if was_inside and not inside and song_start is not None:
+            # This word closes the song: the talking starts with the next word.
+            if index + 1 >= len(spoken):
+                return None
+            next_start = spoken[index + 1]["start"]
+            if song_start - start <= OPENING_SONG_WITHIN_SECONDS and next_start - song_start >= MIN_OPENING_SONG_SECONDS:
+                return next_start
+            return None
+    return None
+
+
+def after_opening_song(start, end, spoken, punchline_time, lead_seconds, minimum_length):
+    """
+    Move the start past a song that plays before anyone talks.
+
+    The start only moves later, never past the punchline, and the clip keeps
+    its shortest allowed length.
+
+    Args:
+        start (float): The start after opening_start().
+        end (float): The chosen end.
+        spoken (list[dict]): Words inside the moment.
+        punchline_time (float or None): When the punchline's sentence ends.
+        lead_seconds (float): Sound kept before the first word.
+        minimum_length (float): The shortest allowed clip.
+
+    Returns:
+        tuple: (new start, note or "").
+
+    Example:
+        A 24 s song, then "This right here smells like dog food" at 26 s: the clip starts at 25.8 s.
+    """
+    song_end = song_end_time(spoken, start)
+    if song_end is None:
+        return start, ""
+    new_start = round(max(start, song_end - lead_seconds), 2)
+    if new_start - start < 0.3:
+        return start, ""
+    if punchline_time is not None and new_start >= punchline_time:
+        return start, ""
+    if max(end, punchline_time or end) - new_start < minimum_length:
+        return start, ""
+    return new_start, f"Opening moved {new_start - start:.1f}s later (cut a song before the talking)"
+
+
 def plan_trim(start, end, words, sounds, motion, payoff_time, trim_settings, minimum_length, volume=None,
               punchline=None):
     """
@@ -428,6 +506,10 @@ def plan_trim(start, end, words, sounds, motion, payoff_time, trim_settings, min
         if end <= word["start"] < end + MAX_PUNCHLINE_EXTENSION_SECONDS:
             after_end.append(word)
     punchline_time = punchline_end(spoken, after_end, end, punchline)
+    new_start, note = after_opening_song(new_start, end, spoken, punchline_time, trim_settings.lead_seconds,
+                                         minimum_length)
+    if note:
+        notes.append(note)
     new_end, note = ending_end(new_start, end, spoken, sounds, payoff_time,
                                trim_settings.reaction_tail_seconds, trim_settings.max_tail_seconds,
                                punchline_time, words)
