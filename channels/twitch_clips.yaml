@@ -422,6 +422,8 @@ supply:
   warn_below_days: 2          # warn when the approved, not-yet-posted clips cover fewer days than this
   duplicate_overlap: 0.5      # same recording: two clips are the same moment when they share this much of the shorter one
   duplicate_words: 0.6        # any recording: ...or when this share of their three-word phrases match
+  duplicate_same_time_overlap: 0.3  # two streamers live together: the same moment when the clips share this much clock time...
+  duplicate_same_time_words: 0.2    # ...and this share of their three-word phrases (2026-12-07: real pairs 0.29-0.64, different moments 0.0)
 
 # Content safety filter (src/clips/safety.py). Runs on every finished clip, before the
 # autopilot judge. A hit never deletes a clip: it stays in your review queue with the reason,

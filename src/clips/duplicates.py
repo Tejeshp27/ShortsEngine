@@ -12,13 +12,21 @@
 #      overlap by at least half of the shorter one;
 #   3. their words are mostly the same: at least 60% of the shorter
 #      transcript's three-word phrases also appear in the other one
-#      (this catches the same moment in two different recordings).
+#      (this catches the same moment in two different recordings);
+#   4. they come from two different live streams that were on at the same
+#      clock time (two streamers playing together), their times overlap by
+#      at least 30% and at least 20% of the phrases match. Each stream
+#      hears the other person through a microphone, so fewer words match
+#      than in rule 3 (real pairs: 29-64%; different moments: 0%).
 #
 # Where it is used:
 #   - scheduler.claim_delivery(): a video is NOT uploaded to a platform
 #     when the same moment was already sent or posted there.
 #   - the clip review page: a note says "same moment as video N" so the
 #     owner approves only one of them.
+#   - recordings.make_clips_from_recording(): a moment that another
+#     streamer's waiting, approved or posted clip already shows (rule 4)
+#     is not made into a second draft.
 # Everything is read from the database and the small transcript files
 # saved next to each video. Nothing is paid for.
 # =============================================================
@@ -34,6 +42,8 @@ SENT_STATUSES = ("sending", "succeeded", "uncertain")
 
 DEFAULT_OVERLAP = 0.5
 DEFAULT_WORDS = 0.6
+DEFAULT_SAME_TIME_OVERLAP = 0.3
+DEFAULT_SAME_TIME_WORDS = 0.2
 # Transcripts shorter than this many three-word phrases are too short to compare by words.
 MIN_PHRASES = 8
 
@@ -62,6 +72,38 @@ def moment_range(clip):
     if start is None or end is None or float(end) <= float(start):
         return None
     return clip["recording_id"], float(start), float(end)
+
+
+def clock_range(clip):
+    """
+    Get the real clock time (seconds since 1970) when a live clip's moment happened.
+
+    Only clips cut from a live recording have one: the recording session's
+    start time plus where the chunk and the moment sit in the stream.
+
+    Args:
+        clip (dict): A clips row.
+
+    Returns:
+        tuple or None: (session_id, start, end), or None for other clips.
+    """
+    if not clip.get("recording_id"):
+        return None
+    moment = moment_range(clip)
+    if moment is None:
+        return None
+    connection = get_connection()
+    try:
+        row = connection.execute("""SELECT k.session_id, k.stream_start, s.started_at FROM live_chunks k
+            JOIN live_sessions s ON s.id = k.session_id WHERE k.recording_id=?""",
+                                 (clip["recording_id"],)).fetchone()
+    finally:
+        connection.close()
+    if row is None:
+        return None
+    # The capture starts when the session starts, so stream time 0 = started_at.
+    offset = float(row["started_at"]) + float(row["stream_start"])
+    return row["session_id"], offset + moment[1], offset + moment[2]
 
 
 def overlap_share(first, second):
@@ -150,7 +192,8 @@ def words_share(first, second):
     return len(first & second) / min(len(first), len(second))
 
 
-def same_moment(video, clip, other_video, other_clip, overlap=DEFAULT_OVERLAP, words=DEFAULT_WORDS, phrases=None):
+def same_moment(video, clip, other_video, other_clip, overlap=DEFAULT_OVERLAP, words=DEFAULT_WORDS, phrases=None,
+                same_time=(DEFAULT_SAME_TIME_OVERLAP, DEFAULT_SAME_TIME_WORDS)):
     """
     Decide whether two clip videos show the same moment.
 
@@ -160,6 +203,7 @@ def same_moment(video, clip, other_video, other_clip, overlap=DEFAULT_OVERLAP, w
         overlap (float): Rule 2's limit (share of the shorter clip's time).
         words (float): Rule 3's limit (share of matching three-word phrases).
         phrases (set or None): The first video's phrases when already read.
+        same_time (tuple): Rule 4's limits: (share of clock time, share of phrases).
 
     Returns:
         str: Why they are the same moment ("" when they are not).
@@ -180,7 +224,27 @@ def same_moment(video, clip, other_video, other_clip, overlap=DEFAULT_OVERLAP, w
     share = words_share(phrases, transcript_phrases(other_video.get("video_path")))
     if share >= words:
         return f"the same words ({share:.0%} of the phrases match)"
+    if share >= same_time[1] and same_clock_time(clip, other_clip, same_time[0]):
+        return f"the same moment on another stream ({share:.0%} of the phrases match)"
     return ""
+
+
+def same_clock_time(clip, other_clip, limit):
+    """
+    Check whether two live clips from different streams happened at the same time.
+
+    Args:
+        clip, other_clip (dict): The two clips rows.
+        limit (float): The smallest shared share (0-1) of the shorter clip's time.
+
+    Returns:
+        bool: True when both are live clips from different sessions that overlap enough.
+    """
+    first = clock_range(clip)
+    second = clock_range(other_clip)
+    if first is None or second is None or first[0] == second[0]:
+        return False
+    return overlap_share(first[1:], second[1:]) >= limit
 
 
 def duplicate_limits(channel):
@@ -191,15 +255,17 @@ def duplicate_limits(channel):
         channel (str): The clips channel.
 
     Returns:
-        tuple: (overlap, words); the defaults when the settings cannot be read.
+        tuple: (overlap, words, same_time) where same_time is (overlap, words)
+        for rule 4; the defaults when the settings cannot be read.
     """
     try:
         from src.clips.settings import load_clip_settings
         from src.dashboard.settings import channel_config
         supply = load_clip_settings(channel_config(channel)).supply
-        return supply.duplicate_overlap, supply.duplicate_words
+        same_time = (supply.duplicate_same_time_overlap, supply.duplicate_same_time_words)
+        return supply.duplicate_overlap, supply.duplicate_words, same_time
     except ValueError:
-        return DEFAULT_OVERLAP, DEFAULT_WORDS
+        return DEFAULT_OVERLAP, DEFAULT_WORDS, (DEFAULT_SAME_TIME_OVERLAP, DEFAULT_SAME_TIME_WORDS)
 
 
 def other_clip_videos(connection, video, where_sql, values):
@@ -254,10 +320,10 @@ def find_posted_duplicate(video_id, platform):
                                  (platform,) + SENT_STATUSES + (platform,))
     finally:
         connection.close()
-    overlap, words = duplicate_limits(video["channel"])
+    overlap, words, same_time = duplicate_limits(video["channel"])
     phrases = transcript_phrases(video.get("video_path"))
     for other_video, other_clip in sent:
-        why = same_moment(video, clip, other_video, other_clip, overlap, words, phrases)
+        why = same_moment(video, clip, other_video, other_clip, overlap, words, phrases, same_time)
         if why:
             return {"video_id": other_video["id"], "title": other_video["story_title"], "why": why}
     return None
@@ -286,14 +352,67 @@ def similar_videos(video_id, limit=3):
         others = other_clip_videos(connection, video, "v.status IN ('drafted', 'approved', 'posted')", ())
     finally:
         connection.close()
-    overlap, words = duplicate_limits(video["channel"])
+    overlap, words, same_time = duplicate_limits(video["channel"])
     phrases = transcript_phrases(video.get("video_path"))
     found = []
     for other_video, other_clip in others:
-        why = same_moment(video, clip, other_video, other_clip, overlap, words, phrases)
+        why = same_moment(video, clip, other_video, other_clip, overlap, words, phrases, same_time)
         if why:
             found.append({"video_id": other_video["id"], "title": other_video["story_title"],
                           "status": other_video["status"], "why": why})
             if len(found) >= limit:
                 break
     return found
+
+
+def same_moment_on_another_stream(channel, recording_id, candidate, limits=None):
+    """
+    Check whether another streamer's clip already shows a new moment (rule 4).
+
+    Streamers who play together are recorded on their own streams, so one
+    funny moment can be chosen twice: once from each stream. This is checked
+    before a draft is made, so the second copy is never rendered.
+
+    Args:
+        channel (str): The clips channel.
+        recording_id (int): The live recording the new moment comes from.
+        candidate (dict): The chosen moment: "start", "end" (seconds into the
+            recording) and "transcript" (its words).
+        limits (tuple or None): Rule 4's (share of clock time, share of phrases);
+            None reads them from the channel YAML.
+
+    Returns:
+        dict or None: {"video_id", "clip_id", "why"} of the other streamer's clip
+        (video_id is None while it waits for its render), or None.
+    """
+    if limits is None:
+        limits = duplicate_limits(channel)[2]
+    new_clip = {"recording_id": recording_id,
+                "signals_json": json.dumps({"start": candidate["start"], "end": candidate["end"]})}
+    new_time = clock_range(new_clip)
+    if new_time is None:
+        return None
+    phrases = phrases_in(candidate.get("transcript", ""))
+    connection = get_connection()
+    try:
+        # Clips from other sessions that are a draft, approved or posted (rejected ones do not
+        # matter), or that were just chosen and are still waiting for their render.
+        rows = connection.execute("""SELECT c.id AS clip_id, c.recording_id, c.signals_json, v.id AS video_id
+            FROM clips c LEFT JOIN videos v ON v.id = c.video_id
+            JOIN live_chunks k ON k.recording_id = c.recording_id
+            WHERE c.channel=? AND k.session_id != ?
+            AND (v.status IN ('drafted', 'approved', 'posted') OR (c.video_id IS NULL AND c.status = 'picked'))""",
+                                  (channel, new_time[0])).fetchall()
+    finally:
+        connection.close()
+    for row in rows:
+        other_time = clock_range(dict(row))
+        if other_time is None or overlap_share(new_time[1:], other_time[1:]) < limits[0]:
+            continue
+        # The words the other moment's own ranking saved (kept even after its files are cleaned up).
+        other_words = json.loads(row["signals_json"] or "{}").get("transcript", "")
+        share = words_share(phrases, phrases_in(other_words))
+        if share >= limits[1]:
+            return {"video_id": row["video_id"], "clip_id": row["clip_id"],
+                    "why": f"the same moment on another stream ({share:.0%} of the phrases match)"}
+    return None

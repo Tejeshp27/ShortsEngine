@@ -263,6 +263,13 @@ def analyze_recording(recording_id, config, llm=None):
             # Neighbouring live chunks share their boundary minutes; never clip a moment twice.
             if overlaps_neighbouring_chunk(recording_id, candidate["start"], candidate["end"]):
                 continue
+            from src.clips.duplicates import same_moment_on_another_stream
+            # Streamers who play together: the same moment may already be a draft from the other stream.
+            other = same_moment_on_another_stream(recording["channel"], recording_id, candidate)
+            if other is not None:
+                logger.info("Skipped a moment of recording %s: clip %s already shows it (%s).",
+                            recording_id, other["clip_id"], other["why"])
+                continue
         identity = f"recording:{recording['fingerprint']}:{candidate['start']:.2f}:{candidate['end']:.2f}"
         clip_id = save_found_clip(recording["channel"], {
             "source": "upload", "source_clip_id": identity, "streamer": streamer.username,
