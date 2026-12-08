@@ -5,6 +5,54 @@ Nothing was rewritten: these are the entries as they were written at the time, n
 followed by the original "Current phase" log and the roadmap. Read the entries for an
 area before changing that area.
 
+## project cleanup, review page checked, recording off (2026-12-01)
+
+Owner: clean up the whole project, get it ready for reviewing clips, turn recording back on
+(no new features, nothing works differently); later the same day: stop the recording. Done on a `cleanup` branch, one commit per kind
+of cleanup, `pytest` and `pytest -m golden` after each (golden 23/23 every time, ~6 min a run).
+- **Dead code removed:** unused functions, constants and imports (old metric fetchers in
+  `collector.py`, `scheduler._is_posting_time`, unused `queries.py` helpers, the ASS subtitle
+  writer in `captions.py`, the first visual planner `src/video/visual_planner.py`, small
+  wrappers only tests called). Code only tests used is kept in `_to_delete/removed_code/`.
+- **`_to_delete/`** (git-ignored, ~1.2 GB): things removed that the owner may want to look at
+  before deleting for good: service logs, renders that better renders replaced
+  (`output/backups/`), one-off database copies from before finished migrations, layout option
+  pictures, one orphaned excerpt (clip 8805, its video was deleted by hand). Delete the folder
+  when happy.
+- **Git:** four large research data files (39 MB) are no longer tracked (they stay in
+  `docs/research/` on this computer); `.gitignore` covers `_to_delete/`, `*.log`, `.pytest_cache/`.
+- **Settings moved to YAML (same values):** `live_recording.failed_start_seconds`,
+  `retry_failed_start_seconds`, `min_seconds_left_today`, `live_clip_tolerance_seconds`,
+  `spare_disk_gb`; `config/runtime.yaml` `publish_check_seconds`, `autopilot_retry_seconds`,
+  `heartbeat_fresh_seconds`. Every setting in `channels/` and `config/` is read by the code.
+- **Secrets:** `.env` was never committed and no key is in a tracked file. The status report no
+  longer prints TikTok's tracking query string (it carried the app's client key).
+  `.env.example` lists every key the code reads (added `DASHBOARD_PORT`).
+- **`requirements.txt`** matches the imports (removed `lottie`; added `starlette`, `av`,
+  `faster-whisper` for Python below 3.15: on 3.15 its `onnxruntime` requirement has no build, so
+  it is installed by hand with `pip install --no-deps faster-whisper`).
+- **Docstrings and headers:** every file has a header and every function, method and class a
+  docstring (tests included).
+- **Database:** no stuck jobs, sessions, chunks or uploads were found; the only broken record
+  was clip 8805 (see above). A backup from before the cleanup is in `cache/backups/`.
+- **Review page checked end to end** on the real database with three fake clips (then removed):
+  player, contact sheet, QA table, title ideas, on-screen text, layout picker, the three
+  decisions and the 12 reject reasons; every decision was saved to `review_decisions` /
+  `review_edits`. 35 of 35 checks passed.
+- **Recording is OFF** (`live_recording.enabled: false`). It was switched on at 13:01 for the
+  check; none of the approved streamers was live, so no test recording could be made, and the
+  owner then asked to stop the recording. To record again set it to `true` (the supervisor
+  reads the YAML on every tick; no restart needed). Checked while it was on: only streamers
+  listed with a permission note and date, enabled and not revoked are recorded (10 of 11; an
+  entry without a note or date does not load at all), and used footage is deleted as before
+  (`retention.py`).
+- **Rules learned (keep):** (1) fixture imports in tests (`portal`, `clip_portal`, `token`,
+  `workspace`, `runtime_space`) look unused to a linter but pytest needs them: never remove.
+  (2) `find_approved_streamer(...)` in `production.py` is the permission check even though its
+  result is not used: never remove the call. (3) `cache/clips/recordings/*.audio_events.json`
+  of deleted recordings are read by `moment_benchmark.py`: they are not orphans.
+**1121 tests pass; golden 23/23.** $0 spent on AI by the cleanup itself.
+
 ## overnight pass — safety filter, reliability, fast review, monitors (2026-11-29)
 
 Owner (asleep): work through 9 tasks alone; report in `docs/OVERNIGHT_REPORT.md` (read it
