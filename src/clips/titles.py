@@ -368,6 +368,32 @@ def quote_title(transcript, max_words):
     return ""
 
 
+def punchline_quote(punchline, transcript, max_words):
+    """
+    Turn the editor's punchline into a quoted title, when it is short and real.
+
+    The editor copies the clip's payoff line word for word (editor.py). It is
+    only used when those words really are in the clip, so a line the model
+    changed or made up is never shown as a quote.
+
+    Args:
+        punchline (str): The editor's "punchline" field, or "".
+        transcript (str): What was said in the clip.
+        max_words (int): Word limit.
+
+    Returns:
+        str: For example '"we better be impressed now"', or "" when the line is
+             missing, too long, too short or not in the clip.
+    """
+    words = punchline.strip(" .\"").split()
+    if not 3 <= len(words) <= max_words:
+        return ""
+    quoted = '"' + " ".join(words).rstrip(".,") + '"'
+    if misquotes(quoted, transcript):
+        return ""
+    return quoted
+
+
 def build_hashtags(username, platform, game, channel_tags, maximum=4):
     """
     Choose a few relevant hashtags (no stuffing).
@@ -441,11 +467,22 @@ def choose_titles(review, transcript, name, username, platform, other_names, rec
     method = "editor model + rules"
     minimum = title_settings.minimum_score
     if not youtube or not usable(youtube, youtube_scores, minimum):
-        quoted = quote_title(transcript, title_settings.youtube_max_words - 2)
-        # "On Name's stream" and not "Name: ...": the quote is the clip's last
-        # short sentence, and code cannot tell who said it (a friend, a kid, a
-        # video the streamer is watching). Drafts 177, 181 and 182 put someone
-        # else's line in the streamer's mouth.
+        # Fallback 1: the editor's context line. It explains the situation
+        # without the punchline, so a clean one makes a better title than a quote.
+        youtube = ""
+        if hook and usable(hook, hook_scores, minimum):
+            youtube = hook
+            method = "context line used as the title (no title idea passed the checks)"
+    if not youtube:
+        # Fallback 2: the clip's own words. The punchline the editor copied is
+        # the line the clip builds to; the last short sentence was often filler.
+        quoted = punchline_quote((review or {}).get("punchline", ""), transcript,
+                                 title_settings.youtube_max_words - 2)
+        if not quoted:
+            quoted = quote_title(transcript, title_settings.youtube_max_words - 2)
+        # "On Name's stream" and not "Name: ...": code cannot tell who said the
+        # line (a friend, a kid, a video the streamer is watching). Drafts 177,
+        # 181 and 182 put someone else's line in the streamer's mouth.
         youtube = f"On {name}'s stream: {quoted}" if quoted else f"{name} on stream"
         method = "quote from the clip (no model title passed the checks)"
     elif name.lower() not in youtube.lower() and username.lower() not in youtube.lower():

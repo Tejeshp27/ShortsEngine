@@ -446,3 +446,22 @@ def test_the_editor_is_told_who_said_it_and_only_facts():
     from src.clips import editor
     source = open(editor.__file__, encoding="utf-8").read()
     assert "WHO SAID IT" in source and "ONLY FACTS FROM THE LINES" in source
+
+
+def test_title_fallbacks_prefer_the_context_line_then_the_real_punchline():
+    """No usable title idea: a clean context line is used first, then the punchline as said, then the last sentence."""
+    from src.clips import titles
+    from src.clips.settings import TitleSettings
+    transcript = "I am going on the trip next week. Okay so anyway. I packed nine pairs of socks chat."
+    review = {"titles": {"hook": ["Jason explains the packing for the trip"],
+                         "youtube": ["Jason packed everything for the Bali trip"], "tiktok": ""},
+              "punchline": "I packed nine pairs of socks chat", "game": ""}
+    with_hook = titles.choose_titles(review, transcript, "Jason", "jasontheween", "twitch", [], [], TitleSettings(), [])
+    assert with_hook["youtube_title"] == "Jason explains the packing for the trip"
+    assert with_hook["title_method"].startswith("context line")
+    review["titles"]["hook"] = ["Jason is flying to Bali"]
+    with_punchline = titles.choose_titles(review, transcript, "Jason", "jasontheween", "twitch", [], [], TitleSettings(), [])
+    assert with_punchline["youtube_title"] == 'On Jason\'s stream: "I packed nine pairs of socks chat"'
+    # A punchline the model changed is not in the clip, so it is never shown as a quote.
+    assert titles.punchline_quote("I packed ninety pairs of socks", transcript, 10) == ""
+    assert titles.punchline_quote("", transcript, 10) == ""
