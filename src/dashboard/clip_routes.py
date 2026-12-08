@@ -571,8 +571,12 @@ def edit_metadata(request: Request, video_id: int, title: str = Form(...), descr
         A redirect to the video, now returned to review.
     """
     require_form_token(request, form_token)
+    from src.clips.metadata import mask_post_text
     from src.clips.store import get_clip_for_video
 
+    # Swear words are masked in typed post text too, like in the generated titles.
+    title = mask_post_text(title)
+    description = mask_post_text(description)
     # The common render guard checks publishing history and active work.
     connection = get_connection()
     try:
