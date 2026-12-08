@@ -64,6 +64,14 @@ REFERENCE_SIZE = 32
 # Correlation (-1 to 1) above which the region still looks like the webcam
 # even when no face was detected (the streamer looked away).
 REFERENCE_MATCH = 0.5
+# In a frame where the streamer fills the camera (a camera-sized face is on screen)
+# the empty webcam corner can still look about the same as usual (draft 174: the
+# couch behind the chair matched 0.52), so there the region must match much better.
+CAMERA_SHOT_REFERENCE_MATCH = 0.8
+# A different layout in the first or last seconds of a clip is kept (not smoothed
+# away) when at least 2 frames FOLLOW_STEP seconds apart confirm it for this long
+# (drafts 173 and 174 ended on an empty webcam box after the stream cut to the camera).
+MIN_EDGE_SECONDS = 0.75
 # Samples of a face counted as "the same face" as the streamer's.
 SAME_FACE_DISTANCE = 0.8
 # Someone sitting with the streamer in the same webcam: a steady face of a
@@ -832,8 +840,11 @@ def label_sample(sample, box, face, reference, full_camera_face_height):
             return SPLIT
         if reference is not None:
             picture = region_picture(sample["gray"], box)
+            needed = REFERENCE_MATCH
+            if has_camera_sized_face(sample["faces"], full_camera_face_height):
+                needed = CAMERA_SHOT_REFERENCE_MATCH
             # No face found (looking away?), but the region still looks like the webcam.
-            if picture is not None and correlation(picture, reference) >= REFERENCE_MATCH:
+            if picture is not None and correlation(picture, reference) >= needed:
                 return SPLIT
     for seen in sample["faces"]:
         if seen["h"] >= full_camera_face_height:
@@ -1835,6 +1846,18 @@ def plan_clip_layout(source, start, end, source_width, source_height, username, 
             # Put each switch on a real scene cut when one is close (looks deliberate).
             cuts = scene_cuts(source, start, end)
             ranges = snap_to_cuts(ranges, cuts, settings.framing.sample_every_seconds, min_seconds)
+
+        def read_dense_labels(from_seconds, to_seconds):
+            """Label frames every FOLLOW_STEP seconds in one part of the clip (for the edges)."""
+            dense = read_samples(source, start + from_seconds, start + to_seconds, FOLLOW_STEP)
+            dense_times = []
+            dense_labels = []
+            for sample in dense:
+                dense_times.append(round(sample["time"] + from_seconds, 3))
+                dense_labels.append(label_sample(sample, box, choice["face"], reference, threshold))
+            return dense_times, dense_labels
+
+        ranges = keep_edge_switches(ranges, times, labels, duration, min_seconds, read_dense_labels)
         reason = describe_ranges(ranges)
     elif box is not None:
         ranges = [{"start": 0.0, "end": duration, "label": SPLIT}]
@@ -1900,6 +1923,101 @@ def plan_clip_layout(source, start, end, source_width, source_height, username, 
             "reason": reason, "notes": notes, "needs_review": needs_review, "confidence": confidence,
             "facecam_type": type_from_found_by(choice["found_by"], box), "gameplay_mode": gameplay_mode,
             "face_area": face_pixels, "scene_cuts": cuts}
+
+
+def edge_switch_time(times, labels, side, duration):
+    """
+    Find where a confirmed layout change at the start or end of a clip happens.
+
+    Args:
+        times (list[float]): Times of closely spaced frames (seconds since the clip started).
+        labels (list[str]): "split" / "fit" / "full", one per frame.
+        side (str): "end" = the change runs to the clip's end; "start" = from its start.
+        duration (float): Clip length.
+
+    Returns:
+        tuple: (switch time in seconds or None, the frames' most common label).
+               None when fewer than 2 frames agree or the change lasts under
+               MIN_EDGE_SECONDS.
+
+    Example:
+        times [18, 18.5, 19, 19.5, 20], labels split, split, fit, fit, fit,
+        side "end", duration 20.5 → (18.75, "fit")
+    """
+    order = list(range(len(labels)))
+    if side == "start":
+        order.reverse()
+    # Walk back from the clip's edge while the frames show the edge's kind.
+    edge_kind = kind_of(labels[order[-1]])
+    agreeing = []
+    for number in reversed(order):
+        if kind_of(labels[number]) != edge_kind:
+            break
+        agreeing.append(number)
+    if len(agreeing) < 2 or len(agreeing) == len(labels):
+        return None, None
+    inner = agreeing[-1]              # the agreeing frame farthest from the edge
+    outer_neighbour = inner - 1 if side == "end" else inner + 1
+    switch = (times[inner] + times[outer_neighbour]) / 2
+    length = round(duration - switch if side == "end" else switch, 3)
+    if length < MIN_EDGE_SECONDS:
+        return None, None
+    counts = {}
+    for number in agreeing:
+        counts[labels[number]] = counts.get(labels[number], 0) + 1
+    best = labels[agreeing[0]]
+    for label, count in counts.items():
+        if count > counts[best]:
+            best = label
+    return round(switch, 3), best
+
+
+def keep_edge_switches(ranges, sample_times, labels, duration, min_seconds, read_dense_labels):
+    """
+    Keep a short layout change at the very start or end of a clip instead of smoothing it away.
+
+    Smoothing joins ranges shorter than min_seconds onto a neighbour so the
+    layout never flickers. At the clip's edges that is wrong: a stream that cuts
+    to the camera in the last 2 seconds then kept the webcam panel, which showed
+    an empty chair and the couch (drafts 173, 174). One switch at an edge is not
+    a flicker, so when the first or last sample disagrees with its range, frames
+    every FOLLOW_STEP seconds are read there; if they confirm the change for at
+    least MIN_EDGE_SECONDS, the edge gets its own range.
+
+    Args:
+        ranges (list[dict]): From smooth_segments() (and snap_to_cuts()).
+        sample_times (list[float]): The sparse sample times.
+        labels (list[str]): The sparse samples' labels.
+        duration (float): Clip length.
+        min_seconds (float): The range before the edge must still last this long.
+        read_dense_labels (function): Given (from_seconds, to_seconds), returns
+            (times, labels) of closely spaced frames in that part of the clip.
+
+    Returns:
+        list[dict]: The ranges, with an extra range at an edge when confirmed.
+    """
+    result = []
+    for run in ranges:
+        result.append(dict(run))
+    if len(labels) < 2:
+        return result
+    # The end of the clip.
+    last = result[-1]
+    if kind_of(labels[-1]) != kind_of(last["label"]):
+        times, dense = read_dense_labels(sample_times[-2], duration)
+        switch, label = edge_switch_time(times, dense, "end", duration)
+        if switch is not None and switch - last["start"] >= min_seconds:
+            last["end"] = switch
+            result.append({"start": switch, "end": round(duration, 3), "label": label})
+    # The start of the clip.
+    first = result[0]
+    if kind_of(labels[0]) != kind_of(first["label"]):
+        times, dense = read_dense_labels(0.0, sample_times[1])
+        switch, label = edge_switch_time(times, dense, "start", duration)
+        if switch is not None and first["end"] - switch >= min_seconds:
+            first["start"] = switch
+            result.insert(0, {"start": 0.0, "end": switch, "label": label})
+    return result
 
 
 def describe_ranges(ranges):

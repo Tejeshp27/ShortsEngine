@@ -108,6 +108,16 @@ FACE_SCREEN_MARGIN = 0.04
 # verify_plan() refuses a panel whose shape differs from its source part by
 # more than this (2%; rounding to even pixel sizes causes well under 1%).
 MAX_SHAPE_ERROR = 0.02
+# Stack layout: when the facecam crop reaches past the webcam's left or right
+# side by at least this share of the crop's width, that strip (other parts of
+# the stream, e.g. the game beside the webcam: draft 150) is cut off the panel
+# and the panel is drawn narrower over the blurred stream instead.
+SIDE_SPILL_SHARE = 0.03
+# ...but only when the narrower panel still fills at least this share of the
+# screen width. A small webcam needs a much wider view (the face must stay clear
+# of the text) and would end up a narrow picture between wide blurred bars; there
+# the researched full-width stack look (docs/LAYOUT_RESEARCH.md) is kept.
+MIN_TRIMMED_PANEL_SHARE = 0.8
 
 # The layout names the rest of the project uses.
 SPLIT = "split"
@@ -713,6 +723,55 @@ def lowered_stack_panel(box, face, crop, source_width, source_height, face_heigh
     return make_panel("facecam", lowered_crop, 0, band, OUTPUT_WIDTH, height)
 
 
+def trim_side_spill(camera, box, face, source_width, source_height):
+    """
+    Cut the parts of the stack facecam panel that show the stream beside the webcam.
+
+    The stack crop has the panel's shape. When the webcam is too narrow for
+    that shape (or the face needs a wider view to stay clear of the text), the
+    crop used to reach sideways past the webcam, and a strip of the game showed
+    beside the streamer (draft 150). Here the crop is cut back to the webcam's
+    sides and the panel is made narrower by the same share, centred, so the
+    picture keeps its shape; the blurred stream fills the sides.
+
+    Args:
+        camera (dict): The facecam panel from make_panel().
+        box (dict): The webcam box in stream pixels {"x", "y", "width", "height"}.
+        face (dict or None): The face area in stream pixels (None = no trim).
+        source_width (int): Stream width.
+        source_height (int): Stream height.
+
+    Returns:
+        dict or None: The narrower panel, or None when nothing spills, the
+              trimmed crop would not hold the face with its padding, or the panel
+              would be narrower than MIN_TRIMMED_PANEL_SHARE of the screen.
+
+    Example:
+        Jason's 532-wide webcam at the stream's left edge, crop 628 wide →
+        crop 532 wide, panel 914 wide starting at column 82.
+    """
+    if face is None:
+        return None
+    crop = camera["crop"]
+    left = max(crop["x"], box["x"])
+    right = min(crop["x"] + crop["width"], box["x"] + box["width"])
+    spill = crop["width"] - (right - left)
+    if spill < SIDE_SPILL_SHARE * crop["width"]:
+        return None
+    # The face (with its padding) must still be inside the narrower crop.
+    padded = padded_face(face, source_width, source_height)
+    if padded["x"] < left - 2 or padded["x"] + padded["width"] > right + 2:
+        return None
+    left = round_to_even(left)
+    width = round_to_even(right - left)
+    panel_width = round_to_even(camera["width"] * width / crop["width"])
+    if panel_width < MIN_TRIMMED_PANEL_SHARE * OUTPUT_WIDTH:
+        return None
+    panel_left = round_to_even((OUTPUT_WIDTH - panel_width) / 2)
+    trimmed = {"x": left, "y": crop["y"], "width": width, "height": crop["height"]}
+    return make_panel("facecam", trimmed, panel_left, camera["top"], panel_width, camera["height"])
+
+
 def plan_stack(source_width, source_height, facecam, layout_settings, face=None, hide_facecam=None,
                text_heights=None):
     """
@@ -735,7 +794,8 @@ def plan_stack(source_width, source_height, facecam, layout_settings, face=None,
 
     Returns:
         dict: {"mode": "split", "gameplay_mode": "stack", "panels": [facecam, gameplay],
-               "face_on_screen", "patch", "hide_facecam", "background": False}.
+               "face_on_screen", "patch", "hide_facecam", "background"}. "background" is
+               True only when the facecam panel was narrowed (trim_side_spill).
     """
     caption_height, hook_height = text_heights or (CAPTION_BLOCK_HEIGHT, HOOK_BLOCK_HEIGHT)
     face_height = round_to_even(OUTPUT_HEIGHT * layout_settings.stack_face_share)
@@ -775,6 +835,9 @@ def plan_stack(source_width, source_height, facecam, layout_settings, face=None,
                                       (rows["window_top"], rows["window_bottom"]), layout_settings.stack_max_zoom)
         if lowered is not None:
             camera = lowered
+    trimmed = trim_side_spill(camera, box, face, source_width, source_height)
+    if trimmed is not None:
+        camera = trimmed
     game_width = round_to_even(min(source_width, source_height * OUTPUT_WIDTH / game_height))
     game_crop_height = round_to_even(min(source_height, game_width * game_height / OUTPUT_WIDTH))
     game_crop = {"x": round_to_even((source_width - game_width) / 2),
@@ -789,7 +852,9 @@ def plan_stack(source_width, source_height, facecam, layout_settings, face=None,
     face_on_screen = None
     if face is not None:
         face_on_screen = box_on_screen(face, camera)
-    return {"mode": SPLIT, "gameplay_mode": GAMEPLAY_STACK, "panels": [camera, gameplay], "background": False,
+    # A narrower facecam panel (trimmed above) sits on the blurred stream, as the fit layout does.
+    return {"mode": SPLIT, "gameplay_mode": GAMEPLAY_STACK, "panels": [camera, gameplay],
+            "background": trimmed is not None,
             "hide_facecam": patch is not None, "patch": patch, "face_on_screen": face_on_screen,
             "text_rows": rows}
 
