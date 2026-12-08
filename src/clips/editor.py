@@ -115,7 +115,17 @@ Titles (written from the payoff, sound like a real person who watches Twitch, ne
   and their posts named more of the other people (88 vs. 35 accounts). Past tense often works
   ("{name} got ...", "... found out ...", "... tried to ...").
 - Refer to people by name (or "chat", "his friend" only when the transcript says so); never guess someone's
-  gender: avoid he/she/his/her unless the transcript itself uses it for that person.
+  gender: avoid he/she/his/her unless the transcript itself uses it for that person. For {name} always write
+  the name, never a pronoun.
+- WHO SAID IT: the transcript mixes voices ({name}, friends, guests, kids, people in a video or another stream
+  {name} is watching, game characters, text-to-speech). Do not assume {name} said a line. Say {name} did or said
+  something only when the lines make that clear; when another person said it, name that person or describe the
+  situation ("a kid in {name}'s chat room...", "{name}'s friend..."); when you cannot tell, write the title about
+  the situation without saying who spoke.
+- ONLY FACTS FROM THE LINES: every name, place, number, object and event in a title must be in the lines shown.
+  Do not add a detail to make it clearer (whose room, which city, what occasion), do not turn a joke or a
+  question into an announcement, and do not flip who gave, said or did something to whom. Words in quote marks
+  must be copied exactly from the lines. If a word may be misheard, leave it out.
 - Natural casing; at most one ALL-CAPS word and at most one emoji (😭 is common) and only if it fits.
 - Never use generic hype: "you won't believe", "insane", "epic", "goes crazy", "not ready", "shocking",
   "what happens next", "wait for it", "must watch". No hashtags in titles. No claims the clip cannot show.
