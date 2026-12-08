@@ -313,3 +313,76 @@ def test_a_moment_without_a_visible_face_gets_the_typical_face_values():
     # With the pool's typical values, the faceless moment scores the same, not higher.
     assert calm_face["local_score"] == no_face["local_score"]
     assert no_face["evidence"]["face_readings"] == 0
+
+
+# ---------------------------------------------------------------------------
+# Search hashtags, story tags and the pronoun rule (2026-12-08)
+# ---------------------------------------------------------------------------
+
+def test_search_hashtags_go_from_most_specific_to_least():
+    """The "search" set: streamer, other people, the story, the game, "<streamer>clips"; the site is dropped first."""
+    from src.clips import packaging
+    tags = packaging.styled_hashtags("kaicenat", "twitch", "", "search", 5, who="Kai Cenat and Druski",
+                                     display_name="Kai Cenat", topics=["GTA 6"],
+                                     text="bro GTA 6 is not better than GTA 5")
+    assert tags == ["#kaicenat", "#druski", "#gta6", "#kaicenatclips", "#twitch"]
+    # With one place fewer, the streaming site is the tag that goes.
+    assert "#twitch" not in packaging.styled_hashtags("kaicenat", "twitch", "", "search", 4, who="Kai Cenat and Druski",
+                                                      display_name="Kai Cenat", topics=["GTA 6"], text="GTA 6 take")
+
+
+def test_a_story_is_only_tagged_when_the_clip_is_about_it():
+    """The week's story becomes a hashtag only when its name is in the clip's own words."""
+    from src.clips import packaging
+    assert packaging.topic_hashtags(["GTA 6"], "he fell asleep on stream again") == []
+    assert packaging.topic_hashtags(["GTA 6"], "first time playing gta6 tonight") == ["#gta6"]
+    assert packaging.topic_hashtags([], "GTA 6") == [] and packaging.topic_hashtags(None, "") == []
+
+
+def test_finished_stories_are_not_tagged():
+    """A story past its "until" date is left out of the hashtag topics, like in the editor's list."""
+    from datetime import date
+    from src.clips import editor
+    config = {"current_topics": [{"name": "GTA 6", "until": "2026-12-20"}, {"name": "Streamer Awards", "until": "2026-11-01"}]}
+    assert editor.current_topic_names(config, today=date(2026, 12, 8)) == ["GTA 6"]
+
+
+def test_a_guessed_pronoun_only_wins_when_no_clean_idea_exists():
+    """ "herself" when the clip never says it loses to any clean idea, even a lower-scoring one (draft 151)."""
+    from src.clips import titles
+    transcript = "ow ow that actually hurt chat I hit my elbow on the desk"
+    _, problems = titles.title_score("lacy hurts herself on the desk elbow", transcript, ["Lacy"], [], 12)
+    assert any("herself" in problem for problem in problems)
+    best, scored = titles.pick_best(["lacy hurts herself on the desk elbow", "lacy and the desk"], transcript,
+                                    ["Lacy"], [], 12)
+    assert best == "lacy and the desk" and len(scored) == 2
+    # With no clean idea, the flagged one is still returned (its lower score then decides the quote fallback).
+    only, _ = titles.pick_best(["lacy hurts herself on the desk elbow"], transcript, ["Lacy"], [], 12)
+    assert only == "lacy hurts herself on the desk elbow"
+
+
+def test_a_question_with_a_guessed_pronoun_is_not_used_as_the_caption():
+    """The viewer question follows the pronoun rule too: a guessed "she" keeps the normal description."""
+    from types import SimpleNamespace
+    from src.clips import packaging
+    settings = SimpleNamespace(titles=SimpleNamespace(max_hashtags=5))
+    streamer = SimpleNamespace(username="lacy", platform="twitch", display_name="Lacy")
+    meta = {"youtube_title": "Lacy hit the desk", "description": "Lacy hit the desk way too hard.", "hashtags": []}
+    choice = {"options": {"hashtags": "search", "description": "question"}}
+    review = {"titles": {"question": "did she deserve that one?"}, "who": "", "game": ""}
+    guessed = packaging.apply_packaging(meta, {}, review, streamer, settings, choice, transcript="ow that hurt chat")
+    assert guessed["description"] == "Lacy hit the desk way too hard."
+    review["titles"]["question"] = "would you have laughed?"
+    kept = packaging.apply_packaging(meta, {}, review, streamer, settings, choice, transcript="ow that hurt chat")
+    assert kept["description"] == "would you have laughed?" and kept["hashtags"][0] == "#lacy"
+
+
+def test_the_caption_sentence_names_the_streamer():
+    """TikTok search matches caption words, so the caption sentence always carries the streamer's name."""
+    from src.clips import titles
+    from src.clips.settings import TitleSettings
+    transcript = "chat told me to spam the kitty so I spammed the kitty and got banned"
+    review = {"titles": {"hook": ["Chat told Jason to spam the kitty"], "youtube": ["Jason spammed the kitty and got banned"],
+                         "tiktok": "chat told him to spam the kitty and it got banned"}, "game": ""}
+    result = titles.choose_titles(review, transcript, "Jason", "jasontheween", "twitch", [], [], TitleSettings(), [])
+    assert "jason" in result["tiktok_description"].lower()

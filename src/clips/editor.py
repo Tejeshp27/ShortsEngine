@@ -124,7 +124,11 @@ Titles (written from the payoff, sound like a real person who watches Twitch, ne
 - hook = the context line shown on screen for the WHOLE clip (top clippers do this): plain sentence case,
   5-11 words, explains the situation so a stranger gets it ("The Rizzler played Payphone in front of Ron",
   "Chat told CaseOh to spam the kitty"), at most one emoji at the end, never spoils the punchline.
-- youtube = a 5-12 word YouTube Shorts title. tiktok = one natural sentence for the TikTok caption.
+- youtube and tiktok texts must make a stranger NEED to see the moment: set up who and what situation,
+  then stop before the payoff. Name the tension, never the outcome ("Ron asked Lacy one question about the
+  date" not "Lacy admits the date went badly"). A title that already tells the punchline gives no reason to watch.
+- youtube = a 5-12 word YouTube Shorts title. tiktok = one natural sentence for the TikTok caption; it must
+  contain {name}'s name and the other person's or story's name, because TikTok search matches caption words.
   question = a short, natural question to viewers about the moment that invites comments
   ("would you have taken the deal?"), no clickbait.
 
@@ -385,6 +389,31 @@ def text_list(value):
         if isinstance(item, str) and item.strip():
             items.append(item.strip()[:120])
     return items
+
+
+def current_topic_names(config, today=None):
+    """
+    List the names of the channel's current big stories (for hashtags).
+
+    Uses the same `current_topics` list and "until" dates as the editor's
+    "Right now" block, so a story that is over is no longer tagged either.
+
+    Args:
+        config (dict): Channel YAML.
+        today (date): The date to check against (default: today; tests pass one).
+
+    Returns:
+        list[str]: For example ["GTA 6"].
+    """
+    if today is None:
+        today = date.today()
+    names = []
+    for topic in config.get("current_topics") or []:
+        name = str(topic.get("name", "")).strip()
+        until = topic.get("until")
+        if name and not (until and str(until) < today.isoformat()):
+            names.append(name)
+    return names
 
 
 def current_topics_text(config, today=None):
