@@ -92,6 +92,17 @@ MAX_MISSED_FACE_SHARE = 0.1
 # Source faces smaller than this many screen pixels (after the panel's
 # resize) are too small to find reliably in the output, so they are skipped.
 MIN_CHECKED_FACE_PIXELS = 28
+# A face at least this tall (share of the source picture's height) means the
+# stream shows the camera full screen (the same value as the channel setting
+# framing.full_camera_face_height). If the webcam panel is empty at such a
+# moment, the clip shows an empty chair while the streamer is on camera
+# (drafts 173 and 174 ended on the couch): that fails the check.
+CAMERA_SHOT_FACE_SHARE = 0.2
+# The webcam panel may be empty during a camera shot in at most this many of the
+# checked frames (one frame can be the very moment the stream switches scenes).
+MAX_EMPTY_WEBCAM_FRAMES = 1
+# Check frames are taken at least this many seconds away from a layout switch.
+SWITCH_MARGIN = 0.15
 # The platform safe zone when the caller gives none (pixels from each edge).
 DEFAULT_SAFE_ZONE = {"top": 120, "bottom": 420, "left": 40, "right": 140}
 # The caption and hook text are drawn between these x positions
@@ -125,6 +136,36 @@ def read_rgb_frame(path, seconds, width, height):
     if result.returncode != 0 or len(result.stdout) < expected:
         return None
     return np.frombuffer(result.stdout[:expected], dtype=np.uint8).reshape(height, width, 3)
+
+
+def away_from_switches(layout, seconds, duration):
+    """
+    Move a check time off a layout switch, so the checked frame clearly belongs to one layout.
+
+    A frame read at a switch can come from either side of it (the video's
+    frames do not fall exactly on the switch time), and the check would then
+    compare the picture with the wrong layout. Edge switches (facecam.
+    keep_edge_switches) often sit about 1 second before the end, exactly where
+    the "end" frame is checked.
+
+    Args:
+        layout (dict): {"segments": [...]}.
+        seconds (float): The planned check time.
+        duration (float): Clip length.
+
+    Returns:
+        float: The same time, or one SWITCH_MARGIN seconds into the nearest segment.
+
+    Example:
+        segments 0-18.98 and 18.98-19.98, check at 18.98 → 19.13.
+    """
+    for segment in layout["segments"][1:]:
+        switch = segment["start"]
+        if abs(seconds - switch) < SWITCH_MARGIN:
+            if switch + SWITCH_MARGIN < duration:
+                return round(switch + SWITCH_MARGIN, 2)
+            return round(max(0.0, switch - SWITCH_MARGIN), 2)
+    return seconds
 
 
 def check_times(duration):
@@ -326,6 +367,25 @@ def faces_in_picture(detector, rgb):
     return faces
 
 
+def streamer_on_camera(detector, source_frame):
+    """
+    Check whether the source frame shows someone full screen on camera.
+
+    Args:
+        detector: The face detector.
+        source_frame (numpy array): The whole source frame.
+
+    Returns:
+        bool: True when a face at least CAMERA_SHOT_FACE_SHARE of the picture's
+              height is found anywhere in the frame.
+    """
+    rows = source_frame.shape[0]
+    for face in faces_in_picture(detector, source_frame):
+        if face["h"] >= CAMERA_SHOT_FACE_SHARE * rows:
+            return True
+    return False
+
+
 def face_check(output_frame, plan, source_frame, detector):
     """
     Check that the streamer's face is fully visible in the facecam panel.
@@ -344,6 +404,9 @@ def face_check(output_frame, plan, source_frame, detector):
     crop = panel["crop"]
     source_part = source_frame[crop["y"]:crop["y"] + crop["height"], crop["x"]:crop["x"] + crop["width"]]
     if not faces_in_picture(detector, source_part):
+        if streamer_on_camera(detector, source_frame):
+            return {"checked": True, "passed": False,
+                    "detail": "the webcam panel is empty while the stream shows the streamer full screen"}
         return {"checked": False, "passed": True, "detail": "no face in the source webcam at this moment"}
     shown = output_frame[panel["top"]:panel["top"] + panel["height"], panel["left"]:panel["left"] + panel["width"]]
     faces = faces_in_picture(detector, shown)
@@ -644,9 +707,11 @@ def judge_face_frame(output_frame, source_frame, plan, detector, text_boxes, sec
         text_boxes (list[dict]): From text_rectangles() for this plan.
 
     Returns:
-        dict: {"status": "skipped" | "no_face" | "whole" | "cut" | "missed" | "covered",
-               "faces": screen boxes found}. "cut" means the face touches a panel
+        dict: {"status": "skipped" | "no_face" | "empty_webcam" | "whole" | "cut" | "missed"
+               | "covered", "faces": screen boxes found}. "cut" means the face touches a panel
                side WE cropped; a face cut by the camera's own edge is not ours.
+               "empty_webcam": the webcam panel shows no face while the stream
+               shows the streamer full screen.
     """
     panel = checked_panel(plan)
     if panel is None:
@@ -662,6 +727,8 @@ def judge_face_frame(output_frame, source_frame, plan, detector, text_boxes, sec
         if face["h"] * scale >= MIN_CHECKED_FACE_PIXELS:
             source_faces.append(face)
     if not source_faces:
+        if plan["mode"] == SPLIT and streamer_on_camera(detector, source_frame):
+            return {"status": "empty_webcam", "faces": []}
         return {"status": "no_face", "faces": []}
     if panel.get("track") and seconds is not None:
         return judge_followed_face(source_faces, panel, seconds, text_boxes)
@@ -701,11 +768,11 @@ def face_timeline_check(output_path, source_path, source_start, layout, source_w
 
     Returns:
         dict: {"checked": frames where the source showed a face, "whole", "cut",
-               "missed", "covered", "problem_times": {status: [seconds...]},
+               "missed", "covered", "empty_webcam", "problem_times": {status: [seconds...]},
                "passed": bool, "detail": plain text}.
     """
-    counts = {"whole": 0, "cut": 0, "missed": 0, "covered": 0}
-    problem_times = {"cut": [], "missed": [], "covered": []}
+    counts = {"whole": 0, "cut": 0, "missed": 0, "covered": 0, "empty_webcam": 0}
+    problem_times = {"cut": [], "missed": [], "covered": [], "empty_webcam": []}
     output_reader = start_frame_reader(output_path, 0.0, duration, fps, OUTPUT_WIDTH, OUTPUT_HEIGHT)
     source_reader = start_frame_reader(source_path, source_start, duration, fps, source_width, source_height)
     frame_number = 0
@@ -727,12 +794,15 @@ def face_timeline_check(output_path, source_path, source_start, layout, source_w
     finally:
         stop_reader(output_reader)
         stop_reader(source_reader)
-    checked = counts["whole"] + counts["cut"] + counts["missed"] + counts["covered"]
+    checked = counts["whole"] + counts["cut"] + counts["missed"] + counts["covered"] + counts["empty_webcam"]
     missed_share = counts["missed"] / checked if checked else 0.0
-    passed = counts["cut"] == 0 and counts["covered"] == 0 and missed_share <= MAX_MISSED_FACE_SHARE
+    passed = (counts["cut"] == 0 and counts["covered"] == 0 and missed_share <= MAX_MISSED_FACE_SHARE
+              and counts["empty_webcam"] <= MAX_EMPTY_WEBCAM_FRAMES)
     detail = (f"{checked} frames with a face checked ({fps}/s): {counts['whole']} whole, {counts['cut']} cut off, "
               f"{counts['missed']} not found, {counts['covered']} covered by text")
-    for status in ("cut", "covered", "missed"):
+    if counts["empty_webcam"]:
+        detail += f", {counts['empty_webcam']} with an empty webcam panel while the streamer is on camera"
+    for status in ("cut", "covered", "missed", "empty_webcam"):
         if problem_times[status]:
             shown = []
             for value in problem_times[status][:6]:
@@ -868,6 +938,7 @@ def check_layout(output_path, source_path, source_start, layout, source_width, s
     face_frames_checked = 0
     split_frames = 0
     for name, seconds in check_times(duration):
+        seconds = away_from_switches(layout, seconds, duration)
         plan = plan_at(layout, seconds)
         output_frame = read_rgb_frame(output_path, seconds, OUTPUT_WIDTH, OUTPUT_HEIGHT)
         source_frame = read_rgb_frame(source_path, source_start + seconds, source_width, source_height)
