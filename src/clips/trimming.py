@@ -13,6 +13,10 @@
 #     never feels over-edited.
 #   - Ending: ends `reaction_tail_seconds` after the payoff line; if people
 #     are still laughing, keeps the laugh (up to `max_tail_seconds`).
+#     When the editor model quoted the punchline, the clip ends at the end of
+#     that sentence plus a quick reply to it (drafts ran 8-40 s past the
+#     punchline: 148, 161, 159). It never ends mid-sentence: a cut that would
+#     land inside a sentence moves back to the last finished one.
 #
 # Research (docs/VIRAL_CONTENT_RESEARCH.md): good clips open on the setup
 # line and end on the reaction within about a second; editors cut silence
@@ -21,6 +25,22 @@
 # =============================================================
 
 FILLER_OPENERS = {"um", "uh", "so", "okay", "ok", "alright", "like", "yeah", "anyway", "and", "but"}
+# A pause this long between two words also ends a sentence (speech-to-text
+# often leaves out the full stop in fast talk).
+SENTENCE_PAUSE_SECONDS = 0.6
+# A short answer right after the punchline ("bro", "LMAO what") is part of the
+# reaction and is kept when it starts this soon and has at most this many words.
+REPLY_GAP_SECONDS = 1.0
+REPLY_MAX_WORDS = 6
+# An ending is moved back to the last finished sentence only when that loses
+# at most this many seconds (otherwise the long sentence is kept whole).
+MAX_SENTENCE_BACKTRACK_SECONDS = 6.0
+# ...and only when at least this share of the moment's talking is kept.
+MIN_KEPT_SPEECH_SHARE = 0.7
+# The ending may run this far past the editor's end to finish the punchline's sentence.
+MAX_PUNCHLINE_EXTENSION_SECONDS = 4.0
+# How far ahead a full stop is looked for before a pause is taken as the sentence's end.
+SENTENCE_SEARCH_SECONDS = 8.0
 
 
 def plain(text):
@@ -117,7 +137,207 @@ def opening_start(start, end, spoken, lead_seconds):
     return round(new_start, 2), note
 
 
-def ending_end(start, end, spoken, sounds, payoff_time, tail_seconds, max_tail_seconds):
+def ends_sentence(spoken, index):
+    """
+    Check whether a word finishes a sentence.
+
+    Args:
+        spoken (list[dict]): Timed words.
+        index (int): Which word.
+
+    Returns:
+        bool: True when the word ends with . ! ? (or …), or a clear pause follows it.
+
+    Example:
+        "bro." → True; "the" followed 0.1 s later by "monitor" → False.
+    """
+    text = spoken[index]["word"].strip(" \"'-”’)")
+    if text.endswith((".", "!", "?", "…")):
+        return True
+    if index + 1 < len(spoken) and spoken[index + 1]["start"] - spoken[index]["end"] >= SENTENCE_PAUSE_SECONDS:
+        return True
+    return False
+
+
+def normal_words(text):
+    """
+    Split a line into plain lower-case words, for comparing quotes with the transcript.
+
+    Args:
+        text (str): Any text, e.g. "Bro, it was my PITS!".
+
+    Returns:
+        list[str]: ["bro", "it", "was", "my", "pits"].
+    """
+    found = []
+    for word in text.split():
+        cleaned = plain(word).replace("*", "")
+        if cleaned:
+            found.append(cleaned)
+    return found
+
+
+def punchline_index(spoken, quote):
+    """
+    Find the word where the editor's quoted punchline ends in the transcript.
+
+    The quote is matched word by word and in order, allowing small transcription
+    differences: the best stretch must contain at least 60% of the quote's words.
+
+    Args:
+        spoken (list[dict]): Timed words (in time order).
+        quote (str): The punchline as the editor model copied it.
+
+    Returns:
+        int or None: Index of the last matching word, or None when not found.
+
+    Example:
+        quote "it was my pits" in "... smelled at Chipotle, it was my fucking pits, bro" → index of "pits,".
+    """
+    wanted = normal_words(quote or "")
+    if len(wanted) < 2:
+        return None
+    heard = []
+    for word in spoken:
+        heard.append(plain(word["word"]).replace("*", ""))
+    best_index = None
+    best_hits = 0
+    # Slide a window a little longer than the quote over the transcript.
+    width = len(wanted) + 2
+    for first in range(len(heard)):
+        window = heard[first:first + width]
+        hits = 0
+        last_hit = None
+        # Match the quote's words IN ORDER (a word may be missing or misheard),
+        # so a repeated word just after the line ("... lawyer. I") is not counted.
+        next_wanted = 0
+        for position, word in enumerate(window):
+            if word in wanted[next_wanted:]:
+                next_wanted = wanted.index(word, next_wanted) + 1
+                hits += 1
+                last_hit = first + position
+        if last_hit is not None and hits > best_hits:
+            best_hits = hits
+            best_index = last_hit
+    if best_hits < 0.6 * len(wanted):
+        return None
+    return best_index
+
+
+def has_end_mark(word):
+    """
+    Check whether a word ends with a full stop, ! , ? or ….
+
+    Args:
+        word (dict): A timed word.
+
+    Returns:
+        bool: True for "bro." or "what?", False for "the" or "okay,".
+    """
+    return word["word"].strip(" \"'-”’)").endswith((".", "!", "?", "…"))
+
+
+def sentence_end_index(spoken, index):
+    """
+    Find the word that finishes the sentence containing spoken[index].
+
+    A full stop, ! or ? within SENTENCE_SEARCH_SECONDS is trusted first; a
+    pause after a word is only used when there is none (people also pause
+    in the middle of a sentence: "I... I got a lawyer").
+
+    Args:
+        spoken (list[dict]): Timed words.
+        index (int): A word inside the sentence.
+
+    Returns:
+        int: Index of the sentence's last word (the last word when none finishes it).
+    """
+    for position in range(index, len(spoken)):
+        if spoken[position]["end"] - spoken[index]["end"] > SENTENCE_SEARCH_SECONDS:
+            break
+        if has_end_mark(spoken[position]):
+            return position
+    for position in range(index, len(spoken)):
+        if ends_sentence(spoken, position):
+            return position
+    return len(spoken) - 1
+
+
+def with_quick_reply(spoken, index):
+    """
+    Include a short answer that comes right after the punchline ("bro what", "LMAO").
+
+    Args:
+        spoken (list[dict]): Timed words.
+        index (int): The punchline sentence's last word.
+
+    Returns:
+        int: The last word to keep (the reply's last word, or index when there is none).
+    """
+    if index + 1 >= len(spoken):
+        return index
+    if spoken[index + 1]["start"] - spoken[index]["end"] > REPLY_GAP_SECONDS:
+        return index
+    reply_end = sentence_end_index(spoken, index + 1)
+    if reply_end - index > REPLY_MAX_WORDS:
+        return index
+    return reply_end
+
+
+def finished_sentence_end(spoken, protect_until=None):
+    """
+    Where the talking inside a moment last finished a sentence.
+
+    Args:
+        spoken (list[dict]): Words inside the moment.
+        protect_until (float or None): Never end before this time (the punchline).
+
+    Returns:
+        float: The end time of the last finished sentence, or of the last word when
+               the last word finishes one or moving back would lose too much (more than
+               MAX_SENTENCE_BACKTRACK_SECONDS, or below MIN_KEPT_SPEECH_SHARE of the talking).
+    """
+    last = len(spoken) - 1
+    if has_end_mark(spoken[last]):
+        return spoken[last]["end"]
+    talking = spoken[last]["end"] - spoken[0]["start"]
+    for index in range(last - 1, -1, -1):
+        if spoken[last]["end"] - spoken[index]["end"] > MAX_SENTENCE_BACKTRACK_SECONDS:
+            break
+        if spoken[index]["end"] - spoken[0]["start"] < MIN_KEPT_SPEECH_SHARE * talking:
+            break
+        if protect_until is not None and spoken[index]["end"] < protect_until:
+            break
+        if ends_sentence(spoken, index):
+            return spoken[index]["end"]
+    return spoken[last]["end"]
+
+
+def punchline_end(spoken, after_end, end, quote):
+    """
+    The time the punchline's sentence (plus a quick reply) ends, or None.
+
+    Args:
+        spoken (list[dict]): Words inside the moment.
+        after_end (list[dict]): The words right after the moment (to finish a sentence).
+        end (float): The moment's chosen end.
+        quote (str or None): The editor's quoted punchline.
+
+    Returns:
+        float or None: Seconds in source time; None when there is no quote or it was not found.
+    """
+    if not quote:
+        return None
+    words = list(spoken) + list(after_end)
+    index = punchline_index(words, quote)
+    if index is None:
+        return None
+    last = with_quick_reply(words, sentence_end_index(words, index))
+    return min(words[last]["end"], end + MAX_PUNCHLINE_EXTENSION_SECONDS)
+
+
+def ending_end(start, end, spoken, sounds, payoff_time, tail_seconds, max_tail_seconds, punchline_time=None,
+               all_words=None):
     """
     Choose where the clip ends: shortly after the payoff/last line, keeping a laugh.
 
@@ -129,28 +349,51 @@ def ending_end(start, end, spoken, sounds, payoff_time, tail_seconds, max_tail_s
         payoff_time (float or None): When the payoff happens, if known.
         tail_seconds (float): Normal reaction time kept after the last line.
         max_tail_seconds (float): Longest tail when laughter continues.
+        punchline_time (float or None): When the editor's quoted punchline sentence
+            (and a quick reply to it) ends, from punchline_end(). It may lie a little
+            after `end` (the sentence is finished then).
+        all_words (list[dict] or None): Every timed word; the tail after the last
+            line then stops just before the next word starts, so a clip never ends
+            on the first word of a new sentence ("... is his. I").
 
     Returns:
         tuple: (new end, note or "").
     """
     if not spoken:
         return end, ""
-    last_line_end = spoken[-1]["end"]
-    if payoff_time is not None and payoff_time > last_line_end:
+    limit = end
+    if punchline_time is not None and punchline_time > start:
+        # End on the punchline, not wherever the moment's window ran out.
+        last_line_end = punchline_time
+        limit = max(end, punchline_time + tail_seconds)
+        reason = "after the punchline"
+    else:
+        last_line_end = finished_sentence_end(spoken, payoff_time)
+        reason = "after the payoff"
+        if last_line_end < spoken[-1]["end"]:
+            reason = "after the last finished sentence"
+    if punchline_time is None and payoff_time is not None and payoff_time > last_line_end:
         last_line_end = min(end, payoff_time)
-    new_end = min(end, last_line_end + tail_seconds)
+    new_end = min(limit, last_line_end + tail_seconds)
     # Keep laughing that continues after the last line.
     second = int(new_end)
-    while second < len(sounds) and second < last_line_end + max_tail_seconds and second < end:
+    while second < len(sounds) and second < last_line_end + max_tail_seconds and second < limit:
         if sounds[second].get("laughter", 0) >= 0.3:
-            new_end = min(end, second + 1.0)
+            new_end = min(limit, second + 1.0)
         second += 1
+    for word in all_words or []:
+        if last_line_end + 0.05 < word["start"] < new_end:
+            new_end = max(last_line_end + 0.3, word["start"] - 0.05)
+            break
+    if new_end > end:
+        return round(new_end, 2), f"Ending moved {new_end - end:.1f}s later to finish the punchline"
     if end - new_end < 0.4:
         return end, ""
-    return round(new_end, 2), f"Ending trimmed {end - new_end:.1f}s after the payoff"
+    return round(new_end, 2), f"Ending trimmed {end - new_end:.1f}s {reason}"
 
 
-def plan_trim(start, end, words, sounds, motion, payoff_time, trim_settings, minimum_length, volume=None):
+def plan_trim(start, end, words, sounds, motion, payoff_time, trim_settings, minimum_length, volume=None,
+              punchline=None):
     """
     Work out the tightened clip: new start/end and which parts to keep.
 
@@ -164,6 +407,8 @@ def plan_trim(start, end, words, sounds, motion, payoff_time, trim_settings, min
         trim_settings (TrimSettings): Limits from the channel YAML.
         minimum_length (float): Never make the clip shorter than this.
         volume (list[float]): Per-second loudness in dB (optional); loud gaps are kept.
+        punchline (str or None): The editor model's word-for-word quote of the
+            punchline; the clip then ends just after it (see punchline_end()).
 
     Returns:
         dict: {"start", "end", "ranges" (kept parts from the new start; one part
@@ -177,10 +422,29 @@ def plan_trim(start, end, words, sounds, motion, payoff_time, trim_settings, min
     new_start, note = opening_start(start, end, spoken, trim_settings.lead_seconds)
     if note:
         notes.append(note)
+    # The words just after the moment, to finish the punchline's sentence.
+    after_end = []
+    for word in words:
+        if end <= word["start"] < end + MAX_PUNCHLINE_EXTENSION_SECONDS:
+            after_end.append(word)
+    punchline_time = punchline_end(spoken, after_end, end, punchline)
     new_end, note = ending_end(new_start, end, spoken, sounds, payoff_time,
-                               trim_settings.reaction_tail_seconds, trim_settings.max_tail_seconds)
+                               trim_settings.reaction_tail_seconds, trim_settings.max_tail_seconds,
+                               punchline_time, words)
     if note:
         notes.append(note)
+    if new_end - new_start < minimum_length and punchline_time is not None and new_end <= end:
+        # A punchline early in the moment: keep the clip at the shortest allowed
+        # length after its start, instead of throwing the ending away (draft 148
+        # ran 26 s past its punchline because trimming fell back to the whole window).
+        shortest = new_start + minimum_length
+        new_end = end
+        for index, word in enumerate(spoken):
+            # The first finished sentence at or after the shortest length (never mid-sentence).
+            if word["end"] >= shortest and has_end_mark(word):
+                new_end = min(end, word["end"] + trim_settings.reaction_tail_seconds)
+                break
+        notes = [f"Ending trimmed {end - new_end:.1f}s (kept the shortest allowed length after the punchline)"]
     if new_end - new_start < minimum_length:
         new_start, new_end = start, max(end, start + minimum_length)
         notes = ["Kept as chosen (trimming would make it too short)"]
