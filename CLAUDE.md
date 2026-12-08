@@ -5,53 +5,43 @@
 Read this file at the start of every session before reviewing or changing code.
 Update this file whenever significant behavior or architecture changes.
 
-### Latest: project cleanup, review page checked, recording off (2026-12-01)
+### Latest: accuracy pass on the waiting drafts (2026-12-07/08)
 
-Owner: clean up the whole project, get it ready for reviewing clips, turn recording back on
-(no new features, nothing works differently); later the same day: stop the recording. Done on a `cleanup` branch, one commit per kind
-of cleanup, `pytest` and `pytest -m golden` after each (golden 23/23 every time, ~6 min a run).
-- **Dead code removed:** unused functions, constants and imports (old metric fetchers in
-  `collector.py`, `scheduler._is_posting_time`, unused `queries.py` helpers, the ASS subtitle
-  writer in `captions.py`, the first visual planner `src/video/visual_planner.py`, small
-  wrappers only tests called). Code only tests used is kept in `_to_delete/removed_code/`.
-- **`_to_delete/`** (git-ignored, ~1.2 GB): things removed that the owner may want to look at
-  before deleting for good: service logs, renders that better renders replaced
-  (`output/backups/`), one-off database copies from before finished migrations, layout option
-  pictures, one orphaned excerpt (clip 8805, its video was deleted by hand). Delete the folder
-  when happy.
-- **Git:** four large research data files (39 MB) are no longer tracked (they stay in
-  `docs/research/` on this computer); `.gitignore` covers `_to_delete/`, `*.log`, `.pytest_cache/`.
-- **Settings moved to YAML (same values):** `live_recording.failed_start_seconds`,
-  `retry_failed_start_seconds`, `min_seconds_left_today`, `live_clip_tolerance_seconds`,
-  `spare_disk_gb`; `config/runtime.yaml` `publish_check_seconds`, `autopilot_retry_seconds`,
-  `heartbeat_fresh_seconds`. Every setting in `channels/` and `config/` is read by the code.
-- **Secrets:** `.env` was never committed and no key is in a tracked file. The status report no
-  longer prints TikTok's tracking query string (it carried the app's client key).
-  `.env.example` lists every key the code reads (added `DASHBOARD_PORT`).
-- **`requirements.txt`** matches the imports (removed `lottie`; added `starlette`, `av`,
-  `faster-whisper` for Python below 3.15: on 3.15 its `onnxruntime` requirement has no build, so
-  it is installed by hand with `pip install --no-deps faster-whisper`).
-- **Docstrings and headers:** every file has a header and every function, method and class a
-  docstring (tests included).
-- **Database:** no stuck jobs, sessions, chunks or uploads were found; the only broken record
-  was clip 8805 (see above). A backup from before the cleanup is in `cache/backups/`.
-- **Review page checked end to end** on the real database with three fake clips (then removed):
-  player, contact sheet, QA table, title ideas, on-screen text, layout picker, the three
-  decisions and the 12 reject reasons; every decision was saved to `review_decisions` /
-  `review_edits`. 35 of 35 checks passed.
-- **Recording is OFF** (`live_recording.enabled: false`). It was switched on at 13:01 for the
-  check; none of the approved streamers was live, so no test recording could be made, and the
-  owner then asked to stop the recording. To record again set it to `true` (the supervisor
-  reads the YAML on every tick; no restart needed). Checked while it was on: only streamers
-  listed with a permission note and date, enabled and not revoked are recorded (10 of 11; an
-  entry without a note or date does not load at all), and used footage is deleted as before
-  (`retention.py`).
-- **Rules learned (keep):** (1) fixture imports in tests (`portal`, `clip_portal`, `token`,
-  `workspace`, `runtime_space`) look unused to a linter but pytest needs them: never remove.
-  (2) `find_approved_streamer(...)` in `production.py` is the permission check even though its
-  result is not used: never remove the call. (3) `cache/clips/recordings/*.audio_events.json`
-  of deleted recordings are read by `moment_benchmark.py`: they are not orphans.
-**1121 tests pass; golden 23/23.** $0 spent on AI by the cleanup itself.
+Owner: "go through everything, clean it up, make it better" (auto-clipping first, then the
+dashboard); no pull-request work for the owner. Claude Code on the Mac and a cloud thread split
+the work: the cloud thread owns titles, post captions and hashtags (`titles.py`, `post_text.py`,
+packaging hashtags, `maker.build_post_caption`, `config/platform_rules.yaml`); the Mac owns
+detection, layout, trimming, duplicates, the editor's input and the dashboard. Every change is a
+`claude/*` branch + PR, merged by the cloud thread when CI is green.
+- **Drafts reviewed (53, by watching frames and reading transcripts):** 1 clear yes (142), ~14
+  close. Causes: weak moment choice (~18), endings dragging or mid-sentence (~20), dead starts
+  (~9), title errors (~15), the same event as several drafts, layout as a secondary problem.
+- **Layout (#6):** 150 strip beside the webcam (`clip_layout.trim_side_spill`), 173/174 camera
+  shot at the end kept the empty webcam panel (`facecam.keep_edge_switches`, camera-shot
+  reference rule; `layout_check` now fails an empty webcam while the streamer fills the camera),
+  173 a tiny picture-in-picture face beat Jason's approved box (`find_streamer_face`). Golden 23/23.
+- **Endings (#7):** the editor quotes the `punchline`; the clip ends right after it, never
+  mid-sentence (`trimming.punchline_end`, `ending_end`). 26 drafts: 12.8 s → 3.8 s after the
+  punchline on average.
+- **One moment, one draft (#9, #14):** co-streams (Jason + StableRonaldo) drafted the same
+  moment twice; rule 4 in `duplicates.py` = different live sessions, ≥30% clock overlap,
+  ≥20% shared phrases (`supply.duplicate_same_time_*`). Checked before a draft is made; the
+  fast review page says "Same moment as clip N: approve only one" (`same_moment_groups`, 0.25 s
+  for the queue).
+- **Openings (#12):** a song (lyrics between ♪ marks) ≥6 s near the start is cut
+  (`trimming.after_opening_song`; draft 171). An editor-quoted "first line" start rule was
+  tested on 10 drafts and NOT kept (it cut 142's setup, started 158 mid-sentence).
+- **Editor input (#13):** a measured "Picture:" line per moment (IRL streamers, camera-sized
+  face in ≥60% of readings; nothing otherwise) so IRL is not called "GTA mission" (183).
+  `expressions.strongest_reaction` records `biggest_face`. Wide IRL shots (131) stay unlabelled.
+- **Masking (#10):** title idea chips and typed titles/captions are masked (146's slur was one
+  click away). **Titles (cloud, #5 #8 #11 #15):** fact checks on names/numbers/pronouns/quotes,
+  quote fallback no longer credits the streamer with someone else's line.
+- **Measuring tips:** asked again, the editor rejects almost every old draft; for before/after
+  runs tell it the moment was kept. Re-running a draft's layout writes `proposed_facecam` into
+  `streamers/*.yaml`: revert it. Drafts 150/173/174 were re-rendered (old files in
+  `output/backups/2026-12-07/`).
+**~1170 tests pass; golden 23/23 (after #6).** AI spend for measuring: about $0.35.
 
 Earlier entries (2026-11-17 to 2026-11-29) are in `docs/PROJECT_HISTORY.md`. To keep this file
 small (it is read at the start of every session): when you add a new "Latest" entry, move the
