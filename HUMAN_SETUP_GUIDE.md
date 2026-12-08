@@ -1,148 +1,85 @@
-<!-- Human-only account/source decisions. The assistant performs configuration and terminal work. -->
-# Human setup guide
+<!-- HUMAN_SETUP_GUIDE.md: the steps only the owner can do (accounts, decisions, reviews).
+     The assistant does the code, configuration and terminal work. Rewritten 2026-12-07;
+     the older step-by-step history of this guide is in git and docs/PROJECT_HISTORY.md. -->
+# Your steps (owner only)
 
-**Current phase supersedes the older sequence below:** get authorized raw footage
-into the site before editing or posting. The [source library](http://localhost:8000/clips/twitch_clips/sources)
-now accepts completed source videos from either platform directly in the browser,
-stores originals and provides private playback. This is a fallback import, not
-fully automatic remote acquisition. No path copying or manual folder movement is
-required. The next acquisition milestone is connecting an actual permitted media
-delivery source; this is now the [rolling live recorder](docs/live-recording.md). No further browser
-connection troubleshooting or publishing setup is required to review step 1.
+Everything below needs you: a sign-in, a decision, or your taste. The code is built and the
+background services run on their own (the clips supervisor and the dashboard restart
+themselves). Do the steps in this order; each one says how to check it worked.
 
-**Do only the first action now.** The background services are installed, running,
-and recover automatically from a process crash. You do not need to start Terminal,
-install packages, move files around, create tables or restart the app each day.
-App credentials for Twitch, Google and TikTok are already stored locally.
+Open the dashboard on this Mac at http://localhost:8000 and sign in with your dashboard login.
 
-## First action: your own Twitch sign-in for viewer-side source access
+## 1. Connect the clips channel's own YouTube and TikTok accounts ("Clip Central")
 
-1. **What:** sign into your own Twitch account, not Jason's. You do not need to know
-   him or ask him to use an activation code. His broadcaster-only login was canceled.
-2. **Why:** the implemented download API requires broadcaster/editor authorization,
-   which this project does not have for Jason. Twitch also documents viewer-created
-   clip downloads and streamer-controlled social sharing through its website. We
-   must check your actual eligible controls and permitted reuse before using that
-   route. App credentials alone do not grant video-download rights.
-3. **Exact official website:** [Twitch login](https://www.twitch.tv/login), then
-   [Jason's channel](https://www.twitch.tv/jasontheween).
-4. **Clicks:** click **Log In**, enter your own username/password, and finish any
-   two-factor prompt yourself. Confirm the avatar/account menu shows your account.
-   Do not use the expired broadcaster activation link from earlier in this chat.
-5. **Information:** your own Twitch account credentials go only into Twitch's login
-   page. Do not put passwords, recovery codes, cookies or tokens into chat.
-6. **What you receive:** a signed-in viewer session. This is not a broadcaster grant
-   and does not establish unrestricted permission to republish a whole channel.
-7. **What to do with it:** tell the assistant you're signed in and which browser
-   you're using. No file paths, coding or secret copying are required. If a public
-   creator policy/license is the basis for the existing reported permission, its
-   public URL is useful; do not assume a third-party campaign listing is a license.
-8. **Verify:** your own profile menu opens without a login prompt. The assistant
-   must separately verify the download/share controls; a logged-in session alone
-   does not mean footage acquisition works.
-9. **Next:** the assistant checks whether connected browser tools can access that
-   session and whether Jason's channel permits the required viewer workflow. If
-   browser access remains unavailable, that is an explicit tool-access blocker.
-   No manual daily-download routine or unattended website bot is being promised.
-   Once permitted media is actually accessible, the existing worker can generate
-   and validate clips automatically. A supported continuous source is still
-   needed for fully unattended daily acquisition.
+- **What:** the clips channel (`twitch_clips`) still posts to the news brand's accounts
+  (YouTube NewsMadeSimple, TikTok newssimplified60). Make the Clip Central accounts on
+  YouTube and TikTok first (in the apps), then connect them here.
+- **Where:** http://localhost:8000/channels/twitch_clips: under each platform open
+  **Disconnect account** for the old one, then **Connect an account** → **Connect with
+  Google** / **Connect with TikTok** and sign in as Clip Central on the platform's own page.
+  Note: "Disconnect and remove history" deletes that account's stats history here. Never
+  paste a password or token into chat.
+- **Check:** the channel page shows the new account names, and http://localhost:8000/health
+  shows "twitch_clips / youtube: renews itself" and the same for TikTok.
 
-Official references checked for this guide:
-[create/edit/share Twitch clips](https://help.twitch.tv/s/article/how-to-use-clips?language=en_US),
-[streamer-controlled clip sharing](https://help.twitch.tv/s/article/clips-settings?language=en_US),
-[restricted download API](https://dev.twitch.tv/docs/api/reference/clips/).
+## 2. Turn live recording back on (when you want new clips)
 
-The assistant already discovered five public Jason clip candidates through the
-official metadata API. They are not downloaded or reviewed. Examples for checking
-eligible viewer controls, not approved publication content:
+- **Why:** recording has been off since 2026-12-01, so no new clips are made. The 53 drafts
+  waiting now are the whole pool.
+- **How:** in `channels/twitch_clips.yaml` set `live_recording:` → `enabled: true` (or ask
+  Claude to do it). No restart: the supervisor reads it every minute.
+- **Check:** `python -m src.clips.runtime --health` no longer says "live recording is
+  switched off".
 
-- [Candidate 1 — 20.5 seconds](https://www.twitch.tv/jasontheween/clip/FurryAntsyRamenJonCarnage-ZcZa5r607qBCjERF)
-- [Candidate 2 — 58.1 seconds](https://www.twitch.tv/jasontheween/clip/GrossSmoggyLadiesFUNgineer-ke4af90JEX91EDuX)
-- [Candidate 3 — 30 seconds](https://www.twitch.tv/jasontheween/clip/ManlyProudPidgeonBloodTrail-PjN9TVhQ1zqg3GPr)
+## 3. Review the waiting drafts, with reasons
 
-## Later: connect the selected YouTube account
+- **Where:** http://localhost:8000/review (fast page, about 10 seconds a clip; keys `A`
+  approve, `R` reject, a number ticks a reason, `B` back) or http://localhost:8000/videos?status=drafted.
+- **Why it matters:** every reject reason and every title or timing edit teaches the pipeline
+  and the judge your taste. Autopilot cannot reach the 90% bar without them.
+- **Check:** http://localhost:8000/acceptance shows your new decisions.
 
-The owner deferred destination selection earlier. This remains queued; do not
-connect the existing news account to clips by assumption.
+## 4. Five decisions only you can make
 
-1. **What:** select and authorize the YouTube channel for stream highlights.
-2. **Why:** Google app credentials exist, but `twitch_clips` has no YouTube account.
-3. **Sites:** [local clipping channel](http://localhost:8000/channels/twitch_clips),
-   then Google's official sign-in/consent page reached by the connection button.
-4. **Clicks:** open the local page, sign into the existing dashboard if prompted,
-   find YouTube, click **Connect**, select the intended Google account/channel,
-   inspect the requested upload/read permissions, and continue if correct. The
-   button's action starts the existing OAuth flow; the assistant handles its config.
-5. **Information:** the target channel's name/link; enter Google credentials only
-   on Google's page. No new API key is requested.
-6. **Receive:** return to the local dashboard with the channel's connected name.
-7. **Store:** the app encrypts access/refresh credentials automatically; paste none
-   in chat. If Google rejects a redirect, the assistant checks the configured local
-   callback and prepares the exact correction. Only console ownership/consent is
-   a human task. [Official OAuth client controls](https://support.google.com/cloud/answer/15549257?hl=en).
-8. **Verify:** the clipping channel page shows the correct YouTube account; the
-   assistant verifies identity/scopes and an actual authorized upload afterward.
-9. **Next:** the assistant configures public privacy/schedule for that selected
-   destination, checks three actual clips and uploads only authorized media.
-   Private uploads, processing videos and simulated tests are not public success.
+Reply to Claude with your answer to each (a word is enough).
 
-Production note: OAuth testing status can require renewed sign-in; long-term
-Google OAuth verification/publishing status is controlled in the project owner's
-Cloud Console. The assistant cannot promise indefinite refresh credentials.
-[Google production policy](https://developers.google.com/identity/protocols/oauth2/production-readiness/policy-compliance).
+1. **Draft 165's webcam box (Jason).** His webcam sits lower in that stream layout. Proposed
+   box: x 0.723, y 0.109, w 0.277, h 0.277. Look at it with
+   `python -m src.clips --channel twitch_clips layout-preview jasontheween`, then say yes or no.
+2. **Drafts 131 and 140 are the same moment.** Open http://localhost:8000/video/131 and
+   http://localhost:8000/video/140, approve the better one and reject the other with
+   "Too similar to a recent clip".
+3. **The credit-overlay hard rule.** Autopilot refuses every approval while the streamer's
+   name is not drawn on the video (`credit.enabled: false`). Choose: (a) switch the on-video
+   credit on, or (b) keep it off and drop the rule (the caption credit
+   `🎥 Clip: twitch.tv/name` stays either way).
+4. **The taste-guide proposal.** Read `docs/TASTE_GUIDE.proposed.md` beside
+   `docs/TASTE_GUIDE.md` (what the judge is told about your taste). Say "use it", or edit it first.
+5. **Permission screenshots.** None of the 11 streamers has a proof file on record. Save a
+   screenshot of each agreement in `permissions/` (git-ignored) and tell Claude the file
+   names; it fills in `permission_proof`. Check with
+   `python -m src.clips.permissions --channel twitch_clips`.
 
-## Later: TikTok account and approved inbox access
+## 5. Platform approvals
 
-1. **What:** connect the intended TikTok account for the permitted inbox workflow.
-2. **Why:** clips has no account; the news connection is not shared implicitly.
-3. **Sites:** [local clipping channel](http://localhost:8000/channels/twitch_clips),
-   [TikTok developer apps](https://developers.tiktok.com/apps/),
-   [TikTok Studio](https://www.tiktok.com/tiktokstudio).
-4. **Clicks:** on the local channel page click TikTok's **Connect**, sign into the
-   intended TikTok account, inspect consent, and authorize the requested approved
-   scopes. If TikTok rejects `video.upload`, open the existing app in the developer
-   portal, open its products/scopes configuration, and request Content Posting API
-   upload access. Portal labels can vary by app state; the assistant must inspect
-   the actual screen before giving a more specific click path.
-5. **Information:** actual app purpose, URLs and an honest demonstration of the
-   implemented flow if review asks for them. Do not claim it is a public creator
-   product or audited Direct Post app when it is not. The assistant can prepare
-   descriptions and evidence; account-owner submissions/agreements remain yours.
-6. **Receive:** approved `video.upload` plus user OAuth authorization; approval
-   cannot be guaranteed or substituted by code.
-7. **Store:** let the local callback encrypt tokens and handle refresh rotation.
-8. **Verify:** correct account on the clips page, followed by actual API status
-   `SEND_TO_USER_INBOX` after a real upload. That is not a published TikTok.
-9. **Next:** the assistant queues/transfers eligible media, tracks its state, and
-   supplies text. You complete Post from the TikTok inbox or official Studio.
+- **TikTok app audit.** Until TikTok approves the app, clips land in the TikTok inbox and you
+  press Post in the TikTok app. Apply in the TikTok developer portal (your app → Direct Post →
+  request audit). Claude can draft the answers to their questions.
+- **Instagram for clips.** Instagram newsmadesimple60s stays with the news channel. For clips,
+  make a Clip Central Instagram professional account, give it a role on the Meta app, and
+  connect it at http://localhost:8000/channels/twitch_clips.
+- **News Instagram needs reconnecting.** Its last sync was rejected (red line on every page).
+  Reconnect it at http://localhost:8000/channels/news when you next use that channel.
 
-**Unattended public Direct Post is not promised.** Current guidelines disallow
-private account-management utilities and arbitrary cross-platform copying, and
-require creator posting controls. This project's present form does not meet that
-intended-use model. An audit request is not a workaround; compliant product scope
-and platform acceptance would be needed before implementing that mode. No browser
-posting automation or unofficial upload endpoint is used to bypass this limit.
+## 6. Hosting choice (later)
 
-[Official upload requirements](https://developers.tiktok.com/docs/en/content-posting-api-get-started-upload-content),
-[Direct Post rules and audit link](https://developers.tiktok.com/docs/en/content-sharing-guidelines),
-[app review](https://developers.tiktok.com/docs/en/app-review-guidelines).
+Nothing is deployed; the Mac runs everything. You set aside up to $25 a month for an
+always-on machine. Choose when you are ready: keep the Mac on, a small cloud server, or
+Tailscale so your phone can reach the Mac's review page (free, nothing public). One render
+used 1.1 GB of memory, so a server needs at least 2 GB.
 
-## Optional: Kick monitoring or an always-on host
+## What Claude will not do without your yes
 
-Kick is not today's first blocker. Its app credentials enable status polling,
-not another creator's unrestricted VOD downloads. If you own the recording,
-the assistant can configure its completed-output location once the source is
-identified. Owner-only download UI: [Creator Dashboard → Studio → VODs](https://dashboard.kick.com/studio/vods)
-→ choose the VOD → **Download** → choose quality. This is a manual fallback,
-not a newly automated acquisition integration.
-[Official download limits](https://help.kick.com/en/articles/7832538-how-to-download-your-kick-vod).
-
-No server purchase is required for the installed Mac services. They run while
-the Mac is awake, powered, connected and logged in. For service through sleep,
-logout or power-off, a separate always-on host is needed. The existing Docker
-deployment plus new runtime service is prepared; its container build is unverified
-on this Mac because Docker is absent. Only if you choose cloud deployment will
-the assistant request a provider/account choice, machine/billing approval and
-host access. It will do the deployment work after that, without provisioning
-paid resources first. No cloud approval is requested now.
+Publish, upload or schedule anything, or take publishing off dry run; change recording,
+autopilot, approval, safety or posting limits; connect, disconnect or move accounts; delete
+recordings, drafts, backups or `_to_delete/`; add a paid service or raise the $2/day cap.
