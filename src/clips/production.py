@@ -558,8 +558,10 @@ def produce_clip(config, settings, clip, moment, words, video_path, notes_path):
     start, end = moment["start"], moment["end"]
     payoff = payoff_time_for(signals, start, end)
     if settings.trimming.enabled:
+        # The editor's quoted punchline: the clip ends right after it (trimming.punchline_end).
         trim = plan_trim(start, end, words, sounds, motion, payoff, settings.trimming,
-                         settings.clips.moment_min_seconds, volume=volume_for(source))
+                         settings.clips.moment_min_seconds, volume=volume_for(source),
+                         punchline=review.get("punchline") or None)
     else:
         trim = {"start": start, "end": end, "ranges": [(0.0, round(end - start, 3))], "removed_seconds": 0.0,
                 "cuts": 0, "notes": []}
