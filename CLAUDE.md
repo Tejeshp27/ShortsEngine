@@ -467,7 +467,7 @@ goal is a portfolio that shows the same stack a hiring manager at an AI company 
 tech company would expect to see. When a simpler but less standard tool would work,
 use the standard one and note why.
 
-- **Language:** Python 3.11+ — the dominant language for AI/ML and backend work.
+- **Language:** Python 3.12+ (PyAV 19 needs it) — the dominant language for AI/ML and backend work.
 - **LLM:** Anthropic API (Claude) via the official `anthropic` Python SDK. All LLM
   calls go through one small module (`llm.py`) so the provider can be swapped and
   costs can be tracked in one place.

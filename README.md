@@ -140,7 +140,7 @@ A typical full run costs **$0.05–$0.08** in AI API calls (script + self-check 
 
 | Layer | Technology | Why |
 |-------|-----------|-----|
-| Language | Python 3.11 | Industry standard for data/AI pipelines |
+| Language | Python 3.12 | Industry standard for data/AI pipelines |
 | AI | Anthropic Claude (Haiku 4.5, Sonnet 4.6, Sonnet 5.5; chosen per task by benchmark) | Cheapest model that does each job well; model names live in the channel YAML |
 | News | RSS + feedparser | Free; no scraping ToS issues |
 | Web framework | FastAPI + uvicorn | Industry standard, async, auto-docs, used at scale |
@@ -157,7 +157,7 @@ A typical full run costs **$0.05–$0.08** in AI API calls (script + self-check 
 
 ## Setup
 
-**Requirements:** Python 3.11+, FFmpeg (`brew install ffmpeg`), Anthropic API key.
+**Requirements:** Python 3.12+, FFmpeg (`brew install ffmpeg`), Anthropic API key.
 The clips channel also needs whisper.cpp and Streamlink (`brew install whisper-cpp streamlink`).
 
 ```bash

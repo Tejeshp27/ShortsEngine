@@ -26,11 +26,12 @@ jobs:
       - name: Check out code
         uses: actions/checkout@v4
 
-      # Step 2: Set up Python 3.11 — matches the version we develop with.
-      - name: Set up Python 3.11
+      # Step 2: Set up Python 3.12. PyAV 19 (av>=19.0.2 in requirements.txt) needs
+      # Python 3.12+, so on 3.11 the install step failed and every CI run was red.
+      - name: Set up Python 3.12
         uses: actions/setup-python@v5
         with:
-          python-version: "3.11"
+          python-version: "3.12"
           # Cache pip packages so the CI run is faster on repeat runs.
           cache: "pip"
 
