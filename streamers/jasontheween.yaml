@@ -22,6 +22,12 @@ source_size: "1920x1080"      # the picture size it was measured on
 other_facecams:                      # more approved webcam boxes (the streamer uses several stream layouts)
   - {x: 0.0000, y: 0.0000, width: 0.2770, height: 0.2740}
   - {x: 0.6910, y: 0.0000, width: 0.3090, height: 0.3080}
+proposed_facecam:                    # a NEW box seen in a later clip (not used); check with layout-preview --redetect
+  x: 0.3093
+  y: 0.0539
+  width: 0.3874
+  height: 0.5374
+proposed_from: "output/videos/twitch_clips/2026-12-16-jasontheween-clip35083.edited.mp4"   # the clip it was seen in
 previous_facecam:                    # the box used before the last automatic re-detection
   x: 0.8675
   y: 0.3790
