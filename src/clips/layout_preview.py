@@ -8,7 +8,7 @@
 #
 # layout-preview finds the streamer's newest saved video, detects the
 # webcam box if the profile (streamers/<username>.yaml) has none (or with
-# --redetect), saves the profile with approved: false, and writes
+# --redetect), saves only a proposal, and writes
 # output/layout_previews/<username>.png:
 #   left  — a source frame with the webcam box outlined in red,
 #   right — the 1080x1920 frame the clips would get (with this streamer's
@@ -75,6 +75,8 @@ def detect_for_preview(source, details, settings, username, profile, redetect):
     if length > 0:
         end = min(length, SEARCH_SECONDS)
     samples = facecam.read_samples(source, 0.0, end, framing_settings.sample_every_seconds)
+    if profile and not redetect and profile["default_layout"] != SPLIT:
+        return {"box": None, "face": None, "samples": samples, "message": "Showing the fixed layout."}
     if profile is not None and profile["facecam"] is not None and not redetect:
         face = facecam.find_streamer_face(samples, framing_settings.full_camera_face_height, profile["facecam"])
         return {"box": profile["facecam"], "face": face, "samples": samples,
@@ -85,11 +87,13 @@ def detect_for_preview(source, details, settings, username, profile, redetect):
         return {"box": None, "face": None, "samples": samples,
                 "message": "No webcam face found in the first two minutes. If this streamer has no webcam, set "
                            "default_layout: fit in the profile; otherwise type the box in by hand."}
-    path = facecam.save_profile(framing_settings.profiles_directory,
-                                facecam.new_profile(username, detection, source, details["width"],
-                                                    details["height"], profile))
-    return {"box": detection["box"], "face": detection["face"], "samples": samples,
-            "message": f"Detected a webcam box ({detection['found_by']}) and saved it to {path} (approved: false)."}
+    proposal = dict(profile or {"username": username, "facecam": None, "approved": False})
+    proposal["proposed_facecam"] = facecam.box_as_yaml_values(detection["box"])
+    proposal["proposed_from"] = str(source)
+    facecam.save_profile(framing_settings.profiles_directory, proposal)
+    code = facecam.proposal_code(proposal)
+    return {"box": detection["box"], "face": detection["face"], "samples": samples, "code": code,
+            "message": f"Proposed webcam box. Approve this exact box with --proposed {code}."}
 
 
 def draw_preview(source_frame, output_frame, plan, box, positions, title, details=None, safe_zone=None):
@@ -202,7 +206,7 @@ def make_layout_preview(username, settings, video=None, at_seconds=None, redetec
         seconds = pick_frame_time(found["samples"], found["box"], found["face"])
     box_pixels = None
     face_pixels = None
-    mode = "fit"
+    mode = facecam.fixed_mode(settings, profile) or "fit"
     if found["box"] is not None:
         box_pixels = facecam.box_to_pixels(found["box"], details["width"], details["height"])
         mode = SPLIT
@@ -220,8 +224,10 @@ def make_layout_preview(username, settings, video=None, at_seconds=None, redetec
     caption_height, hook_height = text_heights(settings)
     positions = positions_for(plan, settings, caption_height, hook_height)
     profile = facecam.load_profile(directory, streamer.username)
-    approved = bool(profile and profile["approved"])
+    approved = bool(profile and profile["approved"] and not found.get("code"))
     status = "NOT approved yet"
+    if found.get("code"):
+        status = f"proposal {found['code']}"
     if approved:
         status = "approved"
     title = f"{streamer.username}: {plan['mode']} layout, box {status} — {Path(source).name} at {seconds:.1f} s"
@@ -236,7 +242,7 @@ def make_layout_preview(username, settings, video=None, at_seconds=None, redetec
     camera = facecam_panel(plan)
     if camera is not None:
         found["message"] += f" Facecam shown {camera['zoom']:.1f}x."
-    return {"preview": str(path), "message": found["message"], "box": found["box"], "approved": approved}
+    return {"preview": str(path), "code": found.get("code"), "message": found["message"], "box": found["box"], "approved": approved}
 
 
 def preview_details(streamer, profile, plan):

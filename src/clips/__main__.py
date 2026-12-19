@@ -109,10 +109,11 @@ def parse_arguments():
     preview.add_argument("streamer", help="The streamer's login, e.g. jasontheween")
     preview.add_argument("--video", help="Use this video instead of the streamer's newest saved one")
     preview.add_argument("--at", type=float, help="Show this moment (seconds into the video)")
-    preview.add_argument("--redetect", action="store_true", help="Detect the webcam box again (replaces the saved one)")
+    preview.add_argument("--redetect", action="store_true", help="Propose a new webcam box without replacing the current one")
     add_dry_run_option(preview)
     approve = commands.add_parser("layout-approve", help="Mark a streamer's webcam box as checked by you")
     approve.add_argument("streamer", help="The streamer's login")
+    approve.add_argument("--proposed", help="Code printed on the preview of a new webcam box")
     add_dry_run_option(approve)
     return parser.parse_args()
 
@@ -247,6 +248,9 @@ def run_list(args):
 def main():
     """Run the chosen clips command with clear error messages."""
     args = parse_arguments()
+    if args.dry_run and args.command in ("layout-preview", "layout-approve", "feedback", "tag-report"):
+        print(f"Dry run: {args.command} would run for {args.channel}. Nothing written or charged.")
+        return
     load_dotenv()
     create_tables()
     config = load_channel_config(args.channel)
@@ -308,7 +312,7 @@ def run_layout_command(args, config):
     settings = load_clip_settings(config)
     if args.command == "layout-approve":
         streamer = find_approved_streamer(settings, args.streamer)
-        path = approve_profile(settings.framing.profiles_directory, streamer.username)
+        path = approve_profile(settings.framing.profiles_directory, streamer.username, args.proposed)
         print(f"Approved: {path}. New clips of {streamer.username} use this webcam box without a review flag.")
         return
     result = make_layout_preview(args.streamer, settings, video=args.video, at_seconds=args.at,
@@ -317,7 +321,8 @@ def run_layout_command(args, config):
     print(f"Preview: {result['preview']}")
     if not result["approved"]:
         print("If the red box covers the whole webcam (head never cut off), approve it with:")
-        print(f"  python -m src.clips --channel {args.channel} layout-approve {args.streamer}")
+        option = f" --proposed {result['code']}" if result.get("code") else ""
+        print(f"  python -m src.clips --channel {args.channel} layout-approve {args.streamer}{option}")
         print("To adjust it, edit facecam x/y/width/height in the profile and run layout-preview again.")
 
 

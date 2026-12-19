@@ -614,7 +614,7 @@ def test_punch_captions_shout_and_colour_other_speakers():
                        {"word": "lied", "start": 0.4, "end": 0.7, "speaker": "other"}]}
     clip_render.draw_caption(layer, group, 0, settings, 900)
     colours = set()
-    for pixel in layer.getdata():
+    for pixel in layer.get_flattened_data() if hasattr(layer, "get_flattened_data") else layer.getdata():
         if pixel[3] == 255:
             colours.add(pixel[:3])
     assert (0, 255, 0) in colours and (255, 0, 0) in colours

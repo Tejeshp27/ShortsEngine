@@ -39,6 +39,8 @@
 # =============================================================
 
 import datetime
+import hashlib
+import json
 import subprocess
 from pathlib import Path
 
@@ -1400,9 +1402,20 @@ def save_profile(directory, profile):
     return path
 
 
-def approve_profile(directory, username):
+def proposal_code(profile):
+    """Return a short identifier for the exact saved webcam proposal and its source."""
+    box = profile.get("proposed_facecam")
+    if not box:
+        raise ValueError("No proposed webcam box. Run layout-preview --redetect first.")
+    values = [profile["username"], profile["proposed_from"]]
+    for key in ("x", "y", "width", "height"):
+        values.append(f"{float(box[key]):.4f}")
+    return hashlib.sha256(json.dumps(values).encode()).hexdigest()[:12]
+
+
+def approve_profile(directory, username, proposed=None):
     """
-    Mark a streamer's profile as checked by the owner.
+    Approve the current profile, or promote the proposal matching the optional code.
 
     Args:
         directory (str): The profiles folder.
@@ -1417,6 +1430,14 @@ def approve_profile(directory, username):
     profile = load_profile(directory, username)
     if profile is None:
         raise ValueError(f"No layout profile for {username}. Run layout-preview first.")
+    if proposed is not None:
+        if proposal_code(profile) != proposed:
+            raise ValueError("The proposal changed. Check a new layout-preview before approving.")
+        box = box_from_yaml(profile["proposed_facecam"], profile["path"])
+        if profile["approved"] and profile["facecam"] and box != profile["facecam"]:
+            profile["other_facecams"].append(profile["facecam"])
+        profile.update(facecam=box, default_layout=SPLIT, found_by="hand", facecam_type="box",
+                       detected_from=profile["proposed_from"], proposed_facecam=None, proposed_from="")
     if profile["facecam"] is None and profile["default_layout"] == SPLIT:
         raise ValueError(f"{profile['path']} has no facecam box. Run layout-preview, or set default_layout: fit.")
     profile["approved"] = True

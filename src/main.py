@@ -546,6 +546,8 @@ def main():
         python -m src.main --channel news --dry-run
     """
     args = parse_arguments()
+    if args.review and args.dry_run:
+        raise SystemExit("--review cannot be combined with --dry-run. No decisions were saved.")
     load_dotenv()
 
     # Ensure the database and its tables exist before anything else.
