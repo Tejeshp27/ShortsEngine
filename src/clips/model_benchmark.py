@@ -116,11 +116,12 @@ def run_model(model, effort, recordings, moments_by_recording, config, names, co
         dict: {"model", "effort", "found", "total", "found_views", "total_views", "cost", "calls"}.
     """
     from src.generation.llm import LLMClient
+    from src.storage.finance import CostTracker
 
     settings = copy.deepcopy(config)
     settings.setdefault("models", {})["clip_scout"] = model
     settings.setdefault("llm", {})["clip_scout_effort"] = effort
-    llm = LLMClient(max_calls=200)
+    llm = LLMClient(cost_tracker=CostTracker(CHANNEL_FILE.stem), max_calls=200)
     found = 0
     total = 0
     found_views = 0
@@ -249,6 +250,7 @@ def run_editor(model, effort, recordings, moments_by_recording, config, names, s
     from src.clips.ranking import decide_candidates, load_profile
     from src.clips.settings import load_clip_settings
     from src.generation.llm import LLMClient
+    from src.storage.finance import CostTracker
 
     settings = load_clip_settings(config)
     if max_clips is not None:
@@ -259,7 +261,7 @@ def run_editor(model, effort, recordings, moments_by_recording, config, names, s
         settings.ranking.local_moments_with_scout = local_count
     profile = load_profile(profile_path or settings.ranking.profile)
     owner_rejected = owner_rejected_moments()
-    scout_llm = LLMClient(max_calls=200)
+    scout_llm = LLMClient(cost_tracker=CostTracker(CHANNEL_FILE.stem), max_calls=200)
     editor_config = copy.deepcopy(config)
     editor_config["models"]["clip_editor"] = model
     editor_config.setdefault("llm", {})["clip_editor_effort"] = effort
@@ -267,7 +269,7 @@ def run_editor(model, effort, recordings, moments_by_recording, config, names, s
     # recorded in config/pricing.yaml (supports_effort), not hard-coded here.
     if scout_llm.pricing.get(model, {}).get("supports_effort", True):
         editor_config["llm"]["clip_editor_thinking_tokens"] = THINKING_TOKENS
-    llm = LLMClient(max_calls=200)
+    llm = LLMClient(cost_tracker=CostTracker(CHANNEL_FILE.stem), max_calls=200)
     in_shortlist = 0
     kept = 0
     finals = 0
@@ -298,7 +300,7 @@ def run_editor(model, effort, recordings, moments_by_recording, config, names, s
             add_details(details, recording, reviewable, kept_now, bad, bad_kept, result)
     return {"model": model, "effort": effort, "in_shortlist": in_shortlist, "kept": kept, "finals": finals,
             "kept_views": kept_views, "rejected_shown": rejected_shown, "rejected_kept": rejected_kept,
-            "cost": round(llm.total_cost, 3), "calls": llm.calls_made}
+            "cost": round(llm.total_cost + scout_llm.total_cost, 3), "calls": llm.calls_made + scout_llm.calls_made}
 
 
 def add_details(details, recording, proven, proven_kept, bad, bad_kept, result):

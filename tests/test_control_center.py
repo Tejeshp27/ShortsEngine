@@ -854,3 +854,12 @@ def test_jobs_run_quietly_by_default(monkeypatch):
     monkeypatch.setattr(worker.sys, "platform", "darwin")
     worker.run_quietly()
     assert ("nice", 10) in calls and ("taskpolicy", "-b") in calls
+
+
+def test_cli_reservations_share_daily_limit(portal):
+    """Reserve a timed-out command line call and verify the next tool cannot spend it again."""
+    from src.storage.finance import CostTracker
+
+    CostTracker("demo").reserve("clip_pick", "test", 1.99)
+    with pytest.raises(ValueError, match="spending limit"):
+        CostTracker("another").reserve("clip_scout", "test", 0.02)

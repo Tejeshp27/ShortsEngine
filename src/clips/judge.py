@@ -556,6 +556,7 @@ def main(arguments=None):
     from src.clips.improve import write_report
     from src.dashboard.settings import channel_config
     from src.generation.llm import LLMClient
+    from src.storage.finance import CostTracker
     from src.storage.database import create_tables
 
     parser = argparse.ArgumentParser(description="Phase 10.3: the owner judge.")
@@ -566,7 +567,7 @@ def main(arguments=None):
     load_dotenv()
     create_tables()
     config = channel_config(options.channel)
-    llm = LLMClient(max_calls=int((config.get("autopilot") or {}).get("max_judge_calls", 40)) * 3)
+    llm = LLMClient(cost_tracker=CostTracker(options.channel), max_calls=int((config.get("autopilot") or {}).get("max_judge_calls", 40)) * 3)
     if options.command == "video":
         pool, _ = split_decisions(reviews.latest_decisions(options.channel), 0.0)
         print(json.dumps(judge_video(options.video, config, llm, pool, mode="manual"), indent=1))
