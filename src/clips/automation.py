@@ -156,11 +156,6 @@ def run_pipeline(channel, config, llm, dry_run=False, recording=None):
                 # only after its own video has been created.
                 tracker.video_id = None
             update_clip(clip["id"], last_error="")
-            quality = json.loads(get_clip(clip["id"])["quality_json"] or "{}")
-            if not settings.automation.require_approval and quality.get("passed") and not quality.get("warnings"):
-                # Explicit opt-in applies only to technically checked clip videos.
-                from src.storage.queries import approve_video
-                approve_video(video_id, "Automatic approval enabled in this clips channel.")
             made.append(video_id)
         except QARejected as error:
             # A clip that fails quality control is skipped, never regenerated in a loop.

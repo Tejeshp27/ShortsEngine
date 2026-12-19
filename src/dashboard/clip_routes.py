@@ -459,7 +459,7 @@ def add_recording(request: Request, channel: str, path: str = Form(...), usernam
 @router.post("/clips/{channel}/settings")
 def edit_settings(request: Request, channel: str, minimum_score: float = Form(...),
                   max_clips: int = Form(...), poll_seconds: int = Form(...), max_uploads: int = Form(...),
-                  require_approval: bool = Form(False), publish_dry_run: bool = Form(False),
+                  publish_dry_run: bool | None = Form(None),
                   layout_mode: str = Form("auto"), post_times: str = Form(""),
                   form_token: str = Form("")):
     """
@@ -472,7 +472,6 @@ def edit_settings(request: Request, channel: str, minimum_score: float = Form(..
         max_clips: The maximum selected moments per recording.
         poll_seconds: Seconds between automatic monitoring cycles.
         max_uploads: The maximum distinct video upload attempts per local day.
-        require_approval: Whether a person must approve finished clips before publishing.
         publish_dry_run: Whether scheduled publishing reports a plan without sending files.
         layout_mode: The picture layout: auto, split, fit, full or face_crop.
         post_times: Comma-separated posting times in HH:MM format.
@@ -487,7 +486,9 @@ def edit_settings(request: Request, channel: str, minimum_score: float = Form(..
     analysis.update({"minimum_score": minimum_score, "max_clips_per_recording": max_clips})
     automation = dict(config.get("automation", {}))
     automation.update({"poll_seconds": poll_seconds, "max_uploads_per_day": max_uploads,
-                       "require_approval": require_approval, "publish_dry_run": publish_dry_run})
+                       "require_approval": True})
+    if publish_dry_run is not None:
+        automation["publish_dry_run"] = publish_dry_run
     if layout_mode not in ("auto", "split", "fit", "full", "face_crop"):
         raise ValueError("Choose the auto, split, fit, full or face_crop layout.")
     layout = dict(config.get("layout", {}))
