@@ -523,3 +523,25 @@ def test_chunk_evidence_keeps_timing_and_viewer_clips(tmp_path, monkeypatch):
                                        "duration": 30, "view_count": 8831, "title": "winner"}]
     # Only clock lines near the chunk are kept.
     assert record["clock"][0]["stream"] >= 3450 and record["clock"][-1]["stream"] <= 3810
+
+
+@pytest.mark.parametrize("failure", ["disk", "join", "bad_probe", "unlisted", "unknown"])
+def test_ended_session_preserves_every_unfinished_part(space, monkeypatch, failure):
+    """Simulate a failed chunk on disk and verify it is available for the next import."""
+    from unittest.mock import Mock
+
+    folder = space / "recordings/live/twitch/teststreamer/session"
+    folder.mkdir(parents=True)
+    part = folder / ("unexpected.ts" if failure == "unknown" else "part_00000.ts")
+    part.write_bytes(b"footage")
+    if failure not in ("unlisted", "unknown"):
+        (folder / live_capture.SEGMENT_LIST).write_text("part_00000.ts,0,25\n")
+    session = add_session(space, folder, "ended")
+    config = make_config()
+    monkeypatch.setattr(shutil, "disk_usage", Mock(return_value=Mock(free=0 if failure == "disk" else 10**10)))
+    monkeypatch.setattr(live_recorder, "join_to_mp4", Mock(side_effect=OSError() if failure == "join" else None))
+    monkeypatch.setattr(subprocess, "run", Mock(return_value=Mock(stdout="N/A", returncode=0)))
+    result = live_recorder.finalize_session("clips", config, load_clip_settings(config), session)
+    assert result["errors"] and part.read_bytes() == b"footage"
+    assert live_recorder.sessions_with_status("clips", ["ended"])
+    assert all(row["status"] == "failed" for row in live_recorder.chunk_rows(session["id"]).values())
