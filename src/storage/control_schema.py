@@ -169,6 +169,8 @@ ADDED_COLUMNS = [
     # Automatic retries (src/dashboard/retries.py): which try this job is (1 = the
     # first), which failed job it repeats, and what was decided about retrying it
     # ("" = not decided, "queued", or "gave up: why").
+    ("jobs", "worker_pid", "INTEGER"),
+    ("jobs", "worker_started", "TEXT"),
     ("jobs", "attempt", "INTEGER NOT NULL DEFAULT 1"),
     ("jobs", "retry_of", "TEXT NOT NULL DEFAULT ''"),
     ("jobs", "retry_state", "TEXT NOT NULL DEFAULT ''"),

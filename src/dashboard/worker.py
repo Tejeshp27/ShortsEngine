@@ -610,11 +610,16 @@ def claim_job(job_id):
         bool: True if this process claimed it; False if it was not queued
               (already run, or marked interrupted).
     """
+    from src.dashboard.jobs import process_start
+
+    pid = os.getpid()
+    started = process_start(pid)
     connection = get_connection()
     try:
         changed = connection.execute(
-            "UPDATE jobs SET status = 'running', heartbeat_at = ? WHERE id = ? AND status = 'queued'",
-            (utc_now(), job_id),
+            """UPDATE jobs SET status='running', heartbeat_at=?, worker_pid=?, worker_started=?
+               WHERE id=? AND status='queued'""",
+            (utc_now(), pid, started, job_id),
         ).rowcount
         connection.commit()
     finally:

@@ -123,31 +123,52 @@ def recent_jobs(limit=20):
         connection.close()
 
 
+def process_start(pid):
+    """Return the OS start time for a process ID, an empty string if gone, or None if unknown."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return ""
+    except PermissionError:
+        return None
+    try:
+        result = subprocess.run(["ps", "-p", str(pid), "-o", "lstart="], capture_output=True,
+                                text=True, timeout=3, env={**os.environ, "LC_ALL": "C"})
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return result.stdout.strip() or None
+
+
+def worker_alive(pid, started):
+    """Return whether the original process may still own its slot, even after sleep."""
+    if not pid:
+        return False
+    current = process_start(pid)
+    if current == "":
+        return False
+    # When inspection is unavailable, never start a second worker beside a live one.
+    return not current or not started or current == started
+
+
 def recover_stale_jobs():
-    """
-    Mark jobs whose worker has gone silent as "interrupted".
-
-    A running worker updates its "heartbeat" every 5 seconds. If that
-    stops (the computer slept, the process crashed), the job is marked
-    interrupted. It is never restarted automatically, because a paid
-    call may already have happened.
-
-    Returns:
-        Nothing.
-    """
+    """Mark silent jobs interrupted only after their worker is gone. Return nothing."""
     silent_for = timedelta(seconds=job_settings().stale_after_seconds)
     cutoff = (datetime.now(timezone.utc) - silent_for).isoformat(timespec="seconds")
-
     connection = get_connection()
     try:
-        connection.execute("""
-            UPDATE jobs
-            SET status = 'interrupted',
-                stage = 'Worker stopped',
-                error = 'The worker stopped. Review any saved draft and uncertain spending before starting again.',
-                updated_at = ?
+        stale = connection.execute("""
+            SELECT id, status, heartbeat_at, worker_pid, worker_started FROM jobs
             WHERE status IN ('queued', 'running') AND heartbeat_at < ?
-        """, (utc_now(), cutoff))
+        """, (cutoff,)).fetchall()
+        for job in stale:
+            if worker_alive(job["worker_pid"], job["worker_started"]):
+                continue
+            # A queued worker may have claimed the job since we read the row.
+            connection.execute("""
+                UPDATE jobs SET status='interrupted', stage='Worker stopped', updated_at=?,
+                    error='The worker stopped. Review saved drafts and uncertain spending before retrying.'
+                WHERE id=? AND status=? AND heartbeat_at=?
+            """, (utc_now(), job["id"], job["status"], job["heartbeat_at"]))
         connection.commit()
     finally:
         connection.close()
@@ -665,13 +686,15 @@ def update_job(job_id, stage, progress, status=None, result=None, video_id=None,
     try:
         # COALESCE(?, status) means "use the new value, or keep the old
         # one if the new value is empty (NULL)".
-        connection.execute("""
+        changed = connection.execute("""
             UPDATE jobs
             SET stage = ?, progress = ?, status = COALESCE(?, status),
                 result = COALESCE(?, result), video_id = COALESCE(?, video_id),
                 error = ?, updated_at = ?, heartbeat_at = ?
             WHERE id = ? AND status IN ('queued', 'running')
         """, (stage, progress, status, result_text, video_id, error, now, now, job_id))
+        if not changed.rowcount and status == "succeeded":
+            stage = "Finished late after interruption"
         connection.execute(
             "INSERT INTO job_events (job_id, message, created_at) VALUES (?, ?, ?)", (job_id, stage, now)
         )

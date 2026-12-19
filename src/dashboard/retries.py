@@ -5,7 +5,7 @@
 # a site did not answer. Two rules keep the queue healthy without anyone
 # watching:
 #
-# 1. ONE-OFF JOBS that are free and safe to repeat (re-cutting a clip,
+# 1. ONE-OFF JOBS that are free and safe to repeat (
 #    finding clips, collecting statistics) are started again
 #    automatically, at most `max_retries` times, waiting longer each
 #    time (1 minute, 2 minutes, 4 minutes...). This waiting pattern is
@@ -36,9 +36,9 @@ FAILED_STATUSES = ("failed", "interrupted")
 
 # Kinds that are free and safe to run twice. Checked again in code so a
 # typo in the YAML can never add "publish" or a paid kind to the list.
-SAFE_RETRY_KINDS = ("clip_render", "clip_discovery", "sync", "discover")
+SAFE_RETRY_KINDS = ("clip_discovery", "sync", "discover")
 
-DEFAULTS = {"kinds": ["clip_render", "clip_discovery", "sync"], "max_retries": 2, "base_seconds": 60,
+DEFAULTS = {"kinds": ["clip_discovery", "sync"], "max_retries": 2, "base_seconds": 60,
             "max_seconds": 3600, "retry_window_hours": 24, "scheduled_base_seconds": 120,
             "alert_after_failures": 3}
 
