@@ -430,3 +430,22 @@ def test_kick_discovery_stub_makes_no_requests():
     """Call the Kick metadata interface with HTTP blocked; assert explicit unsupported status and no invented entries."""
     result = kick.discover_sources("demo")
     assert result["items"] == [] and "unavailable" in result["message"]
+
+
+@pytest.mark.parametrize("second_status", [200, 401])
+def test_live_check_renews_a_rejected_token_once(monkeypatch, second_status):
+    """Return a rejected token, then success or another rejection, and check the retry stops."""
+    from src.clips.live_recorder import twitch_live_streams
+
+    tokens = Mock(side_effect=["expired", "renewed"])
+    requests = Mock(side_effect=[httpx.Response(401), httpx.Response(second_status, json={"data": []})])
+    monkeypatch.setattr(twitch, "get_app_token", tokens)
+    monkeypatch.setattr(httpx, "get", requests)
+    if second_status == 200:
+        assert twitch_live_streams(["example"]) == {}
+    else:
+        with pytest.raises(twitch.TwitchError, match="401"):
+            twitch_live_streams(["example"])
+    assert requests.call_count == 2
+    tokens.assert_called_with(force_refresh=True)
+    assert requests.call_args.kwargs["headers"]["Authorization"] == "Bearer renewed"

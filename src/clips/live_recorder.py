@@ -576,7 +576,7 @@ def twitch_live_streams(usernames):
     params = [("first", "100")]
     for name in usernames:
         params.append(("user_login", name.lower()))
-    data = twitch.twitch_get("/streams", params, twitch.get_app_token())
+    data = twitch.app_get("/streams", params)
     live = {}
     for stream in data.get("data", []):
         live[stream["user_login"].lower()] = {"viewers": stream.get("viewer_count", 0),

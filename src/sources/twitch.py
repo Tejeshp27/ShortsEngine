@@ -132,13 +132,13 @@ def app_get(endpoint, params):
     Read public metadata with one token refresh and at most two rate-limit retries.
 
     Args:
-        endpoint: /users, /clips or /videos; media download endpoints are refused.
+        endpoint: /users, /clips, /streams or /videos; media download endpoints are refused.
         params: The endpoint's public lookup or pagination parameters.
 
     Returns:
         Twitch's JSON dictionary, or a safe TwitchError without credentials.
     """
-    if endpoint not in ("/users", "/clips", "/videos"):
+    if endpoint not in ("/users", "/clips", "/videos", "/streams"):
         raise TwitchError("Discovery only supports public user, clip and VOD metadata.")
     client_id, _ = twitch_credentials()
     token = get_app_token()
