@@ -219,30 +219,4 @@ live under ignored `output/runtime/`. Secrets remain in ignored local `.env`.
 
 Suggested commit after review: `feat: supervise clip automation with launchd and verified upload status`.
 
-<!-- RUNTIME_STATUS_START -->
-## Live supervisor status
-
-Updated: 2026-12-19 17:49:43 CST · PID 69778
-Free disk: 67.75 GB · Low-disk pause: False
-
-- twitch_clips: queue enabled=False; recordings=322; finished clips=375.
-  - TikTok inbox delivery requires manual posting; Direct Post is not enabled.
-  - Scheduled publishing is a dry run.
-
-Accepted file uploads (these are not public-post counts):
-- tiktok: 7
-- youtube: 7
-
-Verified public URLs:
-- youtube, video 8: https://www.youtube.com/shorts/YZx9m0Zm0_E
-- tiktok, video 10: https://www.tiktok.com/@newssimplified60s/video/7710408554082995469
-- youtube, video 10: https://www.youtube.com/shorts/S27xoY5FHBY
-- youtube, video 110: https://www.youtube.com/shorts/ASgX_7_Mkko
-- tiktok, video 12: https://www.tiktok.com/@newssimplified60s/video/7710414972479606029
-- youtube, video 12: https://www.youtube.com/shorts/hvSlT5EZNWI
-- tiktok, video 122: https://www.tiktok.com/@newssimplified60s/video/7710448179736530206
-- youtube, video 122: https://www.youtube.com/shorts/zojJvh7pBpo
-- tiktok, video 124: https://www.tiktok.com/@newssimplified60s/video/7710448324897180959
-- youtube, video 124: https://www.youtube.com/shorts/VXRPT0jBHOc
-- youtube, video 127: https://www.youtube.com/shorts/YqpYiO-b750
-<!-- RUNTIME_STATUS_END -->
+Live supervisor status is written to `output/runtime/status.md`.

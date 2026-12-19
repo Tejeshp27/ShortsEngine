@@ -153,17 +153,12 @@ def address_without_tracking(url):
 
 def write_status(status):
     """
-    Refresh only the marked machine section of the automation report from current safe health values.
+    Write a fresh report from the supplied health snapshot and return nothing.
 
-    Args:
-        status: Current heartbeat, channel blockers, accepted-upload counts and verified public URLs.
-
-    Returns:
-        Nothing; the audit and human-written instructions outside the markers are preserved.
+    Keep it beside health.json so a supervisor tick never edits the tracked audit.
     """
-    path = ROOT / "AUTOMATION_STATUS.md"
-    if not path.is_file():
-        return
+    STATE.mkdir(parents=True, exist_ok=True)
+    path = STATE / "status.md"
     start = "<!-- RUNTIME_STATUS_START -->"
     end = "<!-- RUNTIME_STATUS_END -->"
     lines = [start, "## Live supervisor status", "",
@@ -186,13 +181,7 @@ def write_status(status):
         lines.append(f"- {item['platform']}, video {item['video_id']}: "
                      f"{address_without_tracking(item['public_url'])}")
     lines.append(end)
-    source = path.read_text()
-    if start in source and end in source:
-        before, section = source.split(start, 1)
-        old, after = section.split(end, 1)
-        content = before + "\n".join(lines) + after
-    else:
-        content = source.rstrip() + "\n\n" + "\n".join(lines) + "\n"
+    content = "\n".join(lines) + "\n"
     partial = path.with_suffix(".md.part")
     partial.write_text(content)
     partial.replace(path)
