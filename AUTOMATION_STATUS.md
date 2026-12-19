@@ -222,10 +222,10 @@ Suggested commit after review: `feat: supervise clip automation with launchd and
 <!-- RUNTIME_STATUS_START -->
 ## Live supervisor status
 
-Updated: 2026-12-19 15:04:15 CST · PID 69778
-Free disk: 68.55 GB · Low-disk pause: False
+Updated: 2026-12-19 17:49:43 CST · PID 69778
+Free disk: 67.75 GB · Low-disk pause: False
 
-- twitch_clips: queue enabled=True; recordings=322; finished clips=375.
+- twitch_clips: queue enabled=False; recordings=322; finished clips=375.
   - TikTok inbox delivery requires manual posting; Direct Post is not enabled.
   - Scheduled publishing is a dry run.
 
