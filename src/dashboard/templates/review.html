@@ -9,9 +9,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="robots" content="noindex, nofollow">
   <title>Fast review — ShortsEngine</title>
-  <link rel="icon" href="/static/mark.svg">
-  <link rel="stylesheet" href="/static/style.css">
-  <link rel="stylesheet" href="/static/review.css">
+  <link rel="icon" href="/static/mark.svg?v=review-post-3">
+  <link rel="stylesheet" href="/static/style.css?v=review-post-3">
+  <link rel="stylesheet" href="/static/review.css?v=review-post-3">
 </head>
 <body class="fast-review">
 <header class="fr-top">
@@ -26,7 +26,7 @@
 <div class="fr-help" id="fr-help" data-help hidden>
   <strong>Keyboard</strong>
   <ul>
-    <li><kbd>A</kbd> or <kbd>→</kbd> approve</li>
+    <li><kbd>P</kbd> or <kbd>→</kbd> open post confirmation</li>
     <li><kbd>R</kbd> or <kbd>←</kbd> show the reject reasons</li>
     <li><kbd>1</kbd>–<kbd>9</kbd>, <kbd>0</kbd>, <kbd>-</kbd>, <kbd>=</kbd> reject with that reason</li>
     <li><kbd>Space</kbd> play / pause · <kbd>M</kbd> sound on / off</li>
@@ -34,7 +34,7 @@
     <li><kbd>S</kbd> skip for now · <kbd>B</kbd> back to the last clip · <kbd>E</kbd> open the full page to edit</li>
   </ul>
   <strong>Phone</strong>
-  <ul><li>Swipe right = approve. Swipe left = reject reasons, then tap one.</li></ul>
+  <ul><li>Swipe right = check post destinations. Swipe left = reject reasons, then tap one.</li></ul>
 </div>
 
 <main class="fr-main" data-review data-token="{{ form_token }}">
@@ -42,7 +42,7 @@
   {# The clip. One <video> element is reused for every clip: after the first tap, phones then allow sound. #}
   <section class="fr-card" data-card>
     <video class="fr-video" data-video playsinline controls preload="auto"></video>
-    <div class="fr-swipe-hint fr-swipe-approve" data-hint-approve aria-hidden="true">Approve</div>
+    <div class="fr-swipe-hint fr-swipe-approve" data-hint-approve aria-hidden="true">Post?</div>
     <div class="fr-swipe-hint fr-swipe-reject" data-hint-reject aria-hidden="true">Reject…</div>
     <button type="button" class="fr-sound" data-sound hidden>Tap for sound</button>
   </section>
@@ -55,7 +55,7 @@
   </section>
 
   <section class="fr-actions" aria-label="Your decision">
-    <button type="button" class="btn btn-primary fr-approve" data-approve>Approve <span aria-hidden="true">→</span></button>
+    <button type="button" class="btn btn-primary fr-approve" data-post-clip>Post <span aria-hidden="true">→</span></button>
     <fieldset class="fr-reasons" data-reasons>
       <legend>Or reject with one tap</legend>
       <div class="fr-reason-grid">
@@ -79,7 +79,7 @@
   <section class="fr-done" data-done hidden>
     <h1>Queue done</h1>
     <p data-summary></p>
-    <p><a class="btn btn-primary" href="/acceptance">See the Acceptance page</a> <a class="btn" href="/videos?status=approved">Approved clips</a></p>
+    <p><a class="btn btn-primary" href="/acceptance">See the Acceptance page</a> <a class="btn" href="/videos?status=posted">Posted clips</a></p>
   </section>
 
   <div class="fr-toast" data-toast role="status" aria-live="polite" hidden></div>
@@ -90,11 +90,11 @@
 {% else %}
   <section class="fr-done">
     <h1>Nothing is waiting</h1>
-    <p>{% if channel %}Every clip of {{ channel }} has a decision.{% else %}There is no clips channel yet.{% endif %} New drafts appear here as the pipeline makes them.</p>
+    <p>{% if channel %}There are no playable drafts in this queue.{% else %}There is no clips channel yet.{% endif %} New drafts appear here as the pipeline makes them.</p>
     <p><a class="btn btn-primary" href="/videos">Review queue</a> <a class="btn" href="/acceptance">Acceptance</a></p>
   </section>
 {% endif %}
 </main>
-<script src="/static/review.js" defer></script>
+<script src="/static/review.js?v=review-post-3" defer></script>
 </body>
 </html>

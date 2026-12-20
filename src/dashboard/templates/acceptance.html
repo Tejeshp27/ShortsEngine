@@ -4,7 +4,8 @@
 {% block title %}Acceptance{% endblock %}
 {% block content %}
 <h1>Acceptance</h1>
-<p class="note">Acceptance rate = clips approved <strong>without edits</strong> ÷ all clips reviewed. "Approved with edits" is not accepted, but its edits teach the system. Goal: 90% (docs/AUTOPILOT_PLAN.md).</p>
+<p class="note">Successful deliveries count as accepted, including edited clips. The no-edit rate measures how often the original cut was ready to post.</p>
+{% set accepted = numbers.accepted + numbers.with_edits %}
 <form method="get" action="/acceptance" class="form-row">
 <div class="form-group">
 <label for="acceptance-channel">Channel</label>
@@ -19,15 +20,15 @@
 <div class="cards">
 <div class="card">
 <div class="card-label">Acceptance rate</div>
-<div class="card-value">{{ rate_text }}</div>
-<div class="card-detail">approved without edits ÷ reviewed</div>
+<div class="card-value">{{ ('%.0f'|format(100 * accepted / numbers.reviewed)) ~ '%' if numbers.reviewed else '—' }}</div>
+<div class="card-detail">all accepted clips ÷ reviewed</div>
 </div>
 {{ ui.metric('Reviewed', numbers.reviewed, 'clips with a decision' + (' since ' + since if since else '')) }}
-{{ ui.metric('Accepted', numbers.accepted, 'approved without edits') }}
-{{ ui.metric('With edits', numbers.with_edits, 'approved after changes') }}
+{{ ui.metric('Accepted', accepted, 'including edited clips') }}
+{{ ui.metric('With edits', numbers.with_edits, 'No-edit rate · ' ~ rate_text) }}
 {{ ui.metric('Rejected', numbers.rejected, '') }}
 </div>
-{% if since %}<p class="meta">All time: {{ all_time.accepted }} of {{ all_time.reviewed }} accepted{% if all_time.reviewed %} ({{ '%.0f'|format(all_time.accepted / all_time.reviewed * 100) }}%){% endif %}.</p>{% endif %}
+{% if since %}<p class="meta">All time: {{ all_time.accepted + all_time.with_edits }} of {{ all_time.reviewed }} accepted{% if all_time.reviewed %} ({{ '%.0f'|format((all_time.accepted + all_time.with_edits) / all_time.reviewed * 100) }}%){% endif %}.</p>{% endif %}
 
 <section class="panel">
 <h2>Why clips are rejected</h2>
@@ -44,15 +45,15 @@
 <section class="panel">
 <h2>Per streamer</h2>
 {% if streamers %}<div class="table-wrap"><table>
-<thead><tr><th>Streamer</th><th>Accepted</th><th>Rate</th></tr></thead>
-<tbody>{% for row in streamers %}<tr><td>{{ row.name }}</td><td>{{ row.accepted }} / {{ row.reviewed }}{% if row.with_edits %} (+{{ row.with_edits }} with edits){% endif %}</td><td><span class="bar" style="width: {{ row.bar }}px"></span> {{ row.percent }}</td></tr>{% endfor %}</tbody>
+<thead><tr><th>Streamer</th><th>Accepted</th><th>No-edit rate</th></tr></thead>
+<tbody>{% for row in streamers %}<tr><td>{{ row.name }}</td><td>{{ row.accepted + row.with_edits }} / {{ row.reviewed }}{% if row.with_edits %} ({{ row.with_edits }} edited){% endif %}</td><td><span class="bar" style="width: {{ row.bar }}px"></span> {{ row.percent }}</td></tr>{% endfor %}</tbody>
 </table></div>{% else %}<p class="empty">No decisions in this period.</p>{% endif %}
 </section>
 <section class="panel">
 <h2>Per layout</h2>
 {% if layouts %}<div class="table-wrap"><table>
-<thead><tr><th>Layout</th><th>Accepted</th><th>Rate</th></tr></thead>
-<tbody>{% for row in layouts %}<tr><td>{{ row.name }}</td><td>{{ row.accepted }} / {{ row.reviewed }}{% if row.with_edits %} (+{{ row.with_edits }} with edits){% endif %}</td><td><span class="bar" style="width: {{ row.bar }}px"></span> {{ row.percent }}</td></tr>{% endfor %}</tbody>
+<thead><tr><th>Layout</th><th>Accepted</th><th>No-edit rate</th></tr></thead>
+<tbody>{% for row in layouts %}<tr><td>{{ row.name }}</td><td>{{ row.accepted + row.with_edits }} / {{ row.reviewed }}{% if row.with_edits %} ({{ row.with_edits }} edited){% endif %}</td><td><span class="bar" style="width: {{ row.bar }}px"></span> {{ row.percent }}</td></tr>{% endfor %}</tbody>
 </table></div>{% else %}<p class="empty">No decisions in this period.</p>{% endif %}
 </section>
 </div>
@@ -60,8 +61,8 @@
 <section class="panel">
 <h2>Over time (by week)</h2>
 {% if weeks %}<div class="table-wrap"><table>
-<thead><tr><th>Week of</th><th>Accepted</th><th>Rate</th></tr></thead>
-<tbody>{% for row in weeks %}<tr><td>{{ row.week }}</td><td>{{ row.accepted }} / {{ row.reviewed }}</td><td><span class="bar" style="width: {{ row.bar }}px"></span> {{ row.percent }}</td></tr>{% endfor %}</tbody>
+<thead><tr><th>Week of</th><th>Accepted</th><th>No-edit rate</th></tr></thead>
+<tbody>{% for row in weeks %}<tr><td>{{ row.week }}</td><td>{{ row.accepted + row.with_edits }} / {{ row.reviewed }}</td><td><span class="bar" style="width: {{ row.bar }}px"></span> {{ row.percent }}</td></tr>{% endfor %}</tbody>
 </table></div>{% else %}<p class="empty">No decisions in this period.</p>{% endif %}
 </section>
 {% if autopilot %}

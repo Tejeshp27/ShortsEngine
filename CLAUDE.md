@@ -32,3 +32,8 @@ The dashboard groups Studio, Insights and Manage. Preserve mobile navigation
 and the separate full-screen review workflow. Keep Twitch listing discovery
 off. The December restart tool is for that snapshot only. Never run it as
 recurring maintenance.
+
+Draft review offers Reject or Post. A confirmed manual Post authorizes the
+saved clip only. Record acceptance after all chosen destinations succeed.
+Keep the no-edit rate separate for autopilot evaluation. Never infer public
+visibility from a successful TikTok inbox delivery.

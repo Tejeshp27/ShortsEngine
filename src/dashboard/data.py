@@ -406,3 +406,33 @@ def history_chart(metric, channel=None, days=30):
     return {"points": points, "coordinates": coordinates, "maximum": maximum,
             "start": start.isoformat(), "end": points[-1]["day"],
             "has_data": bool(coordinates)}
+
+
+def studio_overview():
+    """Return draft counts, the next five reviews and active sessions without loading analytics."""
+    from src.dashboard.settings import channel_config
+
+    channels = sorted(clip_channel_keys())
+    recordings_url = "/clips"
+    chunk_minutes = None
+    if len(channels) == 1:
+        recordings_url += "/" + channels[0]
+        config = channel_config(channels[0])
+        chunk_minutes = config.get("live_recording", {}).get("chunk_minutes")
+
+    connection = get_connection()
+    try:
+        counts = dict(connection.execute("SELECT status, COUNT(*) FROM videos GROUP BY status"))
+        drafts = connection.execute("""
+            SELECT v.id, v.story_title, v.channel, c.streamer, c.end_seconds-c.start_seconds AS duration
+            FROM videos v LEFT JOIN clips c ON c.video_id=v.id
+            WHERE v.status='drafted' ORDER BY v.created_at DESC, v.id DESC LIMIT 5
+        """).fetchall()
+        sessions = connection.execute("""
+            SELECT streamer, platform, channel, started_at FROM live_sessions
+            WHERE status='recording' ORDER BY streamer COLLATE NOCASE
+        """).fetchall()
+    finally:
+        connection.close()
+    return {"counts": counts, "drafts": drafts, "sessions": sessions,
+            "recordings_url": recordings_url, "chunk_minutes": chunk_minutes}

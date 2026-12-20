@@ -6,8 +6,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>{% block title %}Overview{% endblock %} — ShortsEngine</title>
-  <link rel="icon" href="/static/mark.svg">
-  <link rel="stylesheet" href="/static/style.css">
+  <link rel="icon" href="/static/mark.svg?v=review-post-3">
+  <link rel="stylesheet" href="/static/style.css?v=review-post-3">
   {% block head %}{% endblock %}
 </head>
 <body>
@@ -35,7 +35,7 @@
     ] %}
       <div class="nav-label">{{ section }}</div>
       {% for path, label, icon in links %}
-      <a href="{{ path }}" {% if request.url.path == path or (path != '/' and request.url.path.startswith(path + '/')) %}aria-current="page"{% endif %}>
+      <a href="{{ recordings_url if path == '/clips' and recordings_url else path }}" {% if request.url.path == path or (path != '/' and request.url.path.startswith(path + '/')) %}aria-current="page"{% endif %}>
         <svg aria-hidden="true" viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="{{ icon }}"/></svg>
         {{ label }}</a>
       {% endfor %}
@@ -51,7 +51,6 @@
 </aside>
 <div class="workspace">
   <header class="topbar">
-<span class="breadcrumb">Studio &nbsp; / &nbsp; <b>{{ self.title() }}</b></span>
 <a class="quick-review" href="/review">Fast review ↗</a>
     <form class="inline" method="post" action="/logout">
 <input type="hidden" name="form_token" value="{{ form_token }}">
@@ -62,14 +61,23 @@
   {% set out_of_credits = credit_alert() %}
   {% if out_of_credits %}<div class="alert" role="alert"><strong>Out of Anthropic API credits</strong>{% if out_of_credits.since %} since {{ out_of_credits.since.replace('T', ' ') }}{% endif %}. AI steps (clip editor, scout, titles) are being skipped, so clips fall back to local scoring. Top up at console.anthropic.com (Billing); this message clears after the next successful AI call.</div>{% endif %}
   {% for alert in autopilot_alerts() %}<div class="alert" role="alert"><strong>Autopilot is back in shadow mode ({{ alert.channel }})</strong>: {{ alert.reason }} <a href="/acceptance?channel={{ alert.channel }}">Open the Acceptance page</a> to clear it once you have checked why.</div>{% endfor %}
-  {# Health warnings (src/dashboard/health.py): at most three lines, the rest are on the Health page. #}
-  {% if request.url.path != '/health' %}{% for alert in health_alerts()[:3] %}<div class="alert" role="alert"><strong>{{ alert.name }}: {{ alert.summary }}.</strong> {{ alert.detail }} <a href="/health">Health page</a></div>{% endfor %}{% endif %}
+  {% if request.url.path != '/health' %}
+    {% set notices = health_alerts() %}
+    {% if notices %}
+      <details class="health-notices">
+        {% set urgent = notices|selectattr('status','equalto','bad')|list %}
+        <summary>{{ notices|length }} health notice{{ 's' if notices|length != 1 }} · {{ notices|map(attribute='name')|join(', ') }}{% if urgent %} · Action needed{% endif %}</summary>
+        {% for alert in notices %}<p><strong>{{ alert.name }}: {{ alert.summary }}.</strong> {{ alert.detail }}</p>{% endfor %}
+        <a href="/health">Health page →</a>
+      </details>
+    {% endif %}
+  {% endif %}
   {% block content %}{% endblock %}</main>
 </div>
 {% else %}
 <main class="login-container">{% block login_content %}{% endblock %}{% if self.login_content()|trim == '' %}{{ self.content() }}{% endif %}</main>
 {% endif %}
-<script src="/static/dashboard.js" defer>
+<script src="/static/dashboard.js?v=review-post-3" defer>
 </script>
 </body>
 </html>

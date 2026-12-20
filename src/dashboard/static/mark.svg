@@ -1,5 +1,5 @@
 <!-- ShortsEngine play and cut mark for the browser tab. -->
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
-  <rect width="24" height="24" rx="6" fill="#b6ff74"/>
-  <path fill="#102729" d="M4 5v14l11-7zM15 5h5v14h-5l3-7z"/>
+  <rect width="24" height="24" rx="6" fill="#9994ff"/>
+  <path fill="#191b24" d="M4 5v14l11-7zM15 5h5v14h-5l3-7z"/>
 </svg>

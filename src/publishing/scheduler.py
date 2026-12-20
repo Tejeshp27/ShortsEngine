@@ -134,6 +134,10 @@ def select_slot_video(channel, slot):
 # TikTok's audit). The autopilot's hard rules check this never changes silently.
 TIKTOK_DELIVERY_MODE = "inbox"
 
+# Only a confirmed review worker may pass its own active job lock.
+from contextvars import ContextVar
+current_review_job = ContextVar("current_review_job", default="")
+
 
 def claim_delivery(video_id, platform):
     """Reserve an upload for a video and platform; return whether this run owns it.
@@ -183,9 +187,9 @@ def claim_delivery(video_id, platform):
                 return False
         ready = conn.execute("""
             SELECT id FROM videos WHERE id=? AND status='approved'
-            AND NOT EXISTS (SELECT 1 FROM jobs WHERE video_id=videos.id AND status IN ('queued', 'running'))
+            AND NOT EXISTS (SELECT 1 FROM jobs WHERE video_id=videos.id AND status IN ('queued', 'running') AND id<>?)
             AND NOT EXISTS (SELECT 1 FROM platform_posts WHERE video_id=videos.id AND platform=?)
-        """, (video_id, platform)).fetchone()
+        """, (video_id, current_review_job.get(), platform)).fetchone()
         if not ready:
             return False
         cursor = conn.execute(
@@ -255,8 +259,8 @@ def delivery_block_reason(video_id, platform):
                     f"{paused['reason']} Check the platform, then press Resume posting on the Health page")
         if video["status"] != "approved":
             return f"the video is '{video['status']}', not approved"
-        if conn.execute("SELECT 1 FROM jobs WHERE video_id=? AND status IN ('queued', 'running')",
-                        (video_id,)).fetchone():
+        if conn.execute("SELECT 1 FROM jobs WHERE video_id=? AND status IN ('queued', 'running') AND id<>?",
+                        (video_id, current_review_job.get())).fetchone():
             return "another job is still working on this video; try again when it finishes"
         clip = conn.execute("SELECT * FROM clips WHERE video_id=?", (video_id,)).fetchone()
         if clip:
@@ -565,6 +569,8 @@ def mark_posted_if_complete(video_id, platforms):
         if platform not in successful:
             return False
     mark_posted(video_id)
+    from src.dashboard.review_post import finish_review
+    finish_review(video_id)
     return True
 
 

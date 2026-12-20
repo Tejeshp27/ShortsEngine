@@ -450,8 +450,7 @@ def logout(request: Request, form_token: str = Form(default="")):
 def dashboard_home(request: Request):
     """Show the overview page for all channels together.
 
-    The page shows totals for every channel, follower and view history
-    charts, and the four most recent background jobs.
+    The page shows pending clips, active recordings and recent background jobs.
 
     Inputs:
         request: the incoming browser request.
@@ -461,12 +460,10 @@ def dashboard_home(request: Request):
     """
     # Imported here because data.py and jobs.py import from this file's
     # neighbours; importing them at the top would create an import loop.
-    from src.dashboard.data import history_chart, overview
+    from src.dashboard.data import studio_overview
     from src.dashboard.jobs import recent_jobs, recover_stale_jobs
     recover_stale_jobs()
-    context = overview()
-    context["followers_chart"] = history_chart("followers")
-    context["views_chart"] = history_chart("views")
+    context = studio_overview()
     context["jobs"] = recent_jobs(4)
     return render_page(request, "home.html", context)
 
@@ -486,19 +483,28 @@ def channels_page(request: Request):
 
 
 @router.get("/videos")
-def videos_page(request: Request, status: str = "drafted"):
+def videos_page(request: Request, status: str = "drafted", channel: str = ""):
     """Show the review queue: every video that has one chosen status.
 
     Inputs:
         request: the incoming browser request.
+        channel: optional channel key from the recording screen.
         status: which videos to list, taken from the address bar, for
             example /videos?status=approved. Defaults to "drafted".
 
     Returns:
         The rendered review queue page.
     """
+    from src.dashboard.review_post import post_options
+    videos = get_videos_by_status(status, channel)
+    options = {}
+    if status == "drafted":
+        for video in videos:
+            options[video["id"]] = post_options(video)
     return render_page(request, "videos.html", {
-        "videos": get_videos_by_status(status),
+        "post_options": options,
+        "videos": videos,
+        "channel": channel,
         "status": status,
         "statuses": VIDEO_STATUSES,
     })
@@ -789,6 +795,7 @@ def video_detail(request: Request, video_id: int):
         template = "clip_detail.html"
         extras = clip_page_values(request, video, clip, clip_decision)
 
+    from src.dashboard.review_post import post_options
     return render_page(request, template, dict({
         "video": video,
         "source_url": safe_web_link(video["story_url"]),
@@ -800,6 +807,7 @@ def video_detail(request: Request, video_id: int):
         "deliveries": deliveries,
         "submission_id": secrets.token_urlsafe(24),
         "destinations": clip_posting_destinations(video),
+        "review_post": post_options(video) if video["status"] == "drafted" else None,
         "clip": clip,
         "clip_metadata": json.loads(clip.get("metadata_json", "{}") or "{}") if clip else {},
         "clip_quality": json.loads(clip.get("quality_json", "{}") or "{}") if clip else {},
@@ -1005,7 +1013,12 @@ def analytics_page(request: Request, channel: str = None):
             "date": (item["created_at"] or "")[:10],
         })
 
-    return render_page(request, "analytics.html", {"rows": rows, "posting_times": posting_times})
+    from src.dashboard.data import history_chart
+    return render_page(request, "analytics.html", {
+        "rows": rows, "posting_times": posting_times,
+        "followers_chart": history_chart("followers", channel),
+        "views_chart": history_chart("views", channel),
+    })
 
 
 def posting_time_reports(channel=None):
@@ -1065,6 +1078,8 @@ def create_app():
         )
 
     create_tables()
+    from src.analytics.collector import _ensure_metrics_table
+    _ensure_metrics_table()
     settings = load_login_settings()
 
     # The automatic API documentation pages are switched off: this is a

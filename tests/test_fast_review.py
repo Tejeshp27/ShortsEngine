@@ -46,7 +46,7 @@ def test_page_shows_the_waiting_clip_with_one_tap_reasons(clip_portal):
     # The same reasons as the normal review page (config/review_reasons.yaml), each one a button.
     codes = re.findall(r'data-reason="([a-z_]+)"', page)
     assert codes == [reason["code"] for reason in reviews.load_reason_config()["reasons"]]
-    assert "Boring" in page and "data-approve" in page and "playsinline" in page
+    assert "Boring" in page and "data-post-clip" in page and "playsinline" in page
     assert 'name="viewport"' in page and "/static/review.js" in page and "/static/review.css" in page
 
 
@@ -122,7 +122,8 @@ def test_the_judges_score_is_never_sent_to_the_page(clip_portal):
     page = client.get("/review").text
     assert "0.9137" not in page and "JUDGE-SECRET-EXPLANATION" not in page and "probability" not in page
     assert set(page_items(page)[0]) == {"id", "title", "hook", "streamer", "seconds", "video_url", "warnings",
-                                        "edit_url"}
+                                        "edit_url", "post"}
+    assert set(page_items(page)[0]["post"]) == {"targets", "revision", "submission_id"}
 
 
 def test_page_is_private_and_linked_from_the_queue(clip_portal):
@@ -166,3 +167,91 @@ def test_the_page_offers_playback_speed_and_jumps(clip_portal):
     assert "<kbd>F</kbd> speed" in page and "<kbd>J</kbd> / <kbd>L</kbd>" in page
     script = client.get("/static/review.js").text
     assert "defaultPlaybackRate" in script and "key === 'f'" in script and "jump(5)" in script
+
+
+def test_post_records_acceptance_only_after_delivery(clip_portal, monkeypatch):
+    """Posting needs confirmation and successful delivery, and edits still teach the next cut."""
+    from src.dashboard import jobs, worker
+    from src.publishing import scheduler
+    client, root, video_id = clip_portal
+    give_video_file(root, video_id)
+    reviews.record_edit(video_id, "title", "Before", "After")
+    item = page_items(client.get("/review").text)[0]
+    form = dict(item["post"], form_token=token(client), notes="Good ending")
+    url = f"/review/{video_id}/post"
+    assert client.post(url, data=form).status_code == 400
+    form["confirmed"] = "true"
+    response = client.post(url, data=form, follow_redirects=False)
+    assert response.status_code == 303, response.text
+    job_id = response.headers["location"].split("/")[-1]
+    assert not reviews.latest_decision_for(video_id)
+    assert client.post(url, data=form).status_code == 400
+    assert worker.claim_job(job_id)
+    monkeypatch.setattr(scheduler, "get_credentials", lambda *args: {})
+    monkeypatch.setattr(scheduler, "send_to_platform", lambda *args: {"public": False, "id": "inbox"})
+    worker.publish_saved_video(jobs.job_record(job_id))
+    assert reviews.latest_decision_for(video_id)["decision"] == "approved_with_edits"
+    assert execute("SELECT status FROM videos WHERE id=?", (video_id,))[0]["status"] == "posted"
+
+
+def test_review_post_refuses_stale_and_failed_uploads(clip_portal, monkeypatch):
+    """A stale page cannot send an edited clip and a blocked upload stays in review."""
+    import pytest
+    from src.dashboard import jobs, worker
+    from src.publishing import scheduler
+
+    client, root, video_id = clip_portal
+    give_video_file(root, video_id)
+    form = dict(page_items(client.get("/review").text)[0]["post"], form_token=token(client), confirmed=True)
+    url = f"/review/{video_id}/post"
+    execute("UPDATE videos SET story_title='Changed' WHERE id=?", (video_id,))
+    assert client.post(url, data=form).status_code == 400
+    form.update(page_items(client.get("/review").text)[0]["post"])
+    response = client.post(url, data=form, follow_redirects=False)
+    job_id = response.headers["location"].split("/")[-1]
+    assert worker.claim_job(job_id)
+    monkeypatch.setattr(scheduler, "publish_video_now", lambda *args: (["Blocked"], False))
+    with pytest.raises(RuntimeError, match="Blocked"):
+        worker.publish_saved_video(jobs.job_record(job_id))
+    assert not reviews.latest_decision_for(video_id)
+    assert execute("SELECT status FROM videos WHERE id=?", (video_id,))[0]["status"] == "drafted"
+
+
+def test_partial_review_post_learns_only_once_after_retry(clip_portal, monkeypatch):
+    """A second destination can finish later without repeating an earlier delivery."""
+    import pytest
+    from src.dashboard import jobs, worker
+    from src.publishing import scheduler
+    from src.publishing.errors import NothingPublishedError
+    client, root, video_id = clip_portal
+    give_video_file(root, video_id)
+    form = dict(page_items(client.get("/review").text)[0]["post"], form_token=token(client), confirmed=True)
+    result = client.post(f"/review/{video_id}/post", data=form, follow_redirects=False)
+    job_id = result.headers["location"].split("/")[-1]
+    assert worker.claim_job(job_id)
+    job = jobs.job_record(job_id)
+    attempts = []
+
+    def fake_send(platform, video, config, credentials):
+        """Refuse the first YouTube attempt before upload and return a fake ID otherwise."""
+        attempts.append(platform)
+        if platform == "youtube" and attempts.count(platform) == 1:
+            raise NothingPublishedError("Unavailable")
+        return {"public": False, "id": "fake"}
+
+    monkeypatch.setattr(scheduler, "get_credentials", lambda *args: {})
+    monkeypatch.setattr(scheduler, "send_to_platform", fake_send)
+    monkeypatch.setattr(scheduler, "video_platforms", lambda *args: ["tiktok", "youtube"])
+    from src.dashboard.review_post import post_options
+    from src.storage.queries import get_video_by_id
+    job["payload"]["revision"] = post_options(get_video_by_id(video_id))["revision"]
+    with pytest.raises(RuntimeError, match="Unavailable"):
+        worker.publish_saved_video(job)
+    assert not reviews.latest_decision_for(video_id)
+    jobs.update_job(job_id, "Failed", 100, status="failed")
+    retry = {"channel": job["channel"], "dry_run": False,
+             "payload": {"video_id": video_id, "config": job["payload"]["config"]}}
+    worker.publish_saved_video(retry)
+    assert attempts == ["tiktok", "youtube", "youtube"]
+    assert reviews.latest_decision_for(video_id)["decision"] == "approved"
+    assert len(execute("SELECT * FROM review_decisions WHERE video_id=?", (video_id,))) == 1

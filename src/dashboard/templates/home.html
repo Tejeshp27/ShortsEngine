@@ -1,54 +1,59 @@
-{# Overview: real totals and historical snapshots across all channels. #}
-{% extends 'base.html' %}{% import 'components.html' as ui %}
+{# Operational overview. All recording and queue information comes from the local database. #}
+{% extends 'base.html' %}
 {% block title %}Overview{% endblock %}
 {% block content %}
-<div class="studio-banner">
-  <div class="studio-copy">
-    <div class="eyebrow">Overview &nbsp; / &nbsp; Review queue</div>
-    <h1>{{ totals.drafted }} clip{{ '' if totals.drafted == 1 else 's' }} waiting</h1>
-    <p>{% if totals.drafted %}Pick the best moments. Your approved edits guide the next cuts.{% else %}New clips will appear here for your approval.{% endif %}</p>
-    <div class="heading-actions">
-      {% if totals.drafted %}<a class="btn btn-primary" href="/review">Start reviewing →</a><a class="btn" href="/videos">View queue</a>
-      {% else %}<a class="btn btn-primary" href="/clips">Manage recordings →</a><a class="btn" href="/library">Open library</a>{% endif %}
-    </div>
+{% set waiting = counts.get('drafted', 0) %}
+<div class="overview-title">
+  <h1>Overview</h1>
+  <a class="btn btn-primary" href="{{ '/review' if waiting else recordings_url }}">{{ 'Start reviewing' if waiting else 'Manage recordings' }} →</a>
+</div>
+<nav class="status-strip" aria-label="Clip status">
+  {% for label, value, url in [
+    ('Recording',sessions|length,'#live-sessions'),
+    ('In review',waiting,'/videos'),
+    ('Rejected',counts.get('failed',0),'/videos?status=failed'),
+    ('Posted',counts.get('posted',0),'/videos?status=posted')] %}
+    <a href="{{ url }}"><span>{{ label }} <span aria-hidden="true">↗</span></span><b>{{ value }}</b></a>
+  {% endfor %}
+</nav>
+<div class="studio-layout">
+  <div>
+    <section class="work-list">
+      <header><h2>Review queue</h2><a href="/videos">View all →</a></header>
+      {% for draft in drafts %}
+      <a class="work-row" href="/video/{{ draft.id }}">
+        <span class="clip-index">▶</span>
+        <span><b>{{ draft.story_title }}</b><small>{{ draft.streamer or draft.channel }}{% if draft.duration %} · {{ draft.duration|round|int }}s{% endif %}</small></span>
+        <span>Review ›</span>
+      </a>
+      {% else %}
+      <div class="queue-empty">
+        <b>Nothing to review yet</b>
+        <p>{% if sessions %}{{ sessions|length }} stream{{ 's' if sessions|length != 1 }} recording now. {% if chunk_minutes %}Clips are picked from each {{ chunk_minutes }}-minute segment once it finishes.{% else %}New clips appear here after processing.{% endif %}{% else %}New clips appear here after a recording is processed.{% endif %}</p>
+        <a href="{{ recordings_url }}#recordings">Check recordings →</a>
+      </div>
+      {% endfor %}
+    </section>
+    <section class="work-list">
+      <header><h2>Recent activity</h2><a href="/jobs">All activity →</a></header>
+      {% for job in jobs %}
+      <a class="work-row" href="/jobs/{{ job.id }}">
+        <span class="job-state {{ job.status }}" aria-hidden="true">{{ '✓' if job.status == 'succeeded' else '!' if job.status == 'failed' else '•' }}</span>
+        <span><b>{{ job.kind|replace('_',' ')|capitalize }}</b><small>{{ job.stage }} · <time datetime="{{ job.created_at }}">{{ job.created_at[:16] }}</time></small></span>
+        <span class="badge badge-{{ job.status }}">{{ job.status }}</span>
+      </a>
+      {% else %}<p class="quiet">No activity yet</p>{% endfor %}
+    </section>
   </div>
-  <svg class="waveform" aria-hidden="true" viewBox="0 0 380 180">
-    {% for height in [10,20,16,34,44,22,14,30,76,42,54,18,28,60,100,126,88,36,60,110,50,28,30,18,40,66,84,34,22,56,112,142,90,76,38,60,24,34,16,10,24,14,8] %}
-    <rect x="{{ 8 + loop.index0 * 8.5 }}" y="{{ 90 - height/2 }}" width="5" height="{{ height }}" rx="2.5" fill="{{ '#b6ff74' if 12 <= loop.index0 <= 31 else '#44655e' }}"/>
-    {% endfor %}
-    <path d="M105 16v148m174-148v148M105 16h174M105 164h174" fill="none" stroke="#b6ff74"/>
-    <path d="M101 11h8v10h-8zM275 159h8v10h-8z" fill="#b6ff74"/>
-  </svg>
+  <section class="work-list" id="live-sessions">
+    <header><h2>Recordings</h2><a href="{{ recordings_url }}">Manage →</a></header>
+    {% for session in sessions %}
+    <a class="work-row" href="/clips/{{ session.channel }}#streamer-{{ session.platform }}-{{ session.streamer|lower }}">
+      <span class="initial">{{ session.streamer[:2]|upper }}</span>
+      <span><b>{{ session.streamer }}</b><small>{{ session.platform|title }}</small></span>
+      <span class="elapsed" data-start="{{ session.started_at }}">Recording</span>
+    </a>
+    {% else %}<p class="quiet">No active recordings</p>{% endfor %}
+  </section>
 </div>
-<div class="section-heading"><h2>Performance</h2><a href="/analytics">Analytics →</a></div>
-{{ ui.totals(totals) }}
-<p class="note">Audience totals cover connected accounts and posts with collected data. A dash means no data has been collected. Inbox deliveries are not counted as public posts.</p>
-<div class="split">{{ ui.chart('Followers · last 30 days', followers_chart, 'Connect an account to begin tracking growth.') }}{{ ui.chart('Views · last 30 days', views_chart, 'Record public post IDs and collect their statistics.') }}</div>
-<div class="section-heading">
-<h2>Your channels</h2>
-<a href="/channels">Manage channels →</a>
-</div>
-<div class="channel-grid">{% for channel in channel_cards %}{{ ui.channel_card(channel) }}{% else %}<div class="panel empty">Add a channel YAML file to get started.</div>{% endfor %}</div>
-<div class="section-heading">
-<h2>Recent content</h2>
-<a href="/library">Open library →</a>
-</div>{{ ui.video_table(recent_videos) }}
-{% if jobs %}<div class="section-heading">
-<h2>Recent activity</h2>
-<a href="/jobs">All activity →</a>
-</div>
-<div class="table-wrap">
-<table>
-<tbody>{% for job in jobs %}<tr>
-<td>
-<a href="/jobs/{{ job.id }}">{{ job.kind|capitalize }} · {{ job.channel }}</a>
-</td>
-<td>{{ job.stage }}</td>
-<td>
-<span class="badge badge-{{ job.status }}">{{ job.status }}</span>
-</td>
-</tr>{% endfor %}</tbody>
-</table>
-</div>{% endif %}
-<p class="footer-note">Recorded spending includes estimates. Earlier charges and failed runs may need to be entered on the Money page.</p>
 {% endblock %}

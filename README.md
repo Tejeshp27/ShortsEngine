@@ -74,7 +74,7 @@ recordings and draft production pause. Existing recordings can finish. Review
 drafts to get below the limit. Automation must also be enabled to resume.
 
 Save a re-cut, title, hook or post caption in the dashboard. ShortsEngine keeps
-the before and after values. Approve the result to teach the editor. The next
+the before and after values. Post the result to teach the editor. The next
 AI selection uses examples from the streamer's latest 20 edited approvals.
 Three overlapping timing edits are enough for a median timing suggestion.
 Choosing a different segment is counted separately. These are prompt examples,
@@ -220,8 +220,7 @@ limit, and moving an inbox to another creator reports any attribution conflicts.
 
 New channels default to review and publishing dry runs, and the configured clips
 channel keeps both: every clip waits for the owner's approval and scheduled
-publishing is a dry run ("Post now" on an approved clip is the only way one is
-sent). The channel has its own YouTube and TikTok connections; YouTube uploads
+publishing is a dry run. Manual Post actions send real uploads. The channel has its own YouTube and TikTok connections; YouTube uploads
 use the `youtube.privacy` setting (public on this channel).
 TikTok uses the authorized inbox/manual workflow: current Direct Post guidelines
 restrict private upload utilities and cross-platform copying, so this app does not
@@ -309,7 +308,7 @@ part, an AI second opinion for hate speech, is off by default).
   the owner's past decisions; the judge is scored on it (agreement and precision)
   and the command exits with code 1 when agreement is lower than the last saved result.
 - **Fast review page** (`/review`). One clip at a time, built for a phone: swipe
-  right or tap to approve, swipe left for the reject reasons, one tap per reason,
+  right or tap Post to confirm destinations, swipe left for the reject reasons, one tap per reason,
   keyboard shortcuts on a desktop. It saves through the same function as the normal
   clip page, so every review rule holds.
 - **Health page** (`/health`) and a banner on every page: supervisor heartbeat, disk,
@@ -389,7 +388,7 @@ a review queue, stream monitoring, payouts and spending.
   records are flagged. Videos and thumbnails require login.
 
 [Full control-center setup, spending rules, account requirements and architecture](docs/control-center.md).
-No hosting was enabled. The only browser job that posts is **Post now** on an approved video.
+No hosting was enabled. Only a confirmed manual Post or Post now action sends an upload from the dashboard.
 
 **The dashboard is private by default.** A single check runs before every request, and
 anything other than the login page and public static assets is refused unless the browser is
@@ -504,3 +503,13 @@ The one-time offline reset in `src/storage/reset.py` is specific to the
 December 2026 database. Its recovery journal, original SQLite snapshot and
 post identifiers are private files under `backups/restart-v2/`. The snapshot
 does not contain media. After purge, the old videos cannot be restored from it.
+
+
+Overview shows the review queue, recording sessions and recent activity. Trends
+live in Analytics. From a draft choose **Reject** with a reason or **Post** and
+confirm the destinations. Uploads use the saved version of the clip. TikTok
+delivery goes to your inbox, where you still publish it in TikTok. Acceptance
+is saved after every selected destination succeeds. A blocked send stays in
+review if nothing was delivered. For partial or uncertain uploads, check the
+job and the clip's delivery history before retrying. Edited posts count toward
+acceptance and are tracked separately for the no-edit rate.

@@ -3,11 +3,12 @@
 {% block title %}Review Queue{% endblock %}
 {% block content %}
 <h1>Review Queue</h1>
+{% if channel %}<p>Channel · {{ channel }} &nbsp; <a href="/videos?status={{ status|urlencode }}">Show all channels</a></p>{% endif %}
 {# The fast review page: one clip at a time, swipe or one tap per decision (works on a phone). #}
-{% if status == 'drafted' and videos %}<p><a class="btn btn-primary" href="/review">Fast review: one clip at a time</a> <span class="note">Swipe or tap on a phone, keys on a desktop. About 10 seconds per clip.</span></p>{% endif %}
+{% if status == 'drafted' and videos %}<p><a class="btn btn-primary" href="/review{% if channel %}?channel={{ channel|urlencode }}{% endif %}">Fast review: one clip at a time</a> <span class="note">Swipe or tap on a phone, keys on a desktop. About 10 seconds per clip.</span></p>{% endif %}
 <p class="filters">
   {% for name in statuses %}
-  <a href="/videos?status={{ name }}" {% if status == name %}aria-current="page"{% endif %}>{{ name }}</a>
+  <a href="/videos?status={{ name }}{% if channel %}&amp;channel={{ channel|urlencode }}{% endif %}" {% if status == name %}aria-current="page"{% endif %}>{{ {"drafted":"In review","approved":"Pending delivery","posted":"Posted","failed":"Rejected"}.get(name, name) }}</a>
   {% endfor %}
 </p>
 <div class="table-wrap">
@@ -34,10 +35,15 @@
       <td>${{ "%.4f"|format(video.total_cost_usd) }}</td>
       <td>
         {% if video.status == "drafted" %}
-        <form class="inline" method="post" action="/video/{{ video.id }}/approve">
+        {% set option = post_options.get(video.id) %}
+        {% if option %}
+        <form class="inline" method="post" action="/review/{{ video.id }}/post">
           <input type="hidden" name="form_token" value="{{ form_token }}">
-          <button class="btn btn-green" type="submit">Approve</button>
+          <input type="hidden" name="revision" value="{{ option.revision }}">
+          <input type="hidden" name="submission_id" value="{{ option.submission_id }}">
+          <button class="btn btn-primary" name="confirmed" value="true" data-post-targets="{{ option.targets }}">Post</button>
         </form>
+        {% else %}<a class="btn" href="/video/{{ video.id }}">Check clip</a>{% endif %}
         <a class="btn btn-red" href="/video/{{ video.id }}#review">Reject…</a>
         {% endif %}
       </td>

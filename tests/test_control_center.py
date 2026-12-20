@@ -119,7 +119,7 @@ def test_pages_render_without_accounts_or_metrics(portal):
         assert response.status_code == 200, (path, response.text)
         assert response.headers["cache-control"] == "no-store"
     assert data.overview()["totals"]["followers"] is None
-    assert "No history yet" in client.get("/").text
+    assert "No history yet" in client.get("/analytics").text
 
 
 def test_every_new_mutation_checks_csrf(portal):
@@ -707,9 +707,20 @@ def test_studio_navigation_and_empty_queue(portal):
     """Overview links to recording setup when empty and to review once a draft exists."""
     client, root = portal
     html = client.get("/").text
-    assert "0 clips waiting" in html and "Manage recordings" in html
+    assert "Nothing to review yet" in html and "Manage recordings" in html
     assert 'aria-controls="navigation"' in html and 'id="navigation"' in html
     assert client.get("/static/mark.svg").status_code == 200
     draft(root)
     html = client.get("/").text
-    assert "1 clip waiting" in html and "Start reviewing" in html
+    assert "Library opens" in html and "Start reviewing" in html
+
+
+def test_review_queue_keeps_selected_channel(portal):
+    """The recordings shortcut and status tabs must respect the channel in the URL."""
+    client, root = portal
+    draft(root, "variety", "First streamer")
+    draft(root, "weekly", "Second streamer")
+    page = client.get("/videos?channel=variety").text
+    assert "First streamer" in page and "Second streamer" not in page
+    assert "status=posted&amp;channel=variety" in page
+    assert "/review?channel=variety" in page

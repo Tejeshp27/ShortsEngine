@@ -2,7 +2,13 @@
 {% extends "base.html" %}
 {% block title %}Analytics{% endblock %}
 {% block content %}
+{% import 'components.html' as ui %}
 <h1>Analytics</h1>
+<div class="split">
+  {{ ui.chart('Followers · last 30 days', followers_chart, 'Connect an account to track growth.') }}
+  {{ ui.chart('Views · last 30 days', views_chart, 'Collect statistics for published clips to see views.') }}
+</div>
+<div class="section-heading"><h2>Posted clips</h2></div>
 <div class="table-wrap">
 <table>
   <thead>

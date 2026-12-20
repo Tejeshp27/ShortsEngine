@@ -75,7 +75,8 @@ def review_item(video, clip):
         if text.startswith("Needs review: "):
             # Shown under the video so a flagged clip is never approved by reflex.
             warnings.append(text[len("Needs review: "):])
-    return {"id": video["id"], "title": video["story_title"], "hook": on_screen_text(clip),
+    from src.dashboard.review_post import post_options
+    return {"post": post_options(video), "id": video["id"], "title": video["story_title"], "hook": on_screen_text(clip),
             "streamer": clip.get("streamer", ""),
             "seconds": (decision.get("edit") or {}).get("final_seconds"),
             # quote() keeps spaces and odd characters in file names from breaking the link.
@@ -214,3 +215,25 @@ def fast_decide(request: Request, video_id: int, decision: str = Form(...), note
     # An approval after an in-app edit is saved as "approved with edits"; tell the page what was saved.
     saved = latest_decision_for(video_id)
     return {"ok": True, "decision": saved["decision"] if saved else decision}
+
+
+@router.post("/review/{video_id}/post")
+def post_review(request: Request, video_id: int, revision: str = Form(...), submission_id: str = Form(...),
+                confirmed: bool = Form(False), notes: str = Form(""), edit_kinds: list[str] = Form(default=[]),
+                form_token: str = Form("")):
+    """Queue the explicitly confirmed saved draft and redirect to its delivery progress."""
+    from src.clips.reviews import check_decision
+    from src.dashboard.app import ensure_review_available, require_form_token
+    from src.dashboard.review_post import require_current
+    from src.dashboard.routes import queue
+    from src.storage.queries import get_video_by_id
+
+    require_form_token(request, form_token)
+    if not confirmed:
+        raise ValueError("Confirm the post and its destinations first.")
+    video = get_video_by_id(video_id)
+    require_current(video, revision)
+    ensure_review_available(video_id)
+    check_decision("approved_with_edits", [], edit_kinds)
+    payload = {"video_id": video_id, "revision": revision, "notes": notes[:2000], "edit_kinds": edit_kinds}
+    return queue(video["channel"], "publish", payload, False, submission_id)

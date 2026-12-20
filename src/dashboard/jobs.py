@@ -424,6 +424,23 @@ def check_daily_budget(connection, active_jobs, budget, settings):
                          "Use a dry run or adjust config/dashboard.yaml.")
 
 
+def check_unpublished_video(connection, channel, video_id):
+    """Under the job lock, refuse an unrelated clip, active job or prior upload."""
+    video = connection.execute(
+        "SELECT * FROM videos WHERE id = ? AND channel = ?", (video_id, channel)
+    ).fetchone()
+    if not video or video["status"] == "posted":
+        raise ValueError("Choose a draft or approved video from this channel.")
+
+    if connection.execute("SELECT 1 FROM jobs WHERE video_id=? AND status IN ('queued','running')", (video_id,)).fetchone():
+        raise ValueError("Wait for this clip's active job before changing or posting it.")
+    delivery = connection.execute("SELECT 1 FROM publishing_deliveries WHERE video_id = ?", (video_id,)).fetchone()
+    public_post = connection.execute("SELECT 1 FROM platform_posts WHERE video_id = ?", (video_id,)).fetchone()
+    if delivery or public_post:
+        raise ValueError("This video has publishing history. Create a new draft rather than replacing it.")
+    return video
+
+
 def prepare_video_for_render(connection, channel, video_id):
     """
     Take a video back to "drafted" before it is re-rendered.
@@ -440,17 +457,7 @@ def prepare_video_for_render(connection, channel, video_id):
         ValueError: If the video is not from this channel or has already
                     been sent to a platform.
     """
-    video = connection.execute(
-        "SELECT * FROM videos WHERE id = ? AND channel = ?", (video_id, channel)
-    ).fetchone()
-    if not video or video["status"] == "posted":
-        raise ValueError("Choose a draft or approved video from this channel.")
-
-    delivery = connection.execute("SELECT 1 FROM publishing_deliveries WHERE video_id = ?", (video_id,)).fetchone()
-    public_post = connection.execute("SELECT 1 FROM platform_posts WHERE video_id = ?", (video_id,)).fetchone()
-    if delivery or public_post:
-        raise ValueError("This video has publishing history. Create a new draft rather than replacing it.")
-
+    check_unpublished_video(connection, channel, video_id)
     connection.execute("UPDATE videos SET status = 'drafted', approved_at = NULL WHERE id = ?", (video_id,))
 
 
@@ -510,6 +517,11 @@ def enqueue_job(channel, kind, payload, dry_run, submission_id):
         check_daily_budget(connection, active_jobs, budget, settings)
 
         video_id = None
+        if kind == "publish" and payload.get("revision") and not dry_run:
+            video_id = payload["video_id"]
+            video = check_unpublished_video(connection, channel, video_id)
+            if not video or video["status"] != "drafted":
+                raise ValueError("Only waiting drafts can be posted from review.")
         if kind == "clip_render":
             video_id = payload.get("video_id")
             if not dry_run:

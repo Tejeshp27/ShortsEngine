@@ -109,3 +109,33 @@ if (menuToggle) {
     }
   });
 }
+
+// Keep recording durations readable without sending a request every second.
+const recordingTimers = document.querySelectorAll('[data-start]');
+function showRecordingTime() {
+  // Display hours and minutes since the capture started, using the browser clock.
+  for (const timer of recordingTimers) {
+    const minutes = Math.max(0, Math.floor((Date.now() / 1000 - Number(timer.dataset.start)) / 60));
+    timer.textContent = minutes < 60 ? minutes + 'm' : Math.floor(minutes / 60) + 'h ' + (minutes % 60) + 'm';
+  }
+}
+if (recordingTimers.length) {
+  showRecordingTime();
+  setInterval(showRecordingTime, 30000);
+}
+for (const time of document.querySelectorAll('.work-row time')) {
+  const date = new Date(time.dateTime);
+  if (Number.isFinite(date.getTime())) {
+    time.textContent = date.toLocaleString(undefined, {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
+  }
+}
+
+// Confirm the exact saved destinations before a queue or detail action sends a clip.
+for (const button of document.querySelectorAll('[data-post-targets]')) {
+  button.addEventListener('click', event => {
+    if (!window.confirm('Post the saved clip to ' + button.dataset.postTargets +
+        '? It may go public immediately. TikTok requires posting from the inbox.')) {
+      event.preventDefault();
+    }
+  });
+}

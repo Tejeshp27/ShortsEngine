@@ -128,6 +128,10 @@ def publish_saved_video(job):
         platforms = ", ".join(destinations)
         return {"video_id": video_id, "message": f"Dry run: would post to {platforms}. Nothing was sent."}
 
+    if job["payload"].get("revision"):
+        from src.dashboard.review_post import publish_review
+        return publish_review(job)
+
     messages, fully_posted = publish_video_now(job["channel"], config, video_id)
     summary = " ".join(messages)
     if not fully_posted:

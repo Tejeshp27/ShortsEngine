@@ -6,7 +6,7 @@
 // clip needs no page load: this file swaps the video and the title, and
 // sends each decision to the server in the background.
 //
-//   approve:  the Approve button, swipe right, or the A / → key
+//   post: open confirmation with Post, swipe right, or P / →
 //   reject:   one tap on a reason (or its number key); swipe left or R
 //             only brings the reasons forward, because a rejection
 //             always needs a reason
@@ -54,7 +54,7 @@ if (review && reviewData) {
   let busy = false;           // true while a decision is being saved
   let shownAt = Date.now();   // when the current clip appeared (for the pace)
   const startedAt = Date.now();
-  const saved = {};           // clip id → 'approved' | 'approved_with_edits' | 'rejected'
+  const saved = {};           // Rejections saved in this session.
   const secondsPerClip = [];  // how long each decision took
   let toastTimer = null;
 
@@ -153,6 +153,7 @@ if (review && reviewData) {
     }
 
     editLink.href = item.edit_url;
+    review.querySelector('[data-post-clip]').disabled = !item.post;
     backButton.disabled = index === 0;
     noteBox.value = '';
     clearReasons();
@@ -168,15 +169,10 @@ if (review && reviewData) {
     video.pause();
     video.removeAttribute('src');
     for (const part of review.querySelectorAll('.fr-card, .fr-info, .fr-actions')) part.hidden = true;
-    let approved = 0;
-    let rejected = 0;
-    for (const id of Object.keys(saved)) {
-      if (saved[id] === 'rejected') rejected += 1;
-      else approved += 1;
-    }
-    const skipped = items.length - approved - rejected;
+    const rejected = Object.keys(saved).length;
+    const skipped = items.length - rejected;
     const minutes = Math.max(1, Math.round((Date.now() - startedAt) / 60000));
-    let text = `You approved ${approved} and rejected ${rejected} in about ${minutes} minute${minutes === 1 ? '' : 's'}`;
+    let text = `You rejected ${rejected} in about ${minutes} minute${minutes === 1 ? '' : 's'}`;
     if (secondsPerClip.length) text += ` (average ${averageSeconds()} s per clip)`;
     text += '.';
     if (skipped > 0) text += ` ${skipped} skipped clip${skipped === 1 ? ' is' : 's are'} still waiting.`;
@@ -190,6 +186,32 @@ if (review && reviewData) {
     let total = 0;
     for (const seconds of secondsPerClip) total += seconds;
     return Math.round(total / secondsPerClip.length);
+  }
+
+  function postClip() {
+    // Right swipes and keyboard shortcuts open the same confirmation as a click.
+    if (busy || index >= items.length) return;
+    const item = items[index];
+    if (!item.post) {
+      showToast('Check the clip file and posting destinations first.', true);
+      return;
+    }
+    if (!window.confirm('Post this saved clip to ' + item.post.targets + '? It may go public immediately. TikTok requires posting from the inbox.')) return;
+    busy = true;
+    const form = document.createElement('form');
+    form.method = 'POST';
+    form.action = '/review/' + item.id + '/post';
+    const fields = {form_token: formToken, confirmed: 'true', notes: noteBox.value.trim(),
+                    submission_id: item.post.submission_id, revision: item.post.revision};
+    for (const [name, value] of Object.entries(fields)) {
+      const input = document.createElement('input');
+      input.type = 'hidden';
+      input.name = name;
+      input.value = value;
+      form.append(input);
+    }
+    document.body.append(form);
+    form.submit();
   }
 
   async function decide(decision, reasons) {
@@ -267,7 +289,7 @@ if (review && reviewData) {
   }
 
   // --- Buttons ---------------------------------------------------
-  review.querySelector('[data-approve]').addEventListener('click', () => decide('approved', []));
+  review.querySelector('[data-post-clip]').addEventListener('click', () => postClip());
   for (const button of reasonButtons) button.addEventListener('click', () => chooseReason(button));
   rejectSeveral.addEventListener('click', () => decide('rejected', pressedReasons()));
   severalBox.addEventListener('change', clearReasons);
@@ -328,20 +350,20 @@ if (review && reviewData) {
     const moveY = event.changedTouches[0].clientY - touchStartY;
     resetCard();
     if (Math.abs(moveX) < SWIPE_DISTANCE || Math.abs(moveY) > Math.abs(moveX)) return;
-    if (moveX > 0) decide('approved', []);
+    if (moveX > 0) postClip();
     else bringReasonsForward();
   });
   card.addEventListener('touchcancel', () => { swiping = false; resetCard(); });
 
   // --- Keyboard (desktop) ----------------------------------------
   document.addEventListener('keydown', (event) => {
-    // Typing a note must not approve or reject anything.
+    // Typing a note must not post or reject anything.
     const typing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target.tagName) && event.target.type !== 'checkbox';
     if (typing || event.metaKey || event.ctrlKey || event.altKey) return;
     const key = event.key.toLowerCase();
     const reasonNumber = REASON_KEYS.indexOf(event.key);
-    if (key === 'a' || event.key === 'ArrowRight') {
-      decide('approved', []);
+    if (key === 'p' || event.key === 'ArrowRight') {
+      postClip();
     } else if (key === 'r' || event.key === 'ArrowLeft') {
       bringReasonsForward();
     } else if (reasonNumber !== -1 && reasonNumber < reasonButtons.length) {

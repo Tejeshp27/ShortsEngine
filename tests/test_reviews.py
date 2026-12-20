@@ -108,7 +108,7 @@ def test_review_page_saves_reasons_and_refuses_a_reasonless_reject(clip_portal):
     """The video page's form saves the decision; a reject with no reason changes nothing."""
     client, _, video_id = clip_portal
     page = client.get(f"/video/{video_id}").text
-    assert "Boring or weak moment" in page and "Approve with edits" in page
+    assert "Boring or weak moment" in page and "Tick any changes before posting" in page and "Approve with edits" not in page
     form = {"decision": "rejected", "notes": "", "form_token": token(client)}
     refused = client.post(f"/video/{video_id}/decide", data=form)
     assert "at least one reason" in refused.text
