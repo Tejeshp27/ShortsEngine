@@ -97,6 +97,9 @@ def run_pipeline(channel, config, llm, dry_run=False, recording=None):
     if dry_run:
         return {"message": "Dry run: would monitor sources, scan completed recordings, score and render drafts. "
                 "No network calls, model downloads, paid calls, ingestion or publishing performed."}
+    from src.clips.capacity import queue_full
+    if queue_full(channel, settings):
+        return {"video_ids": [], "message": "Review queue full. Review drafts to resume."}
     if recording:
         import_recording(channel, config, recording["path"], recording["streamer"],
                          recording["platform"], recording.get("confirmed", False))
@@ -115,13 +118,16 @@ def run_pipeline(channel, config, llm, dry_run=False, recording=None):
                 "stored_sources":library["stored_count"], "listed_sources":library["listed_count"],
                 "message":"Acquisition-only inbox cycle complete. Monitoring and authorized imports ran; "
                           "metadata discovery runs separately. Transcription, editing and publishing are paused."}
-    process_recordings(channel, config, llm)
+    ready = clips_with_status(channel, "picked")
+    if not any(clip["render_attempts"] < settings.automation.max_attempts and
+               clip["render_retry_at"] <= time.time() for clip in ready):
+        process_recordings(channel, config, llm)
     waiting = clips_with_status(channel, "picked") + clips_with_status(channel, "downloaded")
     made = []
     maximum = settings.analysis.max_clips_per_recording * settings.automation.max_recordings_per_run
     attempted = 0
     for clip in waiting:
-        if attempted >= maximum:
+        if attempted >= maximum or queue_full(channel, settings):
             break
         if clip["render_attempts"] >= settings.automation.max_attempts or clip["render_retry_at"] > time.time():
             continue
@@ -207,6 +213,9 @@ def queue_due_channels(only_channel=None):
             if config.get("type") != "clips" or not config.get("enabled", True):
                 continue
             settings = load_clip_settings(config)
+            from src.clips.capacity import queue_full
+            if queue_full(channel, settings):
+                continue
             started.extend(queue_due_discovery(channel, settings))
             connection = get_connection()
             try:

@@ -193,6 +193,16 @@ def record_edit(video_id, kind, before, after):
     return True
 
 
+def replaced_segment(edit):
+    """Return True when saved timing ranges have no shared footage."""
+    try:
+        start, end = map(float, edit["before"].split("-"))
+        new_start, new_end = map(float, edit["after"].split("-"))
+    except (ValueError, AttributeError, KeyError):
+        return False
+    return new_start >= end or new_end <= start
+
+
 def trim_shift(edit):
     """
     Read how far a trim edit moved the start and end, in seconds.
@@ -203,6 +213,8 @@ def trim_shift(edit):
     Returns:
         tuple or None: (start shift, end shift); None when the values cannot be read.
     """
+    if replaced_segment(edit):
+        return None
     try:
         before_start, before_end = edit["before"].split("-")
         after_start, after_end = edit["after"].split("-")
@@ -223,6 +235,8 @@ def describe_edit(edit, max_length=90):
         str: E.g. 'start 2.0 s later, end 3.5 s earlier' or 'title "old" → "new"'.
     """
     if edit["kind"] == "trim":
+        if replaced_segment(edit):
+            return "chose a different segment"
         shift = trim_shift(edit)
         if shift is None:
             return "timing"

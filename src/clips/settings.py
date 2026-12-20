@@ -346,6 +346,7 @@ class AutomationSettings(BaseModel):
     enabled: bool = False
     poll_seconds: int = Field(default=300, ge=30, le=86400)
     stable_file_seconds: int = Field(default=60, ge=5, le=3600)
+    max_waiting_drafts: int = Field(default=20, ge=1)
     max_recordings_per_run: int = Field(default=1, ge=1, le=20)
     max_attempts: int = Field(default=3, ge=1, le=10)
     retry_seconds: int = Field(default=300, ge=10, le=86400)
@@ -655,7 +656,7 @@ class ClipChannelSettings(BaseModel):
 
 def is_clips_channel(config):
     """
-    Check whether a channel cuts stream clips (instead of writing news scripts).
+    Check whether a channel cuts stream clips.
 
     Args:
         config (dict): The channel's YAML settings.

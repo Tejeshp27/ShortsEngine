@@ -239,7 +239,7 @@ def test_form_shows_the_real_text_and_accepts_hundredths_of_a_second(clip_portal
     assert 'name="start" type="number" step="any"' in page and 'name="end" type="number" step="any"' in page
 
 
-def test_changing_only_the_text_records_only_a_text_edit(clip_portal):
+def test_changing_only_the_text_records_only_a_text_edit(clip_portal, monkeypatch):
     """No timing edit is recorded when the times were left alone, and approving keeps the old and new text."""
     client, _, video_id = clip_portal
     give_on_screen_text(video_id, "Chat roasts Jason")
@@ -247,6 +247,14 @@ def test_changing_only_the_text_records_only_a_text_edit(clip_portal):
         "start": "5.04", "end": "35.27", "hook_title": "Jason gets cooked", "submission_id": "t1",
         "form_token": token(client)})
     assert response.status_code == 303
+    from unittest.mock import Mock
+    from src.clips import maker
+    from src.dashboard import worker
+    from tests.test_clips import channel_config
+    assert not reviews.pending_edits(video_id)
+    monkeypatch.setattr(maker, "rerender_clip", Mock())
+    monkeypatch.setattr(worker, "update_job", Mock())
+    worker.recut_clip(recut_job(video_id, channel_config(), "Jason gets cooked"))
     execute("UPDATE jobs SET status='succeeded'")
     client.post(f"/video/{video_id}/decide", follow_redirects=False, data={
         "decision": "approved", "notes": "better opener", "form_token": token(client)})
@@ -368,3 +376,30 @@ def test_clip_page_puts_the_decision_first_and_folds_the_rest(clip_portal):
     assert page.index("Change the video") < page.index("Notes and what was said") < page.index("Delete this video")
     assert "Public posts" not in page   # nothing to post until the clip is approved
     assert "data-reason-error" in page and "Recorded cost" not in page
+
+
+def test_streamer_preferences_exclude_segment_swaps_and_count_each_clip_once():
+    """Large jumps and other streamers must not skew typical timing."""
+    from src.clips.taste import edit_guidance
+    edits = [{"kind": "trim", "before": "1-20", "after": "2-20"},
+             {"kind": "trim", "before": "2-20", "after": "4-20"}]
+    row = {"streamer": "a", "decision": "approved_with_edits", "edits": edits}
+    switch = dict(row, edits=[{"kind": "trim", "before": "1-20", "after": "50-80"}])
+    rows = [row, row, switch, dict(row, streamer="b"), dict(row, decision="rejected")]
+    assert "Prefer" not in str(edit_guidance(rows, "a"))
+    result = str(edit_guidance(rows + [row], "a"))
+    assert "3.00s later" in result and "entire moment 1" in result
+
+
+def test_review_capacity_recovers_after_approval(clip_portal):
+    """A full channel resumes as soon as a draft leaves review."""
+    from src.clips.capacity import queue_full
+    from src.clips.settings import load_clip_settings
+    from tests.test_clips import channel_config
+    _, _, video_id = clip_portal
+    settings = load_clip_settings(channel_config())
+    assert settings.automation.max_waiting_drafts == 20
+    settings.automation.max_waiting_drafts = 1
+    assert queue_full("twitch_clips", settings)
+    execute("UPDATE videos SET status='approved' WHERE id=?", (video_id,))
+    assert not queue_full("twitch_clips", settings)

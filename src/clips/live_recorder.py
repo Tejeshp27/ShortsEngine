@@ -1291,6 +1291,9 @@ def manage_live_recording(channel, config, now=None):
         if reason:
             stop_session(session, reason)
             summary["stopped"].append(session["streamer"])
+    from src.clips.capacity import queue_full
+    if not blocked and queue_full(channel, settings):
+        blocked = "Review queue full. Review drafts before starting new recordings."
     # Between the two disk limits, running recordings continue but no new one starts.
     if not blocked and free < live.min_free_gb_to_start:
         blocked = f"only {free:.1f} GB free; new recordings need {live.min_free_gb_to_start:g} GB"

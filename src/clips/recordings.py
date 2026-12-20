@@ -381,7 +381,7 @@ def rank_moments(recording, words, media, engagement, config, settings, streamer
     if settings.ranking.use_editor_model and llm is not None:
         from src.clips.taste import taste_block
         reviews = review_candidates(shortlist, words, sounds, engagement, duration, name, config, settings, llm,
-                                    taste_block(recording["channel"]), volume=media.get("volume_db", []),
+                                    taste_block(recording["channel"], recording["streamer"]), volume=media.get("volume_db", []),
                                     faces=faces, pictures=pictures)
     result = decide_candidates(shortlist, reviews, words, duration, settings, profile)
     recent = recent_titles(recording["channel"])
@@ -494,7 +494,10 @@ def process_recordings(channel, config, llm=None):
     finally:
         connection.close()
     clips = []
+    from src.clips.capacity import queue_full
     for row in waiting:
+        if queue_full(channel, settings):
+            break
         connection = get_connection()
         try:
             connection.execute("UPDATE recordings SET attempts=attempts+1 WHERE id=?", (row["id"],))

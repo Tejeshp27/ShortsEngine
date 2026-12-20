@@ -522,7 +522,10 @@ def make_clip_video(channel_key, config, settings, clip, llm, dry_run=False):
     Returns:
         int or None: The new video's ID, or None in a dry run.
     """
+    from src.clips.capacity import queue_full
     recheck_permission(clip, settings)
+    if not dry_run and queue_full(channel_key, settings):
+        raise ValueError("Review queue full. Review drafts before making more.")
     words = words_for(clip, settings)
 
     tracker = None
@@ -558,6 +561,8 @@ def make_clip_video(channel_key, config, settings, clip, llm, dry_run=False):
         existing = connection.execute("SELECT video_id FROM clips WHERE id=?", (clip["id"],)).fetchone()
         if existing["video_id"]:
             return existing["video_id"]
+        if queue_full(channel_key, settings, connection):
+            raise ValueError("Review queue filled during rendering. Review drafts before retrying.")
         cursor = connection.execute("""
             INSERT INTO videos (channel, story_title, story_url, script_path, video_path, created_at)
             VALUES (?, ?, ?, ?, ?, ?)

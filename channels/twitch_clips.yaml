@@ -20,8 +20,7 @@
 # Display name shown in the dashboard and cost reports.
 name: "Stream Highlights"
 
-# "clips" tells the program this channel cuts real stream clips
-# instead of writing news scripts. Leave it as "clips".
+# All streamer channels use this type.
 type: clips
 
 # Set to false to pause the channel without deleting this file.
@@ -308,7 +307,7 @@ schedule:
 
 # Finding viewer-made clips and past broadcasts (their details only; no video is downloaded).
 discovery:
-  enabled: true               # metadata discovery follows the existing automation Start/Stop choice
+  enabled: false              # skip unused Twitch listings
   interval_seconds: 21600     # default: check public clips and archived VODs every six hours
   hours_back: 168             # discover clips from the last seven days using fixed start/end times
   max_pages: 10               # at most ten pages of 100 entries per creator and source type; report partial results
@@ -339,7 +338,7 @@ analysis:
 # (the code checks the bar itself); hard rules (permission, credit, value added, quality gate, AI label,
 # TikTok drafts-only, no near-identical clips in a row) can never be skipped.
 autopilot:
-  mode: shadow                # off | shadow (the judge decides, the owner still reviews everything) | on
+  mode: "off"                 # off | shadow (the judge decides, the owner still reviews everything) | on
   measure_since: "2026-11-27" # the Acceptance page's headline numbers start here (current pipeline: research layouts, editor v4)
   approve_threshold: 0.8      # "on": approve probability at or above this → auto-approved (then the veto window)
   discard_threshold: 0.3      # "on": below this → discarded, reason logged (browse them on the Acceptance page)
@@ -466,7 +465,7 @@ packaging:
     title_case: [natural, lowercase]    # "Jason Got Banned" vs "jason got banned"
     hashtags: [minimal, game, people, search]  # streamer+platform / +game / +other named people (TikTok hits tag them more, 88/35 accounts) / search = streamer, people, the week's story when the clip is about it, game, #<streamer>clips; broad (#funny #fyp) dropped: generic tags made no difference
     caption_style: [punch, clean]       # big 1-2 capital words vs sentence case
-    context_line: [whole, opening]      # context line the whole clip vs the first 8 seconds
+    context_line: [whole]               # keep context visible for the full clip
     description: [summary, question]    # post caption describes the moment vs asks viewers a question
 
 # Start from /clips/twitch_clips, or use the CLI watch command.
@@ -474,6 +473,7 @@ automation:
   enabled: false              # initial Start/Stop state; dashboard choice is persisted in SQLite
   poll_seconds: 120           # seconds between processing cycles (shorter so finished chunks from many streams do not queue up)
   stable_file_seconds: 60     # ignore recently modified inbox files; use completed recordings only
+  max_waiting_drafts: 20
   max_recordings_per_run: 1   # bound expensive local work in each cycle
   max_attempts: 3             # stop automatic retries after this many analysis/render failures
   retry_seconds: 300          # initial retry delay; doubles after subsequent failures
