@@ -19,9 +19,3 @@ approved_at: "2026-11-27"      # the day the owner approved this layout
 detected_from: "tests/golden/sources/kai_left_border_with_chat.mp4"   # the video the box was measured on
 detected_at: "2026-11-27"      # the day it was measured
 source_size: "1920x1080"      # the picture size it was measured on
-proposed_facecam:                    # a NEW box seen in a later clip (not used); check with layout-preview --redetect
-  x: 0.0717
-  y: 0.0722
-  width: 0.1053
-  height: 0.2063
-proposed_from: "output/videos/twitch_clips/2026-12-13-kaicenat-clip31508.edited.mp4"   # the clip it was seen in

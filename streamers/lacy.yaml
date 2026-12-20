@@ -16,15 +16,9 @@ camera_only_style: face_crop                # IRL / camera-only parts: fit = who
 layout_reason: "Owner chose the research layouts on 2026-11-27 (docs/LAYOUT_RESEARCH.md): stack for gameplay, follow-crop for IRL"   # why this layout was chosen (docs/LAYOUT_RESEARCH.md)
 approved: true                      # true once you checked the preview; until then every clip using it is marked needs review
 approved_at: "2026-11-27"      # the day the owner approved this layout
-detected_from: "cache/clips/excerpts/clip_7863.mp4"   # the video the box was measured on
+detected_from: ""   # the video the box was measured on
 detected_at: "2026-11-27"      # the day it was measured
 source_size: "1920x1080"      # the picture size it was measured on
-proposed_facecam:                    # a NEW box seen in a later clip (not used); check with layout-preview --redetect
-  x: 0.8129
-  y: 0.0712
-  width: 0.0943
-  height: 0.1780
-proposed_from: "cache/clips/recordings/3dd9e2a943b5dde2917e2643cab06230e98739d082dbcbec6de5ea13b24ce30a.mp4"   # the clip it was seen in
 previous_facecam:                    # the box used before the last automatic re-detection
   x: 0.5450
   y: 0.4452
