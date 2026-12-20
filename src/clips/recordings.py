@@ -220,6 +220,22 @@ def recording_words(recording, settings):
                            settings.transcription.engine)
 
 
+
+def pad_candidate_for_review(candidate, recording_seconds, padding_seconds):
+    """Expand a selected moment on both sides so the owner has room to trim it.
+
+    Inputs:
+        candidate: A chosen moment with start and end positions in seconds.
+        recording_seconds: The source recording length in seconds.
+        padding_seconds: Extra footage requested on each side, in seconds.
+
+    Returns:
+        The same candidate dictionary with its start and end clamped to the source.
+    """
+    candidate["start"] = max(0.0, float(candidate["start"]) - padding_seconds)
+    candidate["end"] = min(float(recording_seconds), float(candidate["end"]) + padding_seconds)
+    return candidate
+
 def analyze_recording(recording_id, config, llm=None):
     """
     Analyze an imported recording and persist diverse candidates once; return newly created clip IDs.
@@ -256,6 +272,7 @@ def analyze_recording(recording_id, config, llm=None):
         candidates = select_highlights(recording["duration"], words, media, settings, engagement)
     clip_ids = []
     for candidate in candidates:
+        pad_candidate_for_review(candidate, recording["duration"], settings.analysis.review_padding_seconds)
         if repeated_transcript(recording["channel"], streamer, candidate["transcript"]):
             continue
         if recording["source_kind"] == "live":

@@ -319,7 +319,8 @@ acquisition:
 
 # Free, explainable local scoring. Scores estimate usefulness, not future views.
 analysis:
-  max_clips_per_recording: 5   # maximum distinct moments from each completed recording (3 until 2026-11-27; the owner wants more clips)
+  max_clips_per_recording: 5   # maximum distinct moments from each completed recording
+  review_padding_seconds: 5  # extra footage before and after each suggested moment
   minimum_score: 55           # estimated 0–100 score required before rendering
   candidate_seconds: 35       # preferred duration before sentence/context adjustments
   context_seconds: 5          # begin this many seconds before a detected reaction peak

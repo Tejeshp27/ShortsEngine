@@ -37,3 +37,6 @@ Draft review offers Reject or Post. A confirmed manual Post authorizes the
 saved clip only. Record acceptance after all chosen destinations succeed.
 Keep the no-edit rate separate for autopilot evaluation. Never infer public
 visibility from a successful TikTok inbox delivery.
+
+Auto-picked clips include five seconds of available footage before and after
+the suggested moment so the owner can trim in review.

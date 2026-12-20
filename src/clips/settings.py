@@ -263,6 +263,7 @@ class AnalysisSettings(BaseModel):
     max_clips_per_recording: int = Field(default=3, ge=1, le=20)
     minimum_score: float = Field(default=55, ge=0, le=100)
     candidate_seconds: float = Field(default=35, ge=5, le=180)
+    review_padding_seconds: float = Field(default=5, ge=0, le=30)
     context_seconds: float = Field(default=5, ge=0, le=30)
     use_llm: bool = False
     weights: dict[str, float] = {

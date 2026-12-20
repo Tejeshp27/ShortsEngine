@@ -801,3 +801,13 @@ def test_a_clip_that_adds_nothing_to_the_stream_is_never_uploaded(workspace):
     assert "nothing added to the raw stream" in scheduler.delivery_block_reason(video_id, "youtube")
     store.update_clip(clip_id, hook_title="Streamer finds out the truth")
     assert scheduler.claim_delivery(video_id, "youtube")
+
+
+
+def test_review_candidate_adds_five_seconds_of_trim_room_and_clamps_to_source():
+    """A chosen moment gets five spare seconds on each side within the recording."""
+    from src.clips.recordings import pad_candidate_for_review
+
+    candidate = {"start": 10.0, "end": 20.0}
+    assert pad_candidate_for_review(candidate, 60, 5) == {"start": 5.0, "end": 25.0}
+    assert pad_candidate_for_review({"start": 2, "end": 58}, 60, 5) == {"start": 0, "end": 60}

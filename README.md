@@ -513,3 +513,6 @@ is saved after every selected destination succeeds. A blocked send stays in
 review if nothing was delivered. For partial or uncertain uploads, check the
 job and the clip's delivery history before retrying. Edited posts count toward
 acceptance and are tracked separately for the no-edit rate.
+
+Each auto-picked moment includes five seconds of extra source footage before and
+after its suggested bounds when available. Trim the opening and ending in review.
