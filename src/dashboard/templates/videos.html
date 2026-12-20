@@ -7,14 +7,14 @@
 {% if status == 'drafted' and videos %}<p><a class="btn btn-primary" href="/review">Fast review: one clip at a time</a> <span class="note">Swipe or tap on a phone, keys on a desktop. About 10 seconds per clip.</span></p>{% endif %}
 <p class="filters">
   {% for name in statuses %}
-  <a href="/videos?status={{ name }}">{{ name }}</a>{% if not loop.last %} | {% endif %}
+  <a href="/videos?status={{ name }}" {% if status == name %}aria-current="page"{% endif %}>{{ name }}</a>
   {% endfor %}
 </p>
 <div class="table-wrap">
 <table>
   <thead>
 <tr>
-<th>Story</th>
+<th>Clip</th>
 <th>Channel</th>
 <th>Status</th>
 <th>Cost</th>

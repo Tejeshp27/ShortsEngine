@@ -92,3 +92,20 @@ if (recutForm) {
   timeBoxes.end.addEventListener('input', showNewLength);
   showNewLength();
 }
+
+// Let phone users open the full navigation without pushing every page down on load.
+const menuToggle = document.querySelector('.menu-toggle');
+if (menuToggle) {
+  const navigation = document.getElementById('navigation');
+  menuToggle.addEventListener('click', () => {
+    const open = navigation.classList.toggle('is-open');
+    menuToggle.setAttribute('aria-expanded', String(open));
+  });
+  document.addEventListener('keydown', event => {
+    if (event.key === 'Escape' && navigation.classList.contains('is-open')) {
+      navigation.classList.remove('is-open');
+      menuToggle.setAttribute('aria-expanded', 'false');
+      menuToggle.focus();
+    }
+  });
+}

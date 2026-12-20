@@ -2,16 +2,25 @@
 {% extends 'base.html' %}{% import 'components.html' as ui %}
 {% block title %}Overview{% endblock %}
 {% block content %}
-<div class="page-heading">
-<div>
-<div class="eyebrow">Your workspace at a glance</div>
-<h1>Overview</h1>
-<p>A clear view of your channels, content, and costs.</p>
+<div class="studio-banner">
+  <div class="studio-copy">
+    <div class="eyebrow">Overview &nbsp; / &nbsp; Review queue</div>
+    <h1>{{ totals.drafted }} clip{{ '' if totals.drafted == 1 else 's' }} waiting</h1>
+    <p>{% if totals.drafted %}Pick the best moments. Your approved edits guide the next cuts.{% else %}New clips will appear here for your approval.{% endif %}</p>
+    <div class="heading-actions">
+      {% if totals.drafted %}<a class="btn btn-primary" href="/review">Start reviewing →</a><a class="btn" href="/videos">View queue</a>
+      {% else %}<a class="btn btn-primary" href="/clips">Manage recordings →</a><a class="btn" href="/library">Open library</a>{% endif %}
+    </div>
+  </div>
+  <svg class="waveform" aria-hidden="true" viewBox="0 0 380 180">
+    {% for height in [10,20,16,34,44,22,14,30,76,42,54,18,28,60,100,126,88,36,60,110,50,28,30,18,40,66,84,34,22,56,112,142,90,76,38,60,24,34,16,10,24,14,8] %}
+    <rect x="{{ 8 + loop.index0 * 8.5 }}" y="{{ 90 - height/2 }}" width="5" height="{{ height }}" rx="2.5" fill="{{ '#b6ff74' if 12 <= loop.index0 <= 31 else '#44655e' }}"/>
+    {% endfor %}
+    <path d="M105 16v148m174-148v148M105 16h174M105 164h174" fill="none" stroke="#b6ff74"/>
+    <path d="M101 11h8v10h-8zM275 159h8v10h-8z" fill="#b6ff74"/>
+  </svg>
 </div>
-<div class="heading-actions">
-<a class="btn btn-primary" href="/new">+ New video</a>
-</div>
-</div>
+<div class="section-heading"><h2>Performance</h2><a href="/analytics">Analytics →</a></div>
 {{ ui.totals(totals) }}
 <p class="note">Audience totals cover connected accounts and posts with collected data. A dash means no data has been collected. Inbox deliveries are not counted as public posts.</p>
 <div class="split">{{ ui.chart('Followers · last 30 days', followers_chart, 'Connect an account to begin tracking growth.') }}{{ ui.chart('Views · last 30 days', views_chart, 'Record public post IDs and collect their statistics.') }}</div>
@@ -41,5 +50,5 @@
 </tr>{% endfor %}</tbody>
 </table>
 </div>{% endif %}
-<p class="footer-note">Recorded spending includes estimates. Older voice charges and failed runs may need to be entered on the Money page.</p>
+<p class="footer-note">Recorded spending includes estimates. Earlier charges and failed runs may need to be entered on the Money page.</p>
 {% endblock %}

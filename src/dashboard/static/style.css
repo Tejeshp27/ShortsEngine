@@ -1,15 +1,15 @@
-/* Shared dashboard style: warm paper, charcoal type and muted olive actions.
+/* Shared dashboard style: cool white panels, deep teal navigation and lime highlights.
    Layout stays usable on phones; all assets are local and contain no private data. */
 
 :root {
-  --paper:#f7f6f2;
-  --surface:#fffefa;
-  --ink:#252823;
-  --muted:#676c63;
-  --line:#dddfd7;
-  --accent:#465a43;
-  --wash:#eef0e9;
-  --danger:#8a453b;
+  --paper:#f5f7f9;
+  --surface:#ffffff;
+  --ink:#122628;
+  --muted:#54686b;
+  --line:#dce5e7;
+  --accent:#006c61;
+  --wash:#e6f4ef;
+  --danger:#b23c46;
 }
 
 * {
@@ -29,7 +29,7 @@ a {
 }
 
 a:hover {
-  color:#23371f;
+  color:#004b44;
 }
 
 button,input,select,textarea {
@@ -464,7 +464,7 @@ tr:hover td {
 }
 
 .btn-primary:hover,.btn-green:hover {
-  background:#354832;
+  background:#005048;
   color:white;
 }
 
@@ -725,7 +725,7 @@ textarea {
   max-width:100%;
   width:auto;
   margin:auto;
-  background:#252823;
+  background:#122628;
   border-radius:4px;
 }
 
@@ -742,31 +742,6 @@ textarea {
   align-items:center;
   gap:18px;
   margin-top:28px;
-}
-
-.story-list {
-  list-style:none;
-  padding:0;
-  margin:0;
-}
-
-.story-list li {
-  padding:18px 0;
-  border-bottom:1px solid var(--line);
-}
-
-.story-list li:last-child {
-  border:0;
-}
-
-.story-list h3 {
-  font-size:14px;
-  margin:0 0 6px;
-}
-
-.story-list .story-source {
-  font-size:11px;
-  color:var(--muted);
 }
 
 details {
@@ -1157,4 +1132,84 @@ fieldset.form-group.reasons {
 
 .clip-side form+h3 {
   margin-top:22px;
+}
+
+/* Studio navigation and review controls shared by all private pages. */
+.sidebar { background:#102729; border:0; padding:20px 15px; overflow:auto; z-index:6 }
+.brand-row,.nav-links a,.quick-review { display:flex; align-items:center; gap:11px }
+.brand-row { justify-content:space-between }
+.brand,.brand:hover { margin:0 0 10px; font-size:17px; color:#fff; padding:0 6px }
+.brand-mark { color:#102729; background:#b6ff74; border-radius:9px }
+.nav-label { color:#90abaa; margin:18px 12px 6px; font-weight:650 }
+.nav-links a { color:#d3e4e3; font-weight:500; border-radius:8px; padding:9px 12px }
+.nav-links a:hover { background:#203f40; color:white }
+.nav-links a[aria-current=page] { background:#294944; color:#c1ff8b }
+.nav-user { border-color:#335152; padding:15px 8px 0 }
+.nav-user .meta,.nav-user button { color:#cee0df }
+.nav-user button,.menu-toggle { border:1px solid #536969; margin-top:8px }
+.menu-toggle,.topbar form { display:none }
+.topbar { background:white; height:57px; font-size:13px }
+.breadcrumb b { color:var(--ink) }
+.quick-review { font-weight:650; text-decoration:none }
+h1,h2,h3,.card-value { letter-spacing:-.035em; font-weight:690 }
+h1 { font-size:clamp(28px,3vw,38px); line-height:1.14 }
+h2 { font-size:19px }
+.btn,input,select,textarea,.badge { border-radius:8px }
+.btn { font-weight:620; min-height:38px; font-size:13px }
+.btn-primary,.btn-green,.login-box .btn { color:white; background:var(--accent); border-color:transparent }
+.btn-primary:hover,.btn-green:hover,.login-box .btn:hover { background:#004b44; color:white }
+.panel,.table-wrap,.login-box,.video-card,.cards { border-radius:14px; box-shadow:0 3px 9px #10272905 }
+.panel,.table-wrap,.login-box { background:white; border-color:var(--line) }
+.card { padding:18px 20px; min-width:0; overflow-wrap:anywhere }
+.card-label { font-weight:600; font-size:13px }
+.card-detail { font-size:12px }
+.card-value { margin:5px 0 }
+th { background:#edf3f3; color:#465d5e }
+tbody tr:hover { background:#f6fbfa }
+.filters { display:flex; flex-wrap:wrap; gap:5px }
+.filters a { padding:7px 13px; border-radius:20px; text-decoration:none; font-weight:600; background:white; border:1px solid var(--line) }
+.filters a[aria-current=page] { color:white; background:#102729 }
+.studio-banner { display:flex; align-items:center; justify-content:space-between; gap:16px; background:#112e30; color:white; padding:clamp(22px,3vw,42px); border-radius:18px; margin-bottom:28px }
+.studio-banner .eyebrow { color:#b6ff74; margin:0 0 12px }
+.studio-banner h1 { color:white; margin:0 0 10px; font-size:clamp(32px,4vw,50px); letter-spacing:-.05em }
+.studio-banner p { color:#d2e6e4; max-width:44ch; margin:0 0 20px; font-size:14px }
+.studio-banner .heading-actions { justify-content:flex-start; flex-wrap:wrap; gap:9px }
+.studio-banner .btn { color:white; background:transparent; border-color:#638080; padding:10px 16px }
+.studio-banner .btn-primary,.studio-banner .btn:hover { color:#102729; background:#b6ff74; border-color:transparent }
+.studio-banner .btn-primary:hover { background:#d0ffa9 }
+.waveform { width:42%; max-width:390px }
+.login-container { min-height:100vh; background:radial-gradient(ellipse at top right,#225453,#102729 65%); padding:24px }
+.login-box { border-top:5px solid #b6ff74; padding:32px; max-width:100% }
+.fr-top { box-shadow:0 3px 15px #1027290d }
+@media(max-width:1150px) {
+  .sidebar { padding:18px 10px }
+  .brand { font-size:15px }
+  .card { padding:16px }
+}
+@media(max-width:850px) {
+  .sidebar { padding:13px 18px }
+  .brand { padding:0; margin:0; font-size:17px }
+  .menu-toggle { display:block; background:transparent; color:white; border-radius:8px; margin:0; padding:6px 12px; font-size:14px }
+  .nav-links { display:none }
+  .nav-links.is-open { display:grid; grid-template-columns:1fr 1fr; margin-top:12px }
+  .nav-links a { min-height:44px; padding:7px; font-size:13px }
+  .topbar { height:48px }
+  .topbar form { display:block }
+  .breadcrumb { display:none }
+  .waveform { width:35% }
+  .cards { grid-template-columns:repeat(2,minmax(0,1fr)) }
+  .split { grid-template-columns:minmax(0,1fr) }
+  .container,.panel { overflow-wrap:anywhere }
+  .btn { min-height:42px }
+}
+@media(max-width:600px) {
+  .waveform { display:none }
+  .container { padding:16px 14px 48px }
+  .panel { padding:16px }
+  .studio-banner .btn { padding:9px 12px }
+  .studio-banner .heading-actions { display:flex; flex-direction:row; width:auto }
+  .studio-banner .btn { width:auto }
+  .card-value { font-size:23px }
+  .card { padding:14px }
+  .card-detail { font-size:11px }
 }
