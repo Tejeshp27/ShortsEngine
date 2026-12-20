@@ -139,3 +139,75 @@ for (const button of document.querySelectorAll('[data-post-targets]')) {
     }
   });
 }
+
+// Submit a re-cut in place, show its progress, then reopen the same clip editor.
+if (recutForm) {
+  recutForm.addEventListener('submit', async event => {
+    event.preventDefault();
+    const button = recutForm.querySelector('button[type="submit"], button:not([type])');
+    const progress = document.createElement('div');
+    progress.className = 'recut-progress';
+    progress.setAttribute('role', 'status');
+    progress.setAttribute('aria-live', 'polite');
+    progress.innerHTML = '<strong>Preparing your new clip</strong><progress max="100" value="0"></progress><span>Starting render…</span>';
+    recutForm.replaceWith(progress);
+    if (button) button.disabled = true;
+    try {
+      const response = await fetch(recutForm.action, {method: 'POST', body: new FormData(recutForm),
+        headers: {'Accept': 'text/html'}, cache: 'no-store'});
+      const match = response.url.match(/\/jobs\/([a-f0-9]+)/i);
+      if (!response.ok || !match) {
+        const page = await response.text();
+        const message = page.match(/<div class="alert"[^>]*>([\s\S]*?)<\/div>/i);
+        throw new Error(message ? message[1].replace(/<[^>]*>/g, '').trim() : 'Could not start the re-cut. Reload and try again.');
+      }
+      await followRecut(match[1], progress);
+    } catch (error) {
+      progress.innerHTML = '<strong>Re-cut did not start</strong><span></span><a class="btn" href="' +
+        location.pathname + '#recut-editor">Return to the clip editor</a>';
+      progress.querySelector('span').textContent = error.message || 'Connection interrupted.';
+    }
+  });
+}
+
+async function followRecut(jobId, panel) {
+  // Poll one render job and return to the editor after its output is saved.
+  const bar = panel.querySelector('progress');
+  const message = panel.querySelector('span');
+  const heading = panel.querySelector('strong');
+  let attempts = 0;
+  while (attempts < 480) {
+    attempts += 1;
+    try {
+      const response = await fetch('/jobs/' + jobId + '/status', {cache: 'no-store'});
+      if (!response.ok) throw new Error('Job status unavailable.');
+      const job = await response.json();
+      bar.value = job.progress;
+      heading.textContent = job.stage || 'Re-cutting your clip';
+      message.textContent = Math.round(job.progress) + '% complete';
+      if (job.status === 'succeeded') {
+        heading.textContent = 'Your re-cut is ready';
+        message.textContent = 'Opening the updated clip…';
+        location.assign(location.pathname + '#recut-editor');
+        return;
+      }
+      if (['failed', 'interrupted'].includes(job.status)) {
+        throw new Error(job.stage || 'The re-cut stopped. Open the clip to retry.');
+      }
+    } catch (error) {
+      if (attempts >= 480) {
+        heading.textContent = 'Still processing';
+        message.textContent = 'Open the clip editor to check the saved job.';
+        return;
+      }
+      if (error.message !== 'Job status unavailable.') {
+        heading.textContent = 'Re-cut needs attention';
+        message.textContent = error.message;
+        panel.insertAdjacentHTML('beforeend', '<a class="btn" href="' + location.pathname + '#recut-editor">Return to clip</a>');
+        return;
+      }
+      message.textContent = 'Connection interrupted. Checking again…';
+    }
+    await new Promise(resolve => setTimeout(resolve, 2000));
+  }
+}

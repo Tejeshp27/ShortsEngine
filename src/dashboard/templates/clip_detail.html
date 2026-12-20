@@ -110,7 +110,7 @@
 
 {% if can_edit %}
 {# 3. The words of the post: saved at once, the video does not change #}
-<section class="panel">
+<section class="panel" id="post-editor">
 <h2>Post title and caption</h2>
 {# The text checked against each platform's rules (src/clips/post_text.py). An error stops the upload. #}
 {% for check in post_text_checks if check.errors or check.warnings %}<div class="notice{% if not check.errors %} subtle{% endif %}"><strong>{{ platform_names.get(check.platform, check.platform) }}:</strong>
@@ -146,7 +146,7 @@
 </section>
 
 {# 4. The video itself: a free re-cut that takes a few minutes #}
-<section class="panel">
+<section class="panel" id="recut-editor">
 <h2>Change the video: timing, text on screen, layout</h2>
 <form method="post" action="/video/{{ video.id }}/clip" data-recut-form data-source-seconds="{{ clip.duration_seconds }}"{% if player_offset is not none %} data-player-offset="{{ player_offset }}"{% endif %}>
 <input type="hidden" name="form_token" value="{{ form_token }}">
