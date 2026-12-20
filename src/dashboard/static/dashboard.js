@@ -176,15 +176,28 @@ async function followRecut(jobId, panel) {
   const message = panel.querySelector('span');
   const heading = panel.querySelector('strong');
   let attempts = 0;
+  let lastProgress = -1;
+  let lastProgressAt = Date.now();
   while (attempts < 480) {
     attempts += 1;
     try {
       const response = await fetch('/jobs/' + jobId + '/status', {cache: 'no-store'});
       if (!response.ok) throw new Error('Job status unavailable.');
       const job = await response.json();
-      bar.value = job.progress;
+      const reportedProgress = Number(job.progress) || 0;
+      if (reportedProgress !== lastProgress) {
+        lastProgress = reportedProgress;
+        lastProgressAt = Date.now();
+        bar.value = reportedProgress;
+        bar.classList.remove('is-indeterminate');
+        message.textContent = Math.round(reportedProgress) + '% complete';
+      } else if (Date.now() - lastProgressAt > 8000) {
+        // FFmpeg has no intermediate percentage. Show motion without inventing a number.
+        bar.removeAttribute('value');
+        bar.classList.add('is-indeterminate');
+        message.textContent = 'Still rendering. This stage does not report a percentage.';
+      }
       heading.textContent = job.stage || 'Re-cutting your clip';
-      message.textContent = Math.round(job.progress) + '% complete';
       if (job.status === 'succeeded') {
         heading.textContent = 'Your re-cut is ready';
         message.textContent = 'Opening the updated clip…';

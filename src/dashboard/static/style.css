@@ -1277,3 +1277,29 @@ a:hover { color:#292688 }
 .recut-progress strong { font-size:17px }
 .recut-progress progress { width:100%; height:12px; accent-color:var(--accent) }
 .recut-progress span { color:var(--muted); font-size:13px }
+
+.recut-progress progress { transition: value 700ms ease-out }
+.recut-progress progress.is-indeterminate {
+  appearance:none;
+  background:#e6e7f1;
+  border:0;
+  border-radius:999px;
+  overflow:hidden;
+}
+.recut-progress progress.is-indeterminate::-webkit-progress-bar { background:#e6e7f1; border-radius:999px }
+.recut-progress progress.is-indeterminate::-webkit-progress-value {
+  background:linear-gradient(90deg,#4742c5,#9994ff,#4742c5);
+  background-size:200% 100%;
+  border-radius:999px;
+  animation:recut-progress-flow 1.6s linear infinite;
+}
+.recut-progress progress.is-indeterminate::-moz-progress-bar {
+  background:linear-gradient(90deg,#4742c5,#9994ff,#4742c5);
+  background-size:200% 100%;
+  animation:recut-progress-flow 1.6s linear infinite;
+}
+@keyframes recut-progress-flow { to { background-position:200% 0 } }
+@media(prefers-reduced-motion:reduce) {
+  .recut-progress progress.is-indeterminate::-webkit-progress-value,
+  .recut-progress progress.is-indeterminate::-moz-progress-bar { animation-duration:4s }
+}
