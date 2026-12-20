@@ -724,3 +724,18 @@ def test_review_queue_keeps_selected_channel(portal):
     assert "First streamer" in page and "Second streamer" not in page
     assert "status=posted&amp;channel=variety" in page
     assert "/review?channel=variety" in page
+
+
+
+def test_manual_recut_can_run_beside_pipeline(portal):
+    """A two-slot setting permits one pipeline cycle plus a manual render."""
+    _, root = portal
+    video_id = draft(root)
+    config = (root / "dashboard.yaml").read_text().replace("max_in_progress: 1", "max_in_progress: 2")
+    (root / "dashboard.yaml").write_text(config)
+    pipeline_id, created = jobs.enqueue_job("variety", "clip_pipeline", {}, False, "pipeline-slot")
+    assert created
+    render_id, created = jobs.enqueue_job("variety", "clip_render", {"video_id": video_id}, True, "recut-slot")
+    assert created
+    assert jobs.job_record(pipeline_id)["kind"] == "clip_pipeline"
+    assert jobs.job_record(render_id)["kind"] == "clip_render"

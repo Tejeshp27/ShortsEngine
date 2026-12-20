@@ -40,3 +40,6 @@ visibility from a successful TikTok inbox delivery.
 
 Auto-picked clips include five seconds of available footage before and after
 the suggested moment so the owner can trim in review.
+
+The dashboard permits two heavy jobs so a manual re-cut can run beside clip
+analysis. Keep per-video duplicate render protection in place.

@@ -516,3 +516,7 @@ acceptance and are tracked separately for the no-edit rate.
 
 Each auto-picked moment includes five seconds of extra source footage before and
 after its suggested bounds when available. Trim the opening and ending in review.
+
+The dashboard allows two heavy jobs at once so one manual re-cut can run while
+the clip pipeline analyzes recordings. Each clip still has its own duplicate
+render lock, and other heavy work remains limited by `max_in_progress`.
