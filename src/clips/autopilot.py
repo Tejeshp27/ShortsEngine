@@ -13,8 +13,8 @@
 #              a random 10% of would-be approvals go to the owner (spot checks);
 #              if the owner accepts < 85% of the last 30 spot checks, the
 #              kill switch puts the channel back into shadow and says why.
-# Hard rules can never be skipped: streamer permission, credit (overlay and
-# post caption), value added, the full quality gate, the AI-content label,
+# Hard rules can never be skipped: streamer permission, credit in the post
+# text, value added, the full quality gate, the AI-content label,
 # TikTok drafts-only, and no near-identical clips in a row.
 #
 # Everything here is free except the judge calls (judge.py, ~0.5 cents each).
@@ -188,7 +188,8 @@ def hard_rule_failures(video_id, config):
         list[str]: Plain-English failures ([] = every hard rule passes).
     """
     from src.clips.decisions import clip_value_added
-    from src.clips.settings import find_approved_streamer, load_clip_settings
+    from src.clips.maker import credit_comment
+    from src.clips.settings import credit_for, find_approved_streamer, load_clip_settings
     from src.publishing.scheduler import TIKTOK_DELIVERY_MODE, clip_caption
 
     connection = get_connection()
@@ -203,14 +204,16 @@ def hard_rule_failures(video_id, config):
         # 1. Streamer permission on file (the approved list in the channel YAML, with its date).
         settings = load_clip_settings(config)
         try:
-            find_approved_streamer(settings, clip["streamer"], clip["channel"], clip["platform"])
+            streamer = find_approved_streamer(settings, clip["streamer"], clip["channel"], clip["platform"])
         except Exception as error:
             failures.append(f"no streamer permission on file ({error})")
-        # 2. Credit in the post caption AND on screen.
-        if clip.get("credit_text") and clip["credit_text"] not in (clip_caption(video, config) or ""):
-            failures.append("the post caption does not credit the streamer")
-        if not (config.get("credit") or {}).get("enabled", False):
-            failures.append("the on-screen credit is off (credit.enabled: false in the channel YAML)")
+        else:
+            # The picture can stay clean. Verify the complete credit in the final post text.
+            credit = credit_comment(clip)
+            correct_streamer = clip.get("credit_text") == credit_for(streamer)
+            caption = clip_caption(video, config) or ""
+            if not correct_streamer or not credit or credit not in caption:
+                failures.append("the post caption does not credit the streamer or a known clipper")
         # 3. Something added to the raw stream (value_added).
         if not clip_value_added(clip):
             failures.append("no value_added recorded (it would be a plain re-upload)")
@@ -400,7 +403,7 @@ def judge_says_yes(pair, threshold):
     Whether the judge wanted to approve a clip (its probability reached the threshold).
 
     The judge is measured on its own answer: a clip it scored high but a hard
-    rule blocked (e.g. the on-screen credit is off) still counts as its "yes".
+    rule blocked (e.g. the credit is missing) still counts as its "yes".
 
     Args:
         pair (dict): From shadow_pairs() ({"probability", ...}).

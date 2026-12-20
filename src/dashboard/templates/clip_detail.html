@@ -136,6 +136,7 @@
 <summary>See the whole post text (title, caption, credit, hashtags)</summary>
 <p class="note">At most 5 hashtags (TikTok's limit). Swear words are starred out.{% if 'tiktok' in destinations %} TikTok drafts arrive without a caption, so you paste this into the TikTok app.{% endif %}</p>
 <textarea readonly rows="7" aria-label="Final caption">{{ post_caption }}</textarea>
+{% include "credit_comment.html" %}
 </details>{% endif %}
 </section>
 

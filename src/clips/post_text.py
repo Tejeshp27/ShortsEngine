@@ -114,6 +114,7 @@ def platform_text(platform, video, clip, config):
         dict: {"platform", "title" ("" where the platform has none), "caption",
                "credit", "hashtags"}.
     """
+    from src.clips.maker import credit_comment
     from src.clips.metadata import publishing_caption
     from src.publishing import youtube
 
@@ -124,7 +125,7 @@ def platform_text(platform, video, clip, config):
         title = youtube.build_title(video["story_title"])
         if "#Shorts" not in caption:
             caption = caption + " #Shorts"
-    return {"platform": platform, "title": title, "caption": caption, "credit": clip.get("credit_text") or "",
+    return {"platform": platform, "title": title, "caption": caption, "credit": credit_comment(clip),
             "hashtags": hashtags_in(caption)}
 
 

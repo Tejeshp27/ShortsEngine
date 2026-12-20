@@ -855,6 +855,7 @@ def video_detail(request: Request, video_id: int):
         The rendered video page, or a "not found" error (404).
     """
     from src.clips.decisions import clip_value_added
+    from src.clips.maker import credit_comment
     from src.dashboard.media import layout_sheet, relative_video
 
     video = get_video_by_id(video_id)
@@ -898,6 +899,7 @@ def video_detail(request: Request, video_id: int):
         "layout_choices": LAYOUT_CHOICES,
         "clip_max_seconds": clip_max_seconds,
         "post_caption": caption_to_paste(video, clip),
+        "credit_comment": credit_comment(clip) if clip else "",
     }, **extras))
 
 

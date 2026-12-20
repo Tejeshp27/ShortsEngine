@@ -43,6 +43,19 @@ MAX_HASHTAGS = 5
 HASHTAG_PATTERN = re.compile(r"#\w+")
 
 
+def credit_comment(clip):
+    """Return the streamer link and known clipper for a clip's caption or first comment."""
+    credit = (clip.get("credit_text") or "").strip()
+    if not credit:
+        return ""
+    credit_line = f"🎥 Clip: {credit} — follow them at https://{credit}"
+    # Credit the person who made the original Twitch clip, when known.
+    clipper = clip.get("clipper") or ""
+    if clipper:
+        credit_line += f"\n✂️ Clipped by {clipper}"
+    return credit_line
+
+
 def build_post_caption(hook_title, clip, hashtags):
     """
     Write the post caption: hook title, streamer credit with link, the
@@ -66,12 +79,7 @@ def build_post_caption(hook_title, clip, hashtags):
         # → "He did NOT expect that\\n\\n🎥 Clip: twitch.tv/streamer — follow them at
         #    https://twitch.tv/streamer\\n\\n#twitch"
     """
-    credit = clip["credit_text"]
-    credit_line = f"🎥 Clip: {credit} — follow them at https://{credit}"
-    # Credit the person who made the original Twitch clip, when known.
-    clipper = clip.get("clipper") or ""
-    if clipper:
-        credit_line += f"\n✂️ Clipped by {clipper}"
+    credit_line = credit_comment(clip)
     text, extra_hashtags = limit_hashtags(hook_title, hashtags, MAX_HASHTAGS)
     caption = f"{text}\n\n{credit_line}"
     if extra_hashtags:

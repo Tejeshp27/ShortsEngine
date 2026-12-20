@@ -1,0 +1,6 @@
+{# Shared attribution for a draft, an approved clip or a published post. #}
+{% if credit_comment %}
+<label for="credit-comment">Streamer credit for a comment</label>
+<textarea id="credit-comment" readonly rows="2">{{ credit_comment }}</textarea>
+<p class="note">Paste this as a comment after posting. The same credit is included in the caption.</p>
+{% endif %}
