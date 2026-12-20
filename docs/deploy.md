@@ -96,28 +96,17 @@ ssh -L 8000:localhost:8000 root@YOUR_SERVER_IP
 For always-on access from your phone, put it behind HTTPS (Caddy, below) and set
 `SESSION_COOKIE_SECURE=true` in `.env`, or use a private network such as Tailscale.
 
-> **Server size:** rendering an animated video peaked at about 1.1 GB of memory
-> when measured on a Mac, so the 1 GB server above is too small to render videos.
-> Use a server with at least 2 GB (4 GB is comfortable), or render on your own
-> computer. The database lives in `data/` and videos in `output/` on the server's disk.
+Check available memory and disk space before processing real recordings.
+The database lives in `data/` and clip files live in `output/`.
 
----
-
-## Step 6 — Schedule the pipeline with cron
-
-The pipeline should run once a day. On the server:
+## Step 6 — Preview a clip cycle
 
 ```bash
-# Open the cron editor
-crontab -e
-
-# Add this line to run the news pipeline at 7am UTC every day:
-0 7 * * * cd /opt/shortsengine && docker compose run --rm pipeline >> /var/log/shortsengine.log 2>&1
+docker compose run --rm pipeline
 ```
 
-To run on multiple channels, add one line per channel.
-
----
+This runs a dry cycle. Configure approved streamers before starting the clips
+supervisor. Do not run two supervisors for the same database.
 
 ## Step 7 — View logs
 
@@ -125,8 +114,8 @@ To run on multiple channels, add one line per channel.
 # Dashboard logs
 docker compose logs -f dashboard
 
-# Pipeline logs (from cron)
-tail -f /var/log/shortsengine.log
+# Clips supervisor logs
+docker compose logs -f clips_runtime
 ```
 
 ---

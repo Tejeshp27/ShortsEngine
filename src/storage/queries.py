@@ -19,18 +19,18 @@ def save_video(channel, story_title, story_url, script_path, cost_usd):
     Insert a new video row with status 'drafted' and return its ID.
 
     Args:
-        channel (str): The channel key, e.g. "news".
-        story_title (str): The headline of the story.
-        story_url (str): The source article URL.
-        script_path (str): Path to the saved .md script file.
+        channel (str): The channel key, e.g. "twitch_clips".
+        story_title (str): The clip title.
+        story_url (str): The source link.
+        script_path (str): Path to the clip notes file.
         cost_usd (float): Total AI cost so far for this video.
 
     Returns:
         int: The new row's ID (useful for linking cost events later).
 
     Example:
-        video_id = save_video("news", "Big Story", "https://...",
-                              "output/news/2026-11-07-big-story.md", 0.0134)
+        video_id = save_video("twitch_clips", "Big Story", "https://...",
+                              "output/twitch_clips/2026-11-07-big-story.md", 0.0134)
     """
     conn = get_connection()
     cursor = conn.execute(
@@ -162,7 +162,7 @@ def get_videos_by_status(status, channel=None):
         list[sqlite3.Row]: Matching rows. Each row behaves like a dict.
 
     Example:
-        drafted = get_videos_by_status("drafted", channel="news")
+        drafted = get_videos_by_status("drafted", channel="twitch_clips")
         for video in drafted:
             print(video["story_title"])
     """

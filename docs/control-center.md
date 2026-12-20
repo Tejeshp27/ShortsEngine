@@ -27,9 +27,9 @@ another machine. `DATABASE_PATH` selects the database; Docker uses `/app/data/`.
 | Overview | Totals across channels, channel cards, cumulative follower/view charts and recent activity |
 | Channels | Each channel's connected accounts, daily followers, recent videos and best performers |
 | Video library | Search titles, filter channels/status, play private MP4s, see cached thumbnails and durations |
-| Review queue | Read sources and scripts, watch renders, approve or reject content |
+| Review queue | Watch drafts and approve or reject clips |
 | Money | Record USD payouts and expenses; see monthly totals, profit and the cost ledger |
-| New video | Find recent sources, optionally rank them, use an article URL, create a script or animated video |
+| Fast review | Review one clip at a time and save reasons for rejection |
 | Activity | Persistent progress, outcomes, saved drafts and errors for background jobs |
 
 A dash means no statistics have been collected. A numeric zero means a real
@@ -43,30 +43,13 @@ does not automatically approve or publish them. Video and thumbnail URLs require
 login, including requests for part of a video while seeking. Files and symlinks
 outside `output/` cannot be served through these routes.
 
-## Create a video
+## Prepare clips
 
-1. Open **New video**, choose a channel, and find recent stories. A topic filters
-   the channel's current feed results and, if the channel has a `search:` section,
-   also searches recent news across the web (GDELT, plus NewsAPI when
-   `NEWS_API_KEY` is set). Both are free; results are saved for 15 minutes.
-   Every result links to a real article; nothing creates a source-free script.
-   Google News was tested and left out: its links don't lead to the article text.
-   Optional AI ranking shows its spending allowance before submission.
-2. Choose a story or paste a public article URL. The worker checks that meaningful
-   source text is available before asking the writing model for a script.
-3. Choose **Script for review** or **Script + animated video**. Free Edge speech
-   is the default for browser jobs. The channel's configured voice is also an
-   option; the news channel currently uses ElevenLabs.
-4. A **dry run** checks the source but skips paid writing, voice generation and
-   rendering. It does not create a pretend video in the review queue.
-5. Watch Activity for progress. A successful script or video stays **drafted**.
-   If rendering fails after writing, the saved draft remains available.
-6. Review the script, source and on-screen claims. A script can also be rendered
-   later from its detail page. Rendering returns the result to the review queue.
-
-The example Twitch channel is disabled until its sources and permissions are
-configured. Browser source generation currently supports article-based channels;
-it does not implement a Twitch clip editor.
+Open **Stream clips** to manage approved sources and import complete recordings.
+Inspect the result in **Fast review**. On the clip page you can correct the
+title, caption, layout or timing. A re-cut returns to the review queue.
+Every final caption includes source credit. The same text is available for a
+comment. TikTok drafts need the caption pasted into the app.
 
 The only browser job that posts is **Post now** on an approved, rendered video
 (tick "I understand this video will be posted publicly"). It posts to every platform
@@ -86,30 +69,17 @@ again from its detail page if you change your mind.
 
 `config/dashboard.yaml` contains the daily dollar limit, number of heavy jobs
 allowed in progress, job timeout and heartbeat timeout. Defaults are **$2 per UTC
-day**, **one heavy job (writing or rendering) in progress**, and **60 minutes per
-job**. Finding stories and collecting statistics are light jobs: they can run
-while a video renders, one of each per channel at a time.
+day**, **one heavy job** and **60 minutes per job**. Free discovery and
+account sync can run alongside the clip renderer.
 
-Each paid job reserves a conservative allowance calculated from the configured
-models, token ceilings and optional voice characters. The actual amount is often
-lower; unused allowance is released when the job finishes. Every paid call is
-checked before sending. A script longer than the voice allowance stops before
-voice generation. Dry runs and free source discovery remain available even if
-the spending limit has been reached.
-
-New AI calls are recorded in `cost_events`, including failed runs. Voice calls
-use `video.elevenlabs_usd_per_1000_chars` and the selected model in the channel
-YAML. This is an estimate, not an invoice: subscriptions and included credits
-change the billed amount. Cached results add no new charge. Requests without a
-known response retain a conservative **uncertain** estimate. API requests do not
-silently retry a possibly charged request.
+Paid jobs reserve an allowance from model prices and token ceilings.
+The worker checks the remaining budget before each paid call. Each charge
+goes in `cost_events`, including uncertain requests. Dry runs make no paid calls.
 
 The ledger combines new cost events, manual entries and earlier saved video
 costs, subtracting linked cost events from legacy totals to avoid double-counting.
-Older failed runs and voice charges were not reliably recorded; reconcile those
-with manual expenses. The old CSV is retained as a run log, not imported as a
-second copy of database spending. CLI runs record costs too; the **daily cap is
-for browser jobs**, not a global billing lock on independently started CLI runs.
+The daily cap covers command-line calls as well as dashboard jobs. The CSV
+is a separate run log. Keep manual expenses separate from estimated model costs.
 
 New timestamps use UTC. Historical local timestamps are interpreted using the
 server's local time zone for daily spending checks. Manual money entries use the
@@ -234,7 +204,7 @@ instead invoke the same collector once daily:
 
 ```bash
 python -m src.analytics.accounts --dry-run
-python -m src.analytics.accounts --channel news
+python -m src.analytics.accounts --channel twitch_clips
 ```
 
 The TikTok scheduler now uses the channel's encrypted connection. Legacy global
@@ -252,10 +222,10 @@ flowchart LR
     Pages --> DB[(SQLite)]
     Pages --> Job[Saved job + cost reservation]
     Job --> Worker[Separate Python worker]
-    Worker --> Sources[Configured sources / checked public article]
+    Worker --> Sources[Approved recordings]
     Sources --> AI[Shared LLM client + cache]
-    AI --> Draft[Sourced draft]
-    Draft --> Render[Voice + Pillow + FFmpeg]
+    AI --> Draft[Selected moments]
+    Draft --> Render[Captions + Pillow + FFmpeg]
     Render --> Review[Human review]
     Worker --> DB
     Accounts[Encrypted channel connections] --> Collector[Daily official API collector]
@@ -270,7 +240,7 @@ pytest -q tests/test_control_center.py
 Tests use temporary databases and mocked platform/AI requests. They cover login
 and form protection, encrypted tokens, one-use OAuth state, refresh rotation,
 latest-snapshot totals, duplicate submissions, concurrent job admission, spending
-limits, source failures, SSRF/redirect defenses, successful/failed renders, real
+limits, source checks, successful/failed renders, real
 subprocess startup, private range requests, and local FFmpeg media previews when
 FFmpeg is installed. No paid API requests are needed.
 

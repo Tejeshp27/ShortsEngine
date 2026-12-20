@@ -3,7 +3,7 @@
 #
 # Services:
 #   dashboard  — the FastAPI web app on port 8000
-#   pipeline   — the daily script-writing job (run manually)
+#   pipeline   — a clip cycle preview (run manually)
 #
 # Usage:
 #   docker compose run --rm dashboard \
@@ -11,7 +11,7 @@
 #   docker compose up dashboard          # start the dashboard
 #   docker compose run --rm pipeline     # run one pipeline pass
 #   docker compose run --rm pipeline \
-#     --channel news --dry-run           # test without paying
+#     python -m src.clips --channel twitch_clips cycle --dry-run           # test without paying
 # =============================================================
 
 services:
@@ -37,7 +37,7 @@ services:
       - DATABASE_PATH=/app/data/shortsengine.db
       # The independent clips runtime owns clip scheduling, including after dashboard restarts.
       - DASHBOARD_AUTO_CLIPS=false
-      # Preserve the dashboard's news scheduler; clip delivery reservations prevent duplicate sends.
+      # Preserve the dashboard scheduler; clip delivery reservations prevent duplicate sends.
     volumes:
       # Mount the data folders so they persist between container restarts.
       - ./output:/app/output
@@ -48,6 +48,7 @@ services:
       - ./recordings:/app/recordings
       # Read live channel/settings edits without rebuilding the image.
       - ./channels:/app/channels
+      - ./streamers:/app/streamers
       - ./config:/app/config:ro
     restart: unless-stopped
 
@@ -67,6 +68,7 @@ services:
       - ./models:/app/models
       - ./recordings:/app/recordings
       - ./channels:/app/channels
+      - ./streamers:/app/streamers
       - ./config:/app/config:ro
     command: ["python", "-m", "src.clips.runtime"]
     # Restart after host/process failures; stop gracefully before forced termination.
@@ -99,9 +101,9 @@ services:
       - ./recordings:/app/recordings
       # Use the same channel settings and price list as the dashboard.
       - ./channels:/app/channels
+      - ./streamers:/app/streamers
       - ./config:/app/config:ro
-    # The default entrypoint runs the news channel pipeline.
-    # Override on the command line with --channel or --dry-run.
-    command: ["python", "-m", "src.main", "--channel", "news"]
+    # Start with a free preview. Only run a real cycle after configuring approved sources.
+    command: ["python", "-m", "src.clips", "--channel", "twitch_clips", "cycle", "--dry-run"]
     # Profiles prevent the pipeline from starting with "docker compose up".
     profiles: ["pipeline"]

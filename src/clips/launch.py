@@ -123,7 +123,7 @@ def export_item(channel, config, settings, video_id, platforms):
     Validate one rendered clip and collect safe, ready-to-paste upload text.
 
     Args:
-        channel: The expected clips channel, preventing accidental news exports.
+        channel: The expected clips channel, preventing cross-channel exports.
         config: The channel's current YAML settings.
         settings: Validated current permission and editing settings.
         video_id: The local draft or approved video ID to export.

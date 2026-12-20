@@ -16,7 +16,7 @@
 <button class="btn">Apply</button>
 </form>
 <div class="cards">{{ ui.metric('Received', totals.income, 'Recorded payouts', true) }}{{ ui.metric('Spent', totals.expense, 'Estimated API costs + expenses', true) }}{{ ui.metric('Profit', totals.profit, 'Received minus spending', true) }}{{ ui.metric('Entries', entries|length, 'Includes earlier saved video costs') }}</div>
-<div class="notice subtle">Amounts are recorded in USD. API costs are estimates, including voice characters. An “uncertain” charge means a request ended without a confirmed usage response. Earlier untracked costs can be added as expenses.</div>
+<div class="notice subtle">Amounts are recorded in USD. API costs are estimates. An “uncertain” charge means a request ended without a confirmed usage response. Earlier untracked costs can be added as expenses.</div>
 <div class="split">
 <section class="panel">
 <h2>Add a payout or expense</h2>

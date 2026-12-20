@@ -1,16 +1,14 @@
 # =============================================================
 # src/dashboard/routes.py — the control-center pages and forms
 #
-# Pages:   /channels/<channel>, /money, /library, /new, /jobs
-# Forms:   connect/disconnect accounts, add money entries, find
-#          stories, write/render videos, record a public post
+# Account management, money, library, jobs, re-cuts and publishing.
 #
 # Login is checked once for every request by the middleware in
 # app.py. On top of that, every form that changes something calls
 # require_form_token(), which stops other websites from submitting
 # forms in your name ("CSRF" protection).
 #
-# Slow work (writing, rendering, collecting statistics) is never
+# Slow work (rendering, collecting statistics) is never
 # done inside a page request: it is saved as a job (jobs.py) and run
 # by a separate process (worker.py).
 #
@@ -23,14 +21,14 @@ import re
 import secrets
 import time
 from datetime import date
-from urllib.parse import urlencode, urlsplit
+from urllib.parse import urlencode
 
 from fastapi import APIRouter, Form, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 
 from src.dashboard import accounts, data, jobs, media
 from src.dashboard.app import render_page, require_form_token
-from src.dashboard.settings import channel_config, job_settings, list_channels
+from src.dashboard.settings import channel_config, list_channels
 from src.storage.database import get_connection
 from src.storage.finance import add_money_entry, money_summary, utc_now
 from src.storage.queries import delete_video_record, get_video_by_id, is_file_used_by_video
@@ -80,7 +78,7 @@ def queue(channel, kind, payload, dry_run, submission_id):
 
     Args:
         channel (str): The channel.
-        kind (str): "discover", "generate", "render" or "sync".
+        kind (str): A supported clip job.
         payload (dict): The job's options.
         dry_run (bool): True means no paid calls.
         submission_id (str): The form's random ID.
@@ -107,24 +105,6 @@ def check_platform(platform):
     """
     if platform not in PLATFORMS:
         raise ValueError("Choose TikTok, Instagram or YouTube.")
-
-
-def check_article_url(url):
-    """
-    Refuse a pasted article address that is not an ordinary web link.
-
-    Args:
-        url (str): The pasted address.
-
-    Raises:
-        ValueError: For non-http(s) links, links with a login, or very
-                    long addresses.
-    """
-    parts = urlsplit(url)
-    if parts.scheme not in ("http", "https") or not parts.hostname:
-        raise ValueError("Enter an ordinary public article URL.")
-    if parts.username or len(url) > 2048:
-        raise ValueError("Enter an ordinary public article URL.")
 
 
 # ---------------------------------------------------------------------------
@@ -188,7 +168,7 @@ def channel_page(request: Request, channel: str):
 
     Inputs:
         request: the incoming browser request.
-        channel: the channel's file name without ".yaml", for example "news".
+        channel: the channel's file name without ".yaml", for example "twitch_clips".
 
     Returns:
         The rendered channel page, or an error if the channel does not exist.
@@ -215,7 +195,7 @@ def sync_accounts(request: Request, channel: str, form_token: str = Form(""),
 
     Inputs:
         request: the incoming browser request.
-        channel: the channel's file name without ".yaml", for example "news".
+        channel: the channel's file name without ".yaml", for example "twitch_clips".
         form_token: the secret token that proves the form came from our page.
         submission_id: a one-time number from the form, so a double click
             does not start the same job twice.
@@ -374,7 +354,7 @@ def money_page(request: Request, channel: str = ""):
     Inputs:
         request: the incoming browser request.
         channel: optional channel name from the address bar, for example
-            /money?channel=news. Empty means "all channels".
+            /money?channel=twitch_clips. Empty means "all channels".
 
     Returns:
         The rendered money page with monthly totals and the full ledger.
@@ -450,7 +430,7 @@ def library_page(request: Request, channel: str = "", status: str = "", q: str =
 
     Inputs:
         request: the incoming browser request.
-        channel: optional channel to show only, for example "news".
+        channel: optional channel to show only, for example "twitch_clips".
         status: optional status to show only, for example "approved".
         q: optional words to look for in video titles (cut to 200 letters).
         page: which page of results to show, starting at 1.
@@ -478,7 +458,7 @@ def untracked_video(request: Request, path: str):
     Inputs:
         request: the incoming browser request.
         path: the file's location inside output/, for example
-            "news/2026-11-10-budget-vote.mp4". Paths outside output/ are refused.
+            "twitch_clips/2026-11-10-budget-vote.mp4". Paths outside output/ are refused.
 
     Returns:
         The rendered player page, or a "not found" error (404).
@@ -533,7 +513,7 @@ def remove_files_of_deleted_video(deleted):
 @router.post("/video/{video_id}/delete")
 def delete_video(request: Request, video_id: int, confirmed: bool = Form(False),
                  form_token: str = Form(default="")):
-    """Delete a video: its database record, MP4, script and storyboard.
+    """Delete a video: its record, MP4 and associated notes.
 
     Money already spent on it stays on the Money page. Videos that were
     sent to a platform, or that a job is working on, are refused.
@@ -565,7 +545,7 @@ def delete_untracked_video(request: Request, path: str = Form(...), confirmed: b
     Inputs:
         request: the incoming browser request.
         path: the file's location inside output/, for example
-            "videos/news/old-story.mp4". Paths outside output/ are refused.
+            "videos/twitch_clips/old-story.mp4". Paths outside output/ are refused.
         confirmed: whether the "cannot be undone" box was ticked.
         form_token: the secret token that proves the form came from our page.
 
@@ -643,185 +623,8 @@ def video_thumbnail(path: str):
 
 
 # ---------------------------------------------------------------------------
-# Making new videos
+# Re-cut and publish reviewed stream clips
 # ---------------------------------------------------------------------------
-
-def stories_from_job(job_id, channel):
-    """
-    Get the stories found by a finished "find stories" job.
-
-    Args:
-        job_id (str): The job, or "" for none.
-        channel (str): The channel the job must belong to.
-
-    Returns:
-        tuple: (list of story dicts, the job's explanation or None)
-    """
-    from src.dashboard.worker import saved_story
-
-    if not job_id:
-        return [], None
-    job = jobs.job_record(job_id)
-    if not job or job["channel"] != channel:
-        return [], None
-
-    stories = []
-    for story_id in job["result"].get("story_ids", []):
-        stories.append(saved_story(channel, story_id))
-    return stories, job["result"].get("reason")
-
-
-def article_channels(channels):
-    """
-    Keep only the channels whose videos are written from articles.
-
-    The "New video" page finds stories and writes scripts, which clips
-    channels don't do (they use python -m src.clips instead).
-
-    Args:
-        channels (list[dict]): From settings.list_channels().
-
-    Returns:
-        list[dict]: The same entries, without clips channels.
-    """
-    from src.clips.settings import is_clips_channel
-    kept = []
-    for channel in channels:
-        if channel["error"]:
-            kept.append(channel)
-            continue
-        if not is_clips_channel(channel_config(channel["key"])):
-            kept.append(channel)
-    return kept
-
-
-@router.get("/new")
-def new_video_page(request: Request, channel: str = "", source_job: str = ""):
-    """Show the "make a video" page.
-
-    Here the user picks a channel, finds stories (or pastes an article
-    link), and sees what writing and rendering would cost.
-
-    Inputs:
-        request: the incoming browser request.
-        channel: which channel to make a video for. Defaults to the first one.
-        source_job: optional id of a finished "find stories" job; its
-            stories are listed on the page.
-
-    Returns:
-        The rendered "new video" page.
-    """
-    channels = article_channels(list_channels())
-    if not channel and channels:
-        channel = channels[0]["key"]
-    config = channel_config(channel)
-    from src.clips.settings import is_clips_channel
-    if is_clips_channel(config):
-        raise ValueError(f"'{channel}' is a clips channel. Make its videos with: "
-                         f"python -m src.clips --channel {channel} run")
-
-    stories, reason = stories_from_job(source_job, channel)
-    if reason is None:
-        reason = "Find recent stories from this channel's configured sources."
-
-    return render_page(request, "new.html", {
-        "channels": channels,
-        "channel": channel,
-        "config": config,
-        "stories": stories,
-        "reason": reason,
-        "settings": job_settings(),
-        "submission_id": new_submission_id(),
-        "script_estimate": jobs.estimate_job(config, "generate", {"render": False}),
-        "free_estimate": jobs.estimate_job(config, "generate", {"render": True, "free_voice": True}),
-        "paid_estimate": jobs.estimate_job(config, "generate", {"render": True, "free_voice": False}),
-        "ranking_estimate": jobs.estimate_job(config, "discover", {"rank": True}),
-    })
-
-
-@router.post("/new/discover")
-def find_stories(request: Request, channel: str = Form(...), topic: str = Form(""),
-                 rank: bool = Form(False), dry_run: bool = Form(False),
-                 submission_id: str = Form(""), form_token: str = Form("")):
-    """Start a background job that finds current stories for a channel.
-
-    Inputs:
-        request: the incoming browser request.
-        channel: which channel to find stories for.
-        topic: optional words such as "NVIDIA". Stories must mention them,
-            and web news is searched too when the channel allows it.
-        rank: True to let the cheap AI model put the best stories first
-            (costs a little money).
-        dry_run: True to practise without any paid AI call.
-        submission_id: a one-time number so a double click starts one job.
-        form_token: the secret token that proves the form came from our page.
-
-    Returns:
-        A redirect to the new job's progress page.
-    """
-    require_form_token(request, form_token)
-    payload = {"topic": topic[:200], "rank": rank}
-    return queue(channel, "discover", payload, dry_run, submission_id)
-
-
-@router.post("/new/generate")
-def create_video(request: Request, channel: str = Form(...), story_id: int = Form(0),
-                 url: str = Form(""), title: str = Form(""), render: bool = Form(False),
-                 free_voice: bool = Form(True), dry_run: bool = Form(False),
-                 submission_id: str = Form(""), form_token: str = Form("")):
-    """
-    Start a job that writes a sourced script (and optionally renders it).
-
-    Exactly one source must be given: a found story OR a pasted link.
-    The result is a draft for review; nothing is ever published.
-    """
-    require_form_token(request, form_token)
-    url = url.strip()
-    has_story = bool(story_id)
-    has_url = bool(url)
-    if has_story == has_url:
-        raise ValueError("Choose one story or enter one article URL.")
-
-    if has_url:
-        check_article_url(url)
-    if has_story:
-        # Imported here: worker.py imports the AI client, which the
-        # rest of this file doesn't need.
-        from src.dashboard.worker import saved_story
-        saved_story(channel, story_id)   # raises if the story doesn't exist
-
-    payload = {"story_id": story_id, "url": url, "title": title[:300],
-               "render": render, "free_voice": free_voice, "animated": True}
-    return queue(channel, "generate", payload, dry_run, submission_id)
-
-
-@router.post("/video/{video_id}/render")
-def render_video(request: Request, video_id: int, free_voice: bool = Form(True),
-                 dry_run: bool = Form(False), submission_id: str = Form(""),
-                 form_token: str = Form("")):
-    """Start a background job that turns a saved script into an animated video.
-
-    Inputs:
-        request: the incoming browser request.
-        video_id: the video's number in the database.
-        free_voice: True for the free voice, False for the paid voice.
-        dry_run: True to practise without any paid call.
-        submission_id: a one-time number so a double click starts one job.
-        form_token: the secret token that proves the form came from our page.
-
-    Returns:
-        A redirect to the new job's progress page. Refuses videos that do
-        not exist or that were already posted.
-    """
-    require_form_token(request, form_token)
-    video = get_video_by_id(video_id)
-    if not video:
-        raise HTTPException(404, "Video not found")
-    if video["status"] == "posted":
-        raise ValueError("Create a new draft instead of rendering over a posted video.")
-    payload = {"video_id": video_id, "free_voice": free_voice, "animated": True}
-    return queue(video["channel"], "render", payload, dry_run, submission_id)
-
 
 @router.post("/video/{video_id}/clip")
 def recut_clip(request: Request, video_id: int, start: float = Form(...), end: float = Form(...),
@@ -863,7 +666,6 @@ def recut_clip(request: Request, video_id: int, start: float = Form(...), end: f
     payload = {"video_id": video_id, "start": moment["start"], "end": moment["end"],
                "hook_title": moment["hook_title"], "layout": layout}
     response = queue(video["channel"], "clip_render", payload, False, submission_id)
-    record_recut_edits(video_id, clip, moment, layout)
     return response
 
 

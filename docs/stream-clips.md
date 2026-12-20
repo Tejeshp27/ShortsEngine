@@ -1,8 +1,7 @@
 <!-- Operating guide for the local Twitch/Kick clipping pipeline, its API limits and reproducible tests. -->
 # Twitch and Kick clipping automation
 
-This extends the existing ShortsEngine app. It keeps the news channel, login,
-encrypted publishing accounts and review queue. The clips workflow is:
+ShortsEngine uses a private dashboard, encrypted publishing accounts and a human review queue.
 
 ```text
 Official Twitch clips ──┐
@@ -507,10 +506,7 @@ SQLite and overrides the YAML's initial `automation.enabled` value.
 
 Connect the **clips channel's own** YouTube/TikTok accounts under Channels.
 After validating drafts, start automation and set `automation.publish_dry_run: false` to enable
-scheduled uploads of approved clips. Set `require_approval: false` only if you
-explicitly want technically checked clips automatically approved. That option
-applies only to clips with passing quality checks and no quality warnings; it does
-not change mandatory review for the news channel.
+scheduled uploads of approved clips. Each clip requires review.
 Use `youtube.privacy: private` initially and explicitly choose public when ready.
 Set posting times to an empty list to disable scheduled uploads. **Post now** is
 an explicit publishing action and has its own dry-run checkbox.

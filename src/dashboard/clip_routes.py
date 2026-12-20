@@ -310,7 +310,9 @@ def clips_page(request: Request, channel: str):
         state = connection.execute("SELECT * FROM clip_automation WHERE channel=?", (channel,)).fetchone()
     finally:
         connection.close()
+    from src.clips.capacity import draft_count
     return render_page(request, "clips.html", {
+        "draft_count": draft_count(channel),
         "channel": channel, "config": config, "settings": load_clip_settings(config),
         "clips": clips, "recordings": recordings, "statuses": statuses, "automation": state,
         "submission_id": secrets.token_urlsafe(24),

@@ -1,6 +1,6 @@
 # ShortsEngine
 
-A multi-channel content automation app. Its main channel records approved
+ShortsEngine records approved
 Twitch, Kick and YouTube streamers live, finds the genuinely funny or surprising moments, edits
 them into vertical clips with the streamer's face kept whole, accurate captions and
 natural titles, checks every clip automatically, and sends it to a human review
@@ -38,122 +38,9 @@ Research behind these rules: [docs/VIRAL_CONTENT_RESEARCH.md](docs/VIRAL_CONTENT
 Twitch metadata discovery and manual imports: [docs/source-discovery.md](docs/source-discovery.md).
 The supervisor runs under launchd on a Mac that stays awake, online and logged in.
 
-The original news channel (AI-written, fact-checked explainer videos) still works:
-it finds stories, writes and renders captioned vertical MP4s, and sends them through
-the same review queue. A private dashboard manages channels, accounts,
-production, spending and performance. Approved videos post as Instagram and
-Facebook Page Reels and YouTube Shorts, and upload to TikTok drafts, from a
-"Post now" button or a schedule.
-
-Built as a portfolio project demonstrating real-world software engineering: REST APIs,
-AI integration, OAuth, database design, data pipelines, Docker, and CI/CD.
-
----
-
-## Architecture
-
-**Clips channel (the main one): from a live stream to a reviewed, posted clip.**
-
-```
- approved streamers (permission in channels/<name>.yaml; revoked = switched off everywhere)
-        │
-        ▼
- live recorder ──► 30-min pieces ──► Whisper words + sound labels + chat bursts
-        │                                   │
-        │                                   ▼
-        │                 local ranking ──► scout (Sonnet) ──► editor (Haiku): keep / reject + start/end
-        │                                   │
-        ▼                                   ▼
- raw footage deleted            trim ─► captions ─► layout (face never cut) ─► FFmpeg render
- (short excerpt kept)                               │
-                                                    ▼
-                  ┌──────────────── quality gate (every render) ────────────────┐
-                  │ layout check + contact sheet · audio · captions · content   │
-                  │ content safety filter: personal info on screen · music      │
-                  │ (a hit → "needs review", never auto; slur and adult-picture │
-                  │ checks exist and are switched off on this channel)          │
-                  └──────────────────────────────┬───────────────────────────────┘
-                                                 ▼
-                    review queue  ◄── owner: clip page or fast review (/review)
-                     │        ▲                 │ decisions + reasons + edits
-                     │        └── autopilot judge (shadow mode) learns from them;
-                     │            frozen taste test fails if it agrees less
-                     ▼
-              upload gate (one function, every upload): approved · permission · credit ·
-              quality + safety · not the same moment twice · post text fits the platform ·
-              channel not paused by the account health monitor · daily limit
-                     │
-                     ▼
-        YouTube Shorts / TikTok drafts (official APIs) ──► daily statistics
-                     │                                          │
-                     ▼                                          ▼
-        account health monitor (removed / claimed / reach drop → pause + alert)   feedback to ranking
-
- Around it, running 24/7: supervisor (launchd) · job queue with retries and backoff ·
- daily database backups (keep 14) · cleanup of old renders · daily spending cap ·
- Health page + alert banner (/health)
-```
-
-**News channel (the original pipeline).**
-
-```
-RSS feeds ──► dedupe + filter ──► Claude Haiku (rank) ──► Claude Sonnet (write)
-                                                                    │
-                                                           output/*.md + DB (drafted)
-                                                                    │
-                                        FastAPI dashboard ──► human review ──► approved
-                                                                                    │
-                                        edge-tts (voiceover) + Pillow (frames) + FFmpeg
-                                                                                    │
-                                                                              9:16 MP4
-                                                                                    │
-                                        TikTok Content Posting API / Instagram Graph API
-```
-
----
-
-## What it does
-
-1. **Fetches** stories from RSS feeds (NPR, PBS NewsHour, BBC)
-2. **Ranks** them with Claude Haiku (~$0.001/run) to find the most newsworthy story
-3. **Writes** a neutral, sourced script with Claude Sonnet in the channel's style ("News Made
-   Simple": hook → what happened → simple explanation/analogy → why it matters → each side →
-   what's next → slogan), then **self-checks** it with Claude Haiku (hook, clarity, neutrality,
-   accuracy against the source, plus word-count checks in code) and rewrites once if needed
-4. **Saves** every script to the database as `drafted` for human review
-5. **Renders** a fully animated 9:16 MP4: a new shot every 1–3 seconds (licensed stock footage
-   or real Creative Commons photos of named people and places), an animated graphic for every
-   sentence, keyword captions in the safe zone, naturally paced voice, ducking music and sound
-   effects at -14 LUFS — after an automatic **quality gate** (see below)
-6. **Approves** scripts and videos through a FastAPI web dashboard
-7. **Publishes** approved videos as Instagram and Facebook Page Reels (Meta Graph API)
-   and YouTube Shorts (YouTube Data API), using resumable uploads so no public
-   hosting is needed, and uploads them to TikTok drafts
-8. **Collects daily account and public-post metrics** from connected accounts and
-   feeds saved performance back into ranking; live connections require approved platform access
-
-A typical full run costs **$0.05–$0.08** in AI API calls (script + self-check ≈ 2–4¢, animated storyboard ≈ 3–4¢), plus the voice (free, or ~$0.30 with ElevenLabs at the configured rate).
-
----
-
-## Tech stack
-
-| Layer | Technology | Why |
-|-------|-----------|-----|
-| Language | Python 3.12 | Industry standard for data/AI pipelines |
-| AI | Anthropic Claude (Haiku 4.5, Sonnet 4.6, Sonnet 5.5; chosen per task by benchmark) | Cheapest model that does each job well; model names live in the channel YAML |
-| News | RSS + feedparser | Free; no scraping ToS issues |
-| Web framework | FastAPI + uvicorn | Industry standard, async, auto-docs, used at scale |
-| Database | SQLite (Postgres upgrade path) | Zero-setup for development; easy migration |
-| Video | edge-tts, Pillow, FFmpeg; optional ElevenLabs | Free voice/rendering path, with tracked estimates for optional paid voice |
-| Stream clips | Streamlink, whisper.cpp, OpenCV (YuNet faces), sherpa-onnx (voices, sounds) | Recording, speech-to-text and detection all run locally for free |
-| Publishing | TikTok Content Posting API, Meta Graph API, YouTube Data API v3 | Official APIs only |
-| Auth | bcrypt passwords, signed sessions and encrypted per-channel OAuth tokens | Platform flows still need approved apps and live credential testing |
-| Testing | pytest | Industry standard Python test framework |
-| CI/CD | GitHub Actions | Runs tests on every push; green checkmarks on the repo |
-| Deployment | Docker + Docker Compose | Same setup locally and on the server |
-
----
+The dashboard manages streamer permissions, review, connected accounts,
+publishing, analytics and spending. The old article feeds, script writer,
+voice generators and both news renderers have been retired.
 
 ## Setup
 
@@ -180,79 +67,37 @@ cp .env.example .env
 
 ---
 
-## Running the pipeline
+## Drafts and feedback
+
+The Clips page shows how many drafts are waiting. At 20 per channel, new
+recordings and draft production pause. Existing recordings can finish. Review
+drafts to get below the limit. Automation must also be enabled to resume.
+
+Save a re-cut, title, hook or post caption in the dashboard. ShortsEngine keeps
+the before and after values. Approve the result to teach the editor. The next
+AI selection uses examples from the streamer's latest 20 edited approvals.
+Three overlapping timing edits are enough for a median timing suggestion.
+Choosing a different segment is counted separately. These are prompt examples,
+so the model can still miss a cut. Changes made in external apps are invisible.
+
+## First run
+
+Keep credentials in the ignored local `.env` file. Anthropic powers the clip
+scout, editor and judge. Twitch credentials power live checks. Google and TikTok
+credentials connect the upload accounts. Kick credentials are optional.
+Existing installations can retire their news, voice, stock, music and image API
+keys if unused elsewhere. Removing a key does not cancel a subscription.
 
 ```bash
-# See today's new stories (free — no AI calls)
-python -m src.main --channel news --list
-
-# Test the whole pipeline without spending anything
-python -m src.main --channel news --dry-run
-
-# Real run: AI picks a story and writes the script (~$0.01–0.03)
-python -m src.main --channel news
-
-# Choose the story yourself (number from --list)
-python -m src.main --channel news --pick 3
-
-# Review and approve drafted scripts
-python -m src.main --channel news --review
-
-# Render an approved script into a fully animated video (~3 cents)
-python -m src.main --channel news --render --animated
-
-# Classic render: one still picture per caption (free, no AI call)
-python -m src.main --channel news --render
-
-# Print a cost and activity report (every channel; add --channel news for one)
+python -m src.clips --channel twitch_clips cycle --dry-run
+python -m src.main --channel twitch_clips --review
 python -m src.main --report
 ```
 
----
+The first command previews the pipeline without spending money. Review is
+interactive and saves decisions. The report reads recorded costs.
 
-## Animated videos
-
-`--render --animated` builds every frame of the video in three layers:
-
-| Layer | What it is | Code |
-|-------|-----------|------|
-| 1. Background | A new shot at least every 2.8 s: a freely licensed photo of the person/place named (Wikimedia Commons, slow zoom) or a hand-checked stock clip (slow pan) | `photos.py`, `footage.py`, `shots.py` |
-| 2. Graphic | One animated graphic per sentence — ten templates: headline, name card (with photo), icon label, counting number, versus, analogy, bullet list, timeline, bar chart, stamp | `src/video/animation/scenes.py` |
-| 3. Overlays | 1–3-word captions with the keyword in the accent colour, inside the platforms' safe zone; brand bug, section label, progress bar, section wipes and an end card | `src/video/animation/overlays.py` |
-| Sound | Paced voice, quiet music that ducks under it, whooshes and pops — CC0 or your own licensed tracks only, mixed to -14 LUFS | `src/video/pacing.py`, `src/video/sound_design.py` |
-
-**How it works**
-
-1. **Storyboard** (`storyboard.py`) — the script is split into "beats" (a sentence, or part of a
-   long one). One AI call picks a footage topic and a graphic for every beat. The result is
-   saved as `<script>_storyboard.json` next to the script, so re-rendering is free and any
-   scene can be edited by hand.
-2. **Accuracy checks** — the AI's answer is never trusted blindly. On-screen words must come
-   from the sentence being spoken, numbers and names must be in the script, and a claim must
-   keep its "says" / "argues" (so *"Massie argues the law was broken"* can never appear as
-   *"THE LAW WAS BROKEN"*). Anything that fails is replaced by a plain headline of the spoken
-   words. The render then prints every graphic beside its spoken words for the human fact-check.
-3. **Footage** (`footage.py`) — stock video search is unreliable (searching "white house" on
-   Pixabay returns cats), so each channel lists hand-checked `footage_topics` in its YAML and
-   the AI may only choose from that list.
-4. **Render loop** (`renderer.py`) — for each of the ~30 frames per second: take the next
-   picture from the footage clip, draw the graphic and overlays on it with Pillow, and pipe it
-   straight to FFmpeg. A 95-second video renders in about 90 seconds.
-
-5. **Quality gate** (`quality_gate.py`) — before drawing any frame, the plan is checked: no shot
-   over 3 s, every scene has a visual, every clip/photo/sound has a licence and credit, captions
-   stay in the safe zone, the soundtrack is about -14 LUFS, and the video is near the target
-   length. Errors stop the render; warnings are saved in `<video>_quality.json`. Credits are
-   saved in `<video>_credits.txt`. See `docs/video-quality-upgrade.md` for the full audit.
-
-Colours, frame rate, footage topics and the storyboard model are all per-channel settings
-under `video.animation` and `models.storyboard` in the channel YAML. Icons are Google's
-Noto Emoji (Apache 2.0) and the font is Montserrat (SIL Open Font License) — both free for
-commercial use.
-
----
-
-## Clips channel (Twitch + Kick highlights)
+## Streamer clips
 
 Current status, counts and owner actions are in [AUTOMATION_STATUS.md](AUTOMATION_STATUS.md)
 and [HUMAN_SETUP_GUIDE.md](HUMAN_SETUP_GUIDE.md).
@@ -310,8 +155,7 @@ download workflow; the supervisor no longer calls that finder. Kick uses
 creator-supplied recordings or a completed-recording inbox; its published API has
 no clip/VOD-download endpoint. Neither platform grants arbitrary footage access.
 
-The approved streamers are listed in `channels/twitch_clips.yaml` (and in the
-permission table in `CLAUDE.md`): **Kai Cenat, StableRonaldo, Adapt, Marlon, Lacy,
+The approved streamers are listed in `channels/twitch_clips.yaml`: **Kai Cenat, StableRonaldo, Adapt, Marlon, Lacy,
 JasonTheWeen, DDG and DUB on Twitch, Adin Ross on Kick and IShowSpeed on YouTube**
 (Silky is listed but switched off). Every entry needs a permission note and date;
 a streamer without them, switched off, or marked `permission_revoked` is refused
@@ -472,7 +316,7 @@ part, an AI second opinion for hate speech, is off by default).
   power, failed jobs, spending, backups, account tokens, stuck uploads, posting
   pauses, clip supply, streamer permissions, safety filter.
 - **Retries with backoff** (`src/dashboard/retries.py`). Free, repeat-safe jobs
-  (re-cutting a clip, finding clips, statistics) are retried automatically with a
+  (finding clips and collecting statistics) are retried automatically with a
   doubling wait; posting and paid jobs never are. Scheduled jobs that keep failing
   are tried less often.
 - **Daily database backups** (`src/storage/backups.py`, newest 14 kept, each one
@@ -529,23 +373,18 @@ python -m src.dashboard.app
 
 Features: an overview with channel totals and history charts, per-channel account
 connections, daily statistics, a private searchable video library with playback,
-a review queue, stream-clip monitoring/automation, payouts and spending, and source-based video creation in background
-jobs. The interface uses warm neutral colors and a restrained olive accent.
+a review queue, stream monitoring, payouts and spending.
 
-**Restart the dashboard after upgrading** and install the updated requirements.
-Your existing login and videos remain intact. New tables are added automatically.
-
-- Open **New video** to find stories or paste an article URL. Typing a topic (e.g.
-  "NVIDIA") searches recent news across the web as well as the channel's feeds,
-  using free services (GDELT, and NewsAPI when a key is set). Choose a script or
-  an animated video; every result stays drafted until you review it.
-- Browser jobs default to a free voice, show a conservative cost allowance, and
-  support a free dry run. Default limits: **$2 per UTC day**, **one video being written or rendered at a
-  time** (finding stories and collecting statistics can run alongside it).
-- Open **Channels** to connect verified TikTok/Instagram accounts. New tokens are
-  encrypted per channel. Live OAuth still needs your approved developer apps.
-- Open **Money** to record payouts and expenses. New AI/voice estimates are tracked
-  in the database; earlier untracked costs may require manual reconciliation.
+- Open **Stream clips** to manage permissions, import recordings and check sources.
+- Open **Fast review** to review one draft at a time. Open its detail page for
+  re-cuts, post text and the copyable credit comment. A full-length context line
+  stays visible. The streamer credit overlay stays off. Post text credits the
+  approved streamer and any known clipper. TikTok inbox uploads contain video
+  only. Paste the caption in the app and add a comment manually if desired.
+- Open **Channels** to connect the clips channel's TikTok and YouTube accounts.
+  The collector skips accounts whose channel has been removed.
+- Open **Money** to check estimates and enter manual expenses. The default
+  daily limit is $2 UTC. Clip processing and re-cutting share one worker slot.
 - Open **Video library** to search, watch, and review files. MP4s without database
   records are flagged. Videos and thumbnails require login.
 
@@ -572,95 +411,17 @@ The login rules are in `src/dashboard/auth.py`, with tests in `tests/test_dashbo
 
 ## Project structure
 
-```
-shortsengine/
-  channels/             # one YAML config per channel (news.yaml, twitch_clips.yaml)
-  streamers/            # per-streamer layout profiles (webcam box, default layout, approved)
-  config/               # shared settings: prices, dashboard limits, runtime (retries, backups, cleanup,
-                        # health), review reasons, safety word lists, platform text rules
-  src/
-    sources/            # RSS, web news search and the official Twitch API
-    generation/         # Claude script writing (llm.py, prompts.py, ranking.py, writer.py)
-    video/              # voiceover (tts.py), captions, Pillow frames, FFmpeg render
-      animation/        # animated video engine: storyboard, footage, scenes, renderer
-    publishing/         # TikTok, Instagram, Facebook and YouTube clients, scheduler
-    clips/              # clips channel: record, rank, edit, layout, quality gate, safety filter,
-                        # judge/autopilot, taste test, permissions, supply, duplicates, cleanup
-    storage/            # SQLite schema, all queries in one place, cost reports, daily backups
-    analytics/          # metrics collector, feedback loop, account health monitor, posting times
-    dashboard/          # FastAPI web app: login, pages, job queue + retries, health, fast review
-    main.py             # command-line entry point
-  assets/fonts/         # Montserrat font (open licence) used for on-screen text
-  docs/                 # operating guides, the clip master plan and autopilot plan, research reports
-  tests/                # 1,100+ offline pytest tests, golden layout set (tests/golden), taste test set (tests/taste)
-  Dockerfile            # containerised build
-  docker-compose.yml    # dashboard + pipeline services
-  .github/workflows/    # GitHub Actions CI
-```
-
----
-
-## Multi-channel design
-
-Every channel-specific detail (niche, tone, models, voice, sources, schedule) lives in a
-YAML file. Adding another channel of an existing type (news, or `type: clips`) requires
-only a new config file — no Python changes.
-
-```yaml
-# channels/news.yaml (excerpt)
-name: "News Made Simple"
-niche: "US politics and current events"
-audience: "College students who don't follow the news closely"
-models:
-  ranking: "claude-haiku-4-5"   # cheap — just picks headlines
-  writing: "claude-sonnet-4-6"  # stronger — final script
-sources:
-  - type: rss
-    url: "https://feeds.npr.org/1001/rss.xml"
-```
-
----
-
-## Cost controls
-
-| Guard | Location |
-|-------|----------|
-| Cheap model for ranking, stronger model only for words that get published (script, on-screen text) | `models:` in channel YAML |
-| Storyboard saved next to the script — re-rendering a video is free | `<script>_storyboard.json` |
-| Stock footage and icons downloaded once and reused | `cache/stock_video/`, `cache/icons/` |
-| `max_tokens` and `effort` level on every API call | `llm:` in channel YAML |
-| Max AI calls per run guard | `llm.max_calls_per_run` |
-| Cached AI answers reused (never pay twice for the same input) | `cache/llm/` |
-| Articles downloaded once, HTML stripped, trimmed | `cache/articles/` |
-| Already-processed stories skipped | `src/storage/history.py` |
-| Prompt caching for the system prompt | `src/generation/llm.py` |
-| `--dry-run` mode: full pipeline, zero API spend | `src/main.py` |
-| Per-run cost log | `output/cost_log.csv` |
-
----
-
-## Roadmap
-
-| Phase | Status | Description |
-|-------|--------|-------------|
-| 0 | ✅ Done | Project setup |
-| 1 | ✅ Done | News script generator (Claude AI) |
-| 2 | ✅ Done | Video production (TTS + Pillow + FFmpeg) |
-| 3 | ✅ Done | SQLite database + human review queue |
-| 4 | ✅ Done | Instagram + Facebook Reels, YouTube Shorts, TikTok drafts, "Post now" + schedule |
-| 5 | ✅ Done | FastAPI dashboard |
-| 6 | ✅ Done | Analytics + feedback loop |
-| L | ✅ Running | Stream clips channel: live recorder → moments → clips → review queue (posting is a dry run until the owner turns it on) |
-| 7 | ✅ Done | Dockerfile + GitHub Actions CI + portfolio polish (no server deployed yet) |
-| Clips 0-9 | ✅ Done | Clip master plan: layouts that never cut the face, quality gate, golden test set ([plan](docs/CLIP_MASTER_PLAN.md)) |
-| 10 | 🟡 Shadow mode | Autopilot: structured reviews, owner judge, shadow mode, weekly learning ([plan](docs/AUTOPILOT_PLAN.md)) |
-
----
+- `src/clips/` handles approved sources, recording, selection, review and safety.
+- `src/video/` handles audio, framing, captions, layout and encoding.
+- `src/sources/` checks stream platforms. `src/generation/llm.py` meters model calls.
+- `src/dashboard/` serves the private dashboard and runs background jobs.
+- `src/storage/`, `src/publishing/` and `src/analytics/` manage persistence,
+  approved uploads and account statistics.
 
 ## Running tests
 
 ```bash
-pytest -v                       # 1,100+ fast offline tests (under a minute)
+pytest -v                       # fast offline tests
 pytest -m golden                # golden layout tests: renders 23 cases from real clips (about 6 minutes)
 python -m src.clips.taste_test run   # frozen taste test: fails if the judge agrees with the owner less than before
 ```
@@ -675,11 +436,11 @@ GitHub Actions runs the suite automatically on every push.
 ## Deploying to a server
 
 See [docs/deploy.md](docs/deploy.md) for a step-by-step guide to deploying on a
-$6/month DigitalOcean server with Docker, cron scheduling, and optional HTTPS.
+$6/month DigitalOcean server with Docker and optional HTTPS.
 
 ```bash
 docker compose up -d dashboard
-docker compose run --rm pipeline --channel news
+docker compose run --rm pipeline  # dry run
 ```
 
 ## Scheduler and spending safeguards
@@ -712,10 +473,9 @@ A dry run prints the slot without reserving it or uploading anything:
 python -m src.publishing.scheduler --dry-run
 ```
 
-Analytics totals use the latest cumulative snapshot per video/platform, rather than
-adding daily snapshots. Render AI spending is added to the video's database total
-even if rendering fails. ElevenLabs voice spending is tracked as an estimate from the
-number of characters sent (`video.elevenlabs_usd_per_1000_chars` in the channel YAML).
+Analytics uses the latest cumulative snapshot per video and platform.
+Each paid model call reserves its estimated cost before the request. If a
+request times out, its reservation remains visible as an uncertain charge.
 
 Run the offline regression tests with the virtual environment activated:
 
@@ -731,3 +491,16 @@ AI coding assistant**; **Codex is used occasionally** for smaller tasks. Both fo
 same rules in [`CLAUDE.md`](CLAUDE.md): `AGENTS.md`, the file Codex reads, simply points
 there. Every change needs tests and plain-English documentation so I can explain any
 part of the code.
+
+## Dashboard
+
+Open the [local dashboard](http://127.0.0.1:8000). Overview shows how many clips
+need a decision. Use Stream clips to manage recording, Review queue to edit,
+and Fast review to swipe through drafts. On a phone, use Menu to open the full
+navigation. Insights groups analytics, acceptance and costs. Manage contains
+channel accounts, activity and health.
+
+The one-time offline reset in `src/storage/reset.py` is specific to the
+December 2026 database. Its recovery journal, original SQLite snapshot and
+post identifiers are private files under `backups/restart-v2/`. The snapshot
+does not contain media. After purge, the old videos cannot be restored from it.

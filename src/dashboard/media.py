@@ -44,7 +44,7 @@ def output_file(path, suffix=None):
                       missing, outside output/, or has the wrong ending.
 
     Example:
-        output_file("output/news/story.md", ".md")    # → Path(...)
+        output_file("output/twitch_clips/story.md", ".md")    # → Path(...)
         output_file("../.env")                         # → None
     """
     if not path:
@@ -73,7 +73,7 @@ def relative_video(path):
         path (str or Path or None): The saved video path.
 
     Returns:
-        str or None: For example "videos/news/story.mp4", or None if
+        str or None: For example "videos/twitch_clips/story.mp4", or None if
                      the path is not a safe MP4 file.
     """
     candidate = output_file(path, ".mp4")
@@ -87,7 +87,7 @@ def requested_video(relative):
     Turn a path from a page link back into a checked MP4 file.
 
     Args:
-        relative (str): For example "videos/news/story.mp4".
+        relative (str): For example "videos/twitch_clips/story.mp4".
 
     Returns:
         Path or None: The file, or None if it is unsafe or missing.
@@ -212,7 +212,7 @@ def untracked_entries(known_paths):
         relative = relative_video(path)
         if relative is None or relative in known_paths:
             continue
-        # "videos/news/story.mp4" → the channel is the middle folder.
+        # "videos/twitch_clips/story.mp4" → the channel is the middle folder.
         parts = Path(relative).parts
         if len(parts) > 2:
             channel = parts[1]

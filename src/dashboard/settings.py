@@ -47,7 +47,6 @@ class JobSettings(BaseModel):
         max_job_minutes: A job running longer than this is stopped.
         stale_after_seconds: A job whose worker has been silent this
                              long is marked "interrupted".
-        max_source_chars: Largest article size a channel may send to the AI.
         quiet: Run every job at low (background) priority, so rendering uses the
                Mac's efficiency cores and the fan stays quiet (jobs take longer).
     """
@@ -56,7 +55,6 @@ class JobSettings(BaseModel):
     max_in_progress: int = Field(default=1, ge=1, le=4)
     max_job_minutes: int = Field(default=60, ge=1, le=240)
     stale_after_seconds: int = Field(default=90, ge=30, le=600)
-    max_source_chars: int = Field(default=20000, ge=1000, le=50000)
     quiet: bool = True
 
 
@@ -79,12 +77,16 @@ def job_settings():
     return JobSettings(**job_section)
 
 
+class UnsupportedChannel(ValueError):
+    """This file belongs to a retired channel type, so leave it out of the dashboard."""
+
+
 def channel_config(channel):
     """
     Load one channel's YAML settings.
 
     Args:
-        channel (str): The channel's file name without ".yaml", e.g. "news".
+        channel (str): The channel's file name without ".yaml", e.g. "twitch_clips".
 
     Returns:
         dict: Everything in channels/<channel>.yaml.
@@ -94,7 +96,7 @@ def channel_config(channel):
                     the YAML is broken, or the channel has no name.
 
     Example:
-        channel_config("news")["name"]   # → "News Made Simple"
+        channel_config("twitch_clips")["name"]   # → "Stream Highlights"
     """
     if not re.fullmatch(VALID_CHANNEL_NAME, channel):
         raise ValueError("Choose a valid channel.")
@@ -114,7 +116,14 @@ def channel_config(channel):
 
     if not isinstance(config, dict) or not config.get("name"):
         raise ValueError(f"Add a name to channels/{channel}.yaml.")
+    if config.get("type") != "clips":
+        raise UnsupportedChannel("Only stream clips channels are supported.")
     return config
+
+
+def clip_channel_keys():
+    """Return the configured clip channel names so old accounts are never contacted."""
+    return {channel["key"] for channel in list_channels() if not channel["error"]}
 
 
 def list_channels():
@@ -140,6 +149,8 @@ def list_channels():
                 "platforms": config.get("platforms", []),
                 "error": "",
             })
+        except UnsupportedChannel:
+            continue
         except ValueError as error:
             channels.append({
                 "key": key,

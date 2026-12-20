@@ -5,15 +5,13 @@
 # =============================================================
 
 from datetime import datetime, timezone
-from types import SimpleNamespace
 from unittest.mock import Mock
 
 import pytest
 
 from src.storage import database, queries
 from src.publishing import scheduler
-from src.analytics import collector, feedback
-from src import main
+from src.analytics import collector
 
 
 @pytest.fixture
@@ -103,8 +101,8 @@ def test_scheduler_dry_run_does_not_reserve_slots(video_setup, monkeypatch):
     conn.close()
 
 
-def test_latest_snapshot_used_in_dashboard_and_feedback(video_setup):
-    """Both readers use the newest snapshot, including same-second ties and decreases."""
+def test_latest_snapshot_used_in_dashboard(video_setup):
+    """The dashboard uses the newest snapshot, including same-second ties and decreases."""
     video_id, _ = video_setup
     queries.mark_posted(video_id)
     collector.save_metrics(video_id, "tiktok", views=100, likes=10)
@@ -113,28 +111,3 @@ def test_latest_snapshot_used_in_dashboard_and_feedback(video_setup):
     summary = collector.get_metrics_summary("news")[0]
     assert summary["total_views"] == 140
     assert summary["total_likes"] == 14
-    top, _ = feedback._load_top_and_bottom_stories("news")
-    assert top[0]["total_views"] == 140
-
-
-@pytest.mark.parametrize("fails", [False, True])
-def test_render_cost_saved_even_after_failure(video_setup, monkeypatch, fails):
-    """Render charges add to existing costs and are logged when FFmpeg fails."""
-    from src.video import render
-    video_id, _ = video_setup
-    client = SimpleNamespace(total_cost=0.03, write_cost_log=Mock())
-    monkeypatch.setattr("src.generation.llm.LLMClient", Mock(return_value=client))
-    monkeypatch.setattr(main, "print_cost_summary", Mock())
-    renderer = Mock(return_value="result.mp4")
-    if fails:
-        renderer.side_effect = RuntimeError("FFmpeg failed")
-    monkeypatch.setattr(render, "render_video", renderer)
-    args = SimpleNamespace(channel="news", dry_run=False, animated=True)
-    config = {"video": {"voice": "test"}, "llm": {"max_calls_per_run": 5}}
-    if fails:
-        with pytest.raises(RuntimeError, match="FFmpeg failed"):
-            main.run_render_pipeline(args, config)
-    else:
-        main.run_render_pipeline(args, config)
-    assert queries.get_video_by_id(video_id)["total_cost_usd"] == pytest.approx(0.05)
-    client.write_cost_log.assert_called_once()

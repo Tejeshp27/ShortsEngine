@@ -15,7 +15,7 @@ def load_channel_config(channel_name):
     Load a channel config from channels/<channel_name>.yaml.
 
     Args:
-        channel_name (str): The channel name, e.g. "news".
+        channel_name (str): The channel name, e.g. "twitch_clips".
                             Must match a file in the channels/ folder.
 
     Returns:
@@ -25,8 +25,8 @@ def load_channel_config(channel_name):
         SystemExit: If the file doesn't exist, with a helpful message.
 
     Example:
-        config = load_channel_config("news")
-        print(config["name"])  # "News Made Simple"
+        config = load_channel_config("twitch_clips")
+        print(config["name"])  # "Stream Highlights"
     """
     # Build the path relative to the project root.
     # os.path.join handles slashes correctly on all operating systems.

@@ -4,14 +4,14 @@
 <div>
 <div class="eyebrow">Your content</div>
 <h1>Video library</h1>
-<p>{{ total }} item{{ '' if total == 1 else 's' }} · Scripts, finished videos, and files awaiting a record.</p>
+<p>{{ total }} item{{ '' if total == 1 else 's' }} · Clips and files awaiting a record.</p>
 </div>
-<a class="btn btn-primary" href="/new">+ New video</a>
+<a class="btn btn-primary" href="/review">Fast review</a>
 </div>
 <form class="filter-form" method="get">
 <div class="form-group search">
 <label for="search">Search titles</label>
-<input id="search" name="q" value="{{ q }}" placeholder="Find a story…" maxlength="200">
+<input id="search" name="q" value="{{ q }}" placeholder="Find a clip…" maxlength="200">
 </div>
 <div class="form-group">
 <label for="channel">Channel</label>
@@ -27,7 +27,7 @@
 </form>
 <div class="video-grid">{% for video in items %}{% set link = '/video/' ~ video.id if video.id else '/library/untracked?path=' ~ (video.relative|urlencode) %}
 <article class="video-card">
-<a class="video-preview" href="{{ link }}" aria-label="Open {{ video.story_title }}">{% if video.relative %}<img loading="lazy" src="/media/thumbnail/{{ video.relative|urlencode }}" alt="Preview of {{ video.story_title }}">{% else %}<span>Script awaiting a render</span>{% endif %}<span class="badge badge-{{ video.status }}">{{ 'Not in database' if video.status == 'untracked' else video.status }}</span>
+<a class="video-preview" href="{{ link }}" aria-label="Open {{ video.story_title }}">{% if video.relative %}<img loading="lazy" src="/media/thumbnail/{{ video.relative|urlencode }}" alt="Preview of {{ video.story_title }}">{% else %}<span>Clip unavailable</span>{% endif %}<span class="badge badge-{{ video.status }}">{{ 'Not in database' if video.status == 'untracked' else video.status }}</span>
 </a>
 <div class="video-info">
 <h3>

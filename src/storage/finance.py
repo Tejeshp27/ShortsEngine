@@ -204,7 +204,7 @@ def add_money_entry(channel, platform, kind, amount, entry_date, note, submissio
     Save a payout or expense typed in on the Money page.
 
     Args:
-        channel (str): The channel it belongs to, e.g. "news".
+        channel (str): The channel it belongs to, e.g. "twitch_clips".
         platform (str): "tiktok", "instagram", "youtube", "facebook" or "other".
         kind (str): "income" (money made) or "expense" (money spent).
         amount (str): Dollars as text, e.g. "12.50".
@@ -305,7 +305,7 @@ class CostTracker:
         3. settle(): replace the estimate with the real cost, marked "recorded".
 
     Example:
-        tracker = CostTracker("news", budget=0.50)
+        tracker = CostTracker("twitch_clips", budget=0.50)
         event_id = tracker.reserve("writing", "claude-sonnet-4-6", 0.12)
         ... make the call ...
         tracker.settle(event_id, 0.04, input_tokens=3000, output_tokens=900)

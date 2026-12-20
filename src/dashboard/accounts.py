@@ -392,7 +392,7 @@ def save_connection(channel, platform, profile, credentials):
     the old one is disconnected, so a chart never mixes two accounts.
 
     Args:
-        channel (str): The channel, e.g. "news".
+        channel (str): The channel, e.g. "twitch_clips".
         platform (str): "tiktok", "instagram" or "youtube".
         profile (dict): From fetch_profile(): "id", "name", "followers".
         credentials (dict): The token and, when known, "expires_at"
@@ -473,7 +473,7 @@ def get_account(channel, platform):
     Get the saved account for a channel and platform.
 
     Args:
-        channel (str): The channel, e.g. "news".
+        channel (str): The channel, e.g. "twitch_clips".
         platform (str): "tiktok", "instagram" or "youtube".
 
     Returns:

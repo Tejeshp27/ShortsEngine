@@ -13,7 +13,6 @@
 #   platform_posts    — public post IDs you confirmed by hand
 #   money_entries     — payouts and expenses you typed in
 #   jobs, job_events  — work started from the browser and its progress
-#   source_stories    — stories found by "Find stories"
 #   oauth_states      — one-use codes that protect account logins
 #   collection_locks  — stop two collectors reading one account at once
 #   clips             — stream clips for clips channels (src/clips/)
@@ -85,18 +84,6 @@ CONTROL_TABLES_SQL = """
         job_id TEXT NOT NULL REFERENCES jobs(id) ON DELETE CASCADE,
         message TEXT NOT NULL,
         created_at TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS source_stories (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        channel TEXT NOT NULL,
-        url TEXT NOT NULL,
-        title TEXT NOT NULL,
-        source TEXT NOT NULL,
-        summary TEXT NOT NULL DEFAULT '',
-        published TEXT NOT NULL DEFAULT '',
-        fetched_at TEXT NOT NULL,
-        rank INTEGER,
-        UNIQUE(channel, url)
     );
     CREATE INDEX IF NOT EXISTS jobs_status ON jobs(status);
     CREATE TABLE IF NOT EXISTS oauth_states (

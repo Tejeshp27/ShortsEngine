@@ -13,7 +13,7 @@
 from datetime import datetime, timedelta, timezone
 
 from src.analytics.collector import LATEST_METRICS_JOIN, _ensure_metrics_table
-from src.dashboard.settings import list_channels
+from src.dashboard.settings import clip_channel_keys, list_channels
 from src.storage.database import get_connection
 from src.storage.finance import ledger
 
@@ -104,6 +104,7 @@ def account_rows(channel=None):
                     count, last collection time, last error and a
                     "token_note" about expiry.
     """
+    configured = clip_channel_keys()
     query = """
         SELECT a.id, a.channel, a.platform, a.platform_account_id, a.display_name,
                a.last_synced_at, a.last_error, a.connected_at, a.token_expires_at,
@@ -121,6 +122,8 @@ def account_rows(channel=None):
     try:
         rows = []
         for row in connection.execute(query, values):
+            if row["channel"] not in configured:
+                continue
             account = dict(row)
             account["token_note"] = token_note(account)
             rows.append(account)
@@ -139,7 +142,7 @@ def empty_totals():
     Returns:
         dict: The counters.
     """
-    return {"scripts": 0, "made": 0, "posted": 0, "drafted": 0,
+    return {"made": 0, "posted": 0, "drafted": 0,
             "views": None, "followers": None,
             "income": 0.0, "expense": 0.0, "profit": 0.0}
 
@@ -203,7 +206,6 @@ def count_videos(cards, videos):
         if key not in cards:
             cards[key] = archived_card(key)
         totals = cards[key]["totals"]
-        totals["scripts"] += 1
         if video["video_path"]:
             totals["made"] += 1
         if video["confirmed_posts"] > 0:
@@ -305,6 +307,12 @@ def load_history_rows(metric, channel=None):
     if channel:
         query += f" WHERE {channel_column} = ?"
         values.append(channel)
+    else:
+        values = sorted(clip_channel_keys())
+        if not values:
+            return []
+        marks = ",".join("?" for name in values)
+        query += f" WHERE {channel_column} IN ({marks})"
     query += f" ORDER BY collected_at, {order_column}"
 
     connection = get_connection()

@@ -1,12 +1,12 @@
 # =============================================================
 # src/review.py — command-line review queue (Phase 3)
 #
-# Shows drafted scripts and videos waiting for approval, then
+# Shows drafted clips waiting for approval, then
 # lets you approve, reject, or skip each one. Nothing moves
 # to "approved" without going through this step.
 #
 # Run with:
-#   python -m src.main --channel news --review
+#   python -m src.main --channel twitch_clips --review
 #
 # The review loop works through the database (src/storage/queries.py).
 # It never reads script files itself — it just shows you the path
@@ -38,7 +38,7 @@ def _print_video_summary(video):
     print(f"Channel  : {video['channel']}")
     print(f"Title    : {video['story_title']}")
     print(f"Source   : {video['story_url']}")
-    print(f"Script   : {video['script_path']}")
+    print(f"Notes    : {video['script_path']}")
     if video["video_path"]:
         print(f"Video    : {video['video_path']}")
     else:
@@ -87,7 +87,7 @@ def run_review_queue(channel_key):
     decision in the database.
 
     Args:
-        channel_key (str): The channel key, e.g. "news".
+        channel_key (str): The channel key, e.g. "twitch_clips".
     """
     drafted = get_videos_by_status("drafted", channel=channel_key)
 

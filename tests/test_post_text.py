@@ -180,7 +180,7 @@ def test_a_slot_needs_enough_posts_before_it_is_recommended():
 def test_report_says_not_enough_data_and_changes_no_setting(portal):
     """With a handful of posts the report recommends nothing, and the channel YAML is left exactly as it was."""
     client, root = portal
-    yaml_before = (root / "channels" / "news.yaml").read_text()
+    yaml_before = (root / "channels" / "variety.yaml").read_text()
     posted = datetime(2026, 11, 24, 18, 0, tzinfo=timezone.utc)
     for number in range(4):
         video_id = draft(root, title=f"Story {number}")
@@ -191,10 +191,10 @@ def test_report_says_not_enough_data_and_changes_no_setting(portal):
         execute("INSERT INTO metrics (video_id, platform, views, collected_at) VALUES (?, 'instagram', ?, ?)",
                 (video_id, 100 * (number + 1), (posted + timedelta(days=number, hours=40)).isoformat(timespec="seconds")))
     from src.dashboard.settings import channel_config as load_config
-    report = posting_times.suggest("news", load_config("news"))
+    report = posting_times.suggest("variety", load_config("variety"))
     instagram = [entry for entry in report["platforms"] if entry["platform"] == "instagram"][0]
     assert instagram["measured"] == 4 and instagram["suggestions"] == [] and "Not enough posts" in instagram["message"]
     assert "Suggestions only" in posting_times.report_text(report)
     page = client.get("/analytics").text
     assert "Best posting times so far" in page and "nothing changes your schedule" in page
-    assert (root / "channels" / "news.yaml").read_text() == yaml_before
+    assert (root / "channels" / "variety.yaml").read_text() == yaml_before

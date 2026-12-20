@@ -844,7 +844,11 @@ def test_twitch_channel_runs_packaging_experiments():
     from src.clips import packaging
     settings = load_clip_settings(yaml.safe_load(open("channels/twitch_clips.yaml")))
     assert settings.packaging.enabled
-    assert set(packaging.dimensions_for(settings)) == set(packaging.DEFAULT_DIMENSIONS)
+    dimensions = packaging.dimensions_for(settings)
+    assert set(dimensions) == set(packaging.DEFAULT_DIMENSIONS)
+    assert dimensions["context_line"] == ["whole"]
+    assert settings.hook_title.seconds == 0
+    assert not settings.credit.enabled
 
 
 def test_young_posts_are_not_judged_yet(monkeypatch, tmp_path):

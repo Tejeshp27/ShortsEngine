@@ -798,12 +798,17 @@ def test_video_page_shows_the_quality_gate_and_layout(clip_portal):
 def test_clips_channel_cannot_start_article_jobs(clip_portal):
     """The browser can't start news-style jobs for a clips channel."""
     from src.dashboard import jobs
-    with pytest.raises(ValueError, match="python -m src.clips"):
-        jobs.enqueue_job("twitch_clips", "discover", {}, True, "s3")
-    client, _, _ = clip_portal
-    # The sidebar links to the clips pages; the article form must not offer the channel.
-    page = client.get("/new").text
-    assert 'value="twitch_clips"' not in page and "?channel=twitch_clips" not in page
+    client, _, video_id = clip_portal
+    for kind in ("discover", "generate", "render"):
+        with pytest.raises(ValueError, match="Unknown job type"):
+            jobs.enqueue_job("twitch_clips", kind, {}, True, "s3")
+    assert client.get("/new").status_code == 404
+    for url in ("/new/discover", "/new/generate", f"/video/{video_id}/render"):
+        assert client.post(url, data={"form_token": token(client)}).status_code == 404
+    for url in ("/", "/channels/twitch_clips", "/library", "/jobs", f"/video/{video_id}"):
+        page = client.get(url)
+        assert page.status_code == 200
+        assert "/new" not in page.text and "New video" not in page.text
 
 
 def test_keeping_the_whole_clip_keeps_the_last_word():

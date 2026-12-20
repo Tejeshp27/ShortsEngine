@@ -68,7 +68,8 @@ def _load_all_channels():
             path = os.path.join(folder, filename)
             with open(path, "r", encoding="utf-8") as f:
                 config = yaml.safe_load(f)
-            channels.append((key, config))
+            if isinstance(config, dict) and config.get("type") == "clips":
+                channels.append((key, config))
     return channels
 
 
@@ -446,7 +447,7 @@ def clip_caption(video, config):
     """Return the streamer-crediting caption for a clip video, or None.
 
     Videos from a clips channel (src/clips/) must credit and link the
-    streamer; news videos return None and keep their normal caption.
+    streamer. A missing source row returns None.
     """
     from src.clips.metadata import publishing_caption
     from src.clips.store import get_clip_for_video

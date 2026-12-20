@@ -34,7 +34,7 @@ def utc(seconds_ago=0):
     return (datetime.now(timezone.utc) - timedelta(seconds=seconds_ago)).isoformat(timespec="seconds")
 
 
-def add_job(kind, status, seconds_ago=0, channel="news", attempt=1, payload=None, error="boom", dry_run=0):
+def add_job(kind, status, seconds_ago=0, channel="variety", attempt=1, payload=None, error="boom", dry_run=0):
     """Insert a finished (or running) job row and return its ID."""
     job_id = f"job-{kind}-{status}-{seconds_ago}-{attempt}-{time.perf_counter_ns()}"
     when = utc(seconds_ago)
@@ -141,10 +141,10 @@ def test_failure_streak_ends_at_the_last_success(portal):
         add_job("clip_pipeline", "failed", seconds_ago)
     connection = database.get_connection()
     try:
-        assert retries.failure_streak(connection, "news", "clip_pipeline")[0] == 3
+        assert retries.failure_streak(connection, "variety", "clip_pipeline")[0] == 3
         add_job("clip_pipeline", "succeeded", 100)
-        assert retries.failure_streak(connection, "news", "clip_pipeline")[0] == 0
-        assert retries.failure_streak(connection, "news", "sync")[0] == 0
+        assert retries.failure_streak(connection, "variety", "clip_pipeline")[0] == 0
+        assert retries.failure_streak(connection, "variety", "sync")[0] == 0
     finally:
         connection.close()
 
@@ -153,12 +153,12 @@ def test_a_failing_scheduled_job_waits_longer_each_time(portal):
     """After 1 failure the supervisor waits ~2 min, after 3 failures ~8 min; a success clears the wait."""
     settings = retries.retry_settings({})
     add_job("clip_pipeline", "failed", 30)
-    assert 80 <= retries.scheduled_wait("news", "clip_pipeline", settings=settings) <= 95      # 120 - 30
+    assert 80 <= retries.scheduled_wait("variety", "clip_pipeline", settings=settings) <= 95      # 120 - 30
     add_job("clip_pipeline", "failed", 20)
     add_job("clip_pipeline", "interrupted", 10)
-    assert 460 <= retries.scheduled_wait("news", "clip_pipeline", settings=settings) <= 475    # 480 - 10
+    assert 460 <= retries.scheduled_wait("variety", "clip_pipeline", settings=settings) <= 475    # 480 - 10
     add_job("clip_pipeline", "succeeded", 0)
-    assert retries.scheduled_wait("news", "clip_pipeline", settings=settings) == 0.0
+    assert retries.scheduled_wait("variety", "clip_pipeline", settings=settings) == 0.0
 
 
 def test_only_safe_recent_failures_with_retries_left_are_due(portal):
@@ -169,7 +169,7 @@ def test_only_safe_recent_failures_with_retries_left_are_due(portal):
     add_job("publish", "failed", 900)                               # could post twice: never
     add_job("generate", "interrupted", 900)                         # could pay twice: never
     add_job("clip_discovery", "failed", 900, attempt=3)                # already had 2 retries
-    add_job("clip_discovery", "failed", 3 * 86400)                     # yesterday's news
+    add_job("clip_discovery", "failed", 3 * 86400)                     # outside the retry window
     add_job("clip_discovery", "failed", 900, dry_run=1)                # a dry run is not worth repeating
     add_job("clip_discovery", "succeeded", 900)
     connection = database.get_connection()
@@ -185,11 +185,11 @@ def test_a_due_retry_becomes_one_new_job_linked_to_the_failed_one(portal, monkey
     enqueue = Mock(return_value=("new-job", True))
     monkeypatch.setattr(jobs, "enqueue_job", enqueue)
     execute("""INSERT INTO jobs (id, channel, kind, status, payload, created_at, updated_at, heartbeat_at,
-        submission_id) VALUES ('new-job', 'news', 'clip_discovery', 'queued', '{}', ?, ?, ?, 'x')""",
+        submission_id) VALUES ('new-job', 'variety', 'clip_discovery', 'queued', '{}', ?, ?, ?, 'x')""",
             (utc(), utc(), utc()))
     assert retries.queue_due_retries() == ["new-job"]
     channel, kind, payload, dry_run, submission = enqueue.call_args[0]
-    assert (channel, kind, dry_run) == ("news", "clip_discovery", False)
+    assert (channel, kind, dry_run) == ("variety", "clip_discovery", False)
     assert payload == {"video_id": 7}                                # the stale settings copy is dropped
     assert submission == f"retry-{failed}-2"                         # the same retry cannot be queued twice
     new = execute("SELECT attempt, retry_of FROM jobs WHERE id='new-job'")[0]
@@ -233,7 +233,7 @@ def test_after_a_crash_nothing_stays_half_running_and_a_post_is_never_repeated(p
     publish = add_job("publish", "running", stale, payload={"video_id": 5})
     recut = add_job("clip_render", "running", stale, payload={"video_id": 5})
     execute("INSERT INTO videos (id, channel, story_title, story_url, script_path, status, created_at) "
-            "VALUES (5, 'news', 'A clip', '', 'x.md', 'approved', ?)", (utc(),))
+            "VALUES (5, 'variety', 'A clip', '', 'x.md', 'approved', ?)", (utc(),))
     execute("INSERT INTO publishing_deliveries (video_id, platform, status) VALUES (5, 'youtube', 'sending')")
     jobs.recover_stale_jobs()
     statuses = {row["id"]: row["status"] for row in execute("SELECT id, status FROM jobs")}
@@ -398,7 +398,7 @@ def test_supervisor_tick_runs_the_housekeeping_in_its_own_folder(tmp_path, monke
 def spend(amount):
     """Record a paid call of the given cost today."""
     execute("""INSERT INTO cost_events (channel, purpose, model, cost_usd, created_at, state)
-        VALUES ('news', 'writing', 'claude-haiku-4-5', ?, ?, 'recorded')""", (amount, utc()))
+        VALUES ('variety', 'writing', 'claude-haiku-4-5', ?, ?, 'recorded')""", (amount, utc()))
 
 
 def test_daily_cap_status_follows_todays_spending(portal):
@@ -503,7 +503,7 @@ def test_token_warnings_only_for_tokens_that_cannot_renew_themselves():
     def account(platform, expires=None, error="", connected_days_ago=1):
         """Build one connected-account row for the token checks."""
         connected = datetime.fromtimestamp(now - connected_days_ago * day, timezone.utc).isoformat()
-        return {"channel": "news", "platform": platform, "token_expires_at": expires, "connected_at": connected,
+        return {"channel": "variety", "platform": platform, "token_expires_at": expires, "connected_at": connected,
                 "last_error": error}
 
     assert health.token_state(account("youtube", expires=now - 5 * day), SETTINGS, now)[0] == "ok"

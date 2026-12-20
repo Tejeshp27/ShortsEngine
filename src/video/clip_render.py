@@ -23,9 +23,7 @@
 #   are uncompressed, so no quality is lost before the final encode.
 #
 # Why draw text in Python instead of FFmpeg's subtitle/text filters:
-# the FFmpeg installed on this Mac was built without them, and the
-# animated news videos already draw their text with Pillow, so both
-# video types share one text style and one set of fonts.
+# Pillow handles text even on FFmpeg builds without subtitle filters.
 # =============================================================
 
 import json

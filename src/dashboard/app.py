@@ -8,7 +8,7 @@
 #   /videos       → review queue (approve / reject in browser)
 #   /video/<id>   → detail view for one video
 #   /analytics    → views, likes, comments and shares
-# The control-center pages (money, library, new videos, jobs,
+# The control-center pages (money, library, jobs,
 # channel accounts) live in routes.py and are added in create_app().
 #
 # Privacy: every page is locked by default. A check runs before
@@ -351,45 +351,6 @@ def read_text_file(path):
         return f.read()
 
 
-def load_visual_plan(script_path):
-    """
-    Load the saved visual plan that belongs to a script, if there is one.
-
-    Args:
-        script_path (str or None): Path to the script .md file.
-
-    Returns:
-        list[dict]: One dict per segment with "segment", "visual_type"
-                    and "query". Empty if there is no plan.
-    """
-    if not script_path:
-        return []
-    plan_path = os.path.splitext(script_path)[0] + "_visuals.json"
-    from src.dashboard.media import output_file
-    plan_path = output_file(plan_path, ".json")
-    if plan_path is None:
-        return []
-
-    try:
-        with open(plan_path, "r", encoding="utf-8") as f:
-            plan = json.load(f)
-    except (ValueError, OSError):
-        return []
-    if not isinstance(plan, list):
-        return []
-
-    rows = []
-    for item in plan:
-        if not isinstance(item, dict):
-            continue
-        rows.append({
-            "segment": item.get("segment", "")[:60],
-            "visual_type": item.get("visual_type", "text_card"),
-            "query": item.get("query", ""),
-        })
-    return rows
-
-
 def safe_web_link(url):
     """
     Return a web address only if it is an ordinary http(s) link.
@@ -543,25 +504,6 @@ def videos_page(request: Request, status: str = "drafted"):
     })
 
 
-def posting_destinations(channel):
-    """
-    List the platforms an approved video of this channel would be posted to.
-
-    Args:
-        channel (str): The channel, e.g. "news".
-
-    Returns:
-        list[str]: For example ["tiktok", "instagram", "facebook"]. Empty if
-                   the channel's settings can't be read.
-    """
-    from src.dashboard.settings import channel_config
-    from src.publishing.scheduler import channel_platforms
-    try:
-        return channel_platforms(channel_config(channel))
-    except ValueError:
-        return []
-
-
 def publishing_history(video_id):
     """
     Get a video's confirmed public posts and its upload attempts.
@@ -584,28 +526,6 @@ def publishing_history(video_id):
     finally:
         connection.close()
     return public_posts, deliveries
-
-
-def render_estimates(channel):
-    """
-    Work out what re-rendering a video would cost, with each voice option.
-
-    Args:
-        channel (str): The video's channel.
-
-    Returns:
-        tuple: (free-voice allowance, channel-voice allowance) in dollars,
-               or (None, None) if the channel's settings are missing.
-    """
-    from src.dashboard.jobs import estimate_job
-    from src.dashboard.settings import channel_config
-    try:
-        config = channel_config(channel)
-        free_voice = estimate_job(config, "render", {"free_voice": True, "animated": True})
-        channel_voice = estimate_job(config, "render", {"free_voice": False, "animated": True})
-    except (ValueError, KeyError):
-        return None, None
-    return free_voice, channel_voice
 
 
 def clip_review_details(video):
@@ -652,8 +572,7 @@ def caption_to_paste(video, clip):
         from src.clips.metadata import publishing_caption
         return publishing_caption(clip, video["story_title"],
                                   config.get("publishing", {}).get("hashtags", []))
-    from src.publishing.tiktok import build_caption
-    return build_caption(video["story_title"], video["story_url"], config)
+    return ""
 
 
 def review_queue_position(video):
@@ -839,9 +758,7 @@ LAYOUT_CHOICES = [
 def video_detail(request: Request, video_id: int):
     """Show everything about one video so it can be reviewed.
 
-    The page has the video player, the script, the source link, the
-    approve/reject buttons, cost estimates for rendering and the history
-    of uploads and public posts. A video made from a stream clip gets its
+    The page shows the player, source, notes and upload history. A clip gets its
     own page (clip_detail.html): previous/next clip, the decision next to
     the player, and forms to change the title, caption, timing, on-screen
     text and layout.
@@ -865,11 +782,6 @@ def video_detail(request: Request, video_id: int):
     relative = relative_video(video["video_path"])
     public_posts, deliveries = publishing_history(video_id)
     clip, clip_max_seconds = clip_review_details(video)
-    render_estimate, channel_estimate = None, None
-    if clip is None:
-        # Clip videos are re-cut (free) instead of re-rendered with a voice.
-        render_estimate, channel_estimate = render_estimates(video["channel"])
-
     clip_decision = json.loads(clip.get("decision_json", "{}") or "{}") if clip else {}
     template = "video_detail.html"
     extras = {}
@@ -887,9 +799,6 @@ def video_detail(request: Request, video_id: int):
         "public_posts": public_posts,
         "deliveries": deliveries,
         "submission_id": secrets.token_urlsafe(24),
-        "render_estimate": render_estimate,
-        "channel_estimate": channel_estimate,
-        "visual_plan": load_visual_plan(video["script_path"]),
         "destinations": clip_posting_destinations(video),
         "clip": clip,
         "clip_metadata": json.loads(clip.get("metadata_json", "{}") or "{}") if clip else {},
@@ -1070,7 +979,7 @@ def analytics_page(request: Request, channel: str = None):
     """
     Analytics: views, likes, comments and shares per posted video.
 
-    Add ?channel=news to the address to show one channel only.
+    Add ?channel=twitch_clips to the address to show one channel only.
     """
     summary = get_metrics_summary(channel=channel)
     posting_times = posting_time_reports(channel)

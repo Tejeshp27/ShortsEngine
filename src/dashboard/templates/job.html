@@ -22,7 +22,6 @@
 <a class="btn" href="/clips/{{ job.channel }}/sources">Open source library</a>
 {% endif %}
 {% if job.kind == 'clip_pipeline' %}<a class="btn" href="/clips/{{ job.channel }}">Streamers and recordings</a>{% endif %}
-{% if job.kind == 'discover' and job.status == 'succeeded' %}<a class="btn btn-primary" href="/new?channel={{ job.channel }}&source_job={{ job.id }}">Choose from {{ job.result.story_ids|length }} stories</a>{% endif %}
 {% if job.result.source_title %}<p>{{ job.result.source_title }} · {{ job.result.source_words }} source words checked</p>{% endif %}
 <ol class="job-events">{% for event in job.events %}<li>{{ event.message }} <span class="meta">{{ event.created_at[11:19] }} UTC</span>
 </li>{% endfor %}</ol>

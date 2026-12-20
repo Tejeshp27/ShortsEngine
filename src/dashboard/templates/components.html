@@ -10,7 +10,7 @@
 <div class="cards">
 {{ metric('Followers', values.followers, 'Latest connected-account counts') }}
 {{ metric('Video views', values.views, 'Latest recorded totals') }}
-{{ metric('Videos made', values.made, values.scripts|string + ' scripts in the library') }}
+{{ metric('Videos made', values.made, 'Rendered clips') }}
 {{ metric('Videos published', values.posted, 'Confirmed public posts') }}
 {{ metric('Money received', values.income, 'Manually recorded payouts', true) }}
 {{ metric('Recorded spending', values.expense, 'API estimates + added expenses', true) }}
