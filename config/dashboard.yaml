@@ -27,4 +27,4 @@ jobs:
   max_in_progress: 2         # heavy automatic jobs at once; the owner's re-cuts are never refused (one per clip)
   max_job_minutes: 60        # stop an unresponsive job after this many minutes
   stale_after_seconds: 90    # mark a stopped worker interrupted after its heartbeat disappears
-  quiet: true                # run every job at low priority on the Mac's efficiency cores: the fan stays quiet, renders take longer
+  quiet: true                # automatic jobs run at low priority on the efficiency cores (fan stays quiet); your re-cuts always run at full speed
