@@ -505,3 +505,8 @@ and the previews in `output/layout_previews/`; approve profiles with
 most-viewed clips fill the screen), the owner opted all streamers in to the
 research layouts — `gameplay_mode: stack` and `camera_only_style: face_crop` — per
 rule 1's opt-in. The face is still never cut or covered; 23 golden cases pass.
+
+**Update (2026-12-20):** the owner switched camera-only parts back to the whole
+picture (`camera_only_style: fit`) for every streamer: a streamer at their desk
+with nothing on screen should look normal, not cropped. `face_crop` stays
+available as an opt-in and in the golden set.
