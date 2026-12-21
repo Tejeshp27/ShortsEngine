@@ -1021,3 +1021,23 @@ def test_ab_proposals_need_enough_posts_and_a_clear_gap():
     assert "'lowercase' vs 'natural'" in proposals[0]["test"]
     text = feedback.tag_report_text("twitch_clips", [], comparisons, [])
     assert "None yet" in text and "## hook style" in text
+
+
+def test_a_moment_set_by_hand_in_review_is_kept_exactly():
+    """Owner 2026-12-20 (clip 406): a re-cut of 38.7-84.4 s came out 21 s because the
+    punchline rule shortened it. A range the owner sets by hand is never trimmed."""
+    from src.clips.maker import HAND_PICKED_REASON, saved_moment
+    from src.clips.production import plan_clip_trim
+    settings = load_clip_settings(demo_config())
+    settings.trimming.enabled = True
+    words = make_words("he says he can't play on seventy ping.", 2) + make_words("then more talking here", 20)
+    clip = {"start_seconds": 0.0, "end_seconds": 46.0, "hook_title": "t", "pick_reason": HAND_PICKED_REASON}
+    moment = saved_moment(clip)
+    assert moment["hand_picked"]
+    plan = plan_clip_trim(settings, moment, words, [], [], None, None)
+    assert (plan["start"], plan["end"], plan["cuts"]) == (0.0, 46.0, 0)
+    assert plan["ranges"] == [(0.0, 46.0)]
+    # An automatically picked moment is still tightened as before.
+    auto = saved_moment(dict(clip, pick_reason="Big reaction from chat."))
+    assert not auto["hand_picked"]
+    assert plan_clip_trim(settings, auto, words, [], [], None, None)["end"] < 46.0

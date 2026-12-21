@@ -694,3 +694,15 @@ def test_recut_accepts_the_saved_trim_room_but_not_more():
     assert (moment["start"], moment["end"]) == (30.0, 126.0)
     with pytest.raises(ValueError, match="at most 100 seconds"):
         maker.check_new_moment(clip, 30.0, 131.0, "Chat was NOT ready", settings)
+
+
+def test_only_new_times_mark_a_moment_as_set_by_hand():
+    """Re-cutting with the same times (e.g. a layout change) keeps the automatic pick and its trimming."""
+    clip = {"start_seconds": 30.0, "end_seconds": 126.0, "pick_reason": "Chat erupts at the reveal."}
+    same_times = {"start": 30.0, "end": 126.0}
+    assert maker.pick_reason_after_recut(clip, same_times) == "Chat erupts at the reveal."
+    new_times = {"start": 38.69, "end": 84.4}
+    assert maker.pick_reason_after_recut(clip, new_times) == maker.HAND_PICKED_REASON
+    # Once set by hand it stays hand-set, even when a later re-cut keeps those times.
+    hand_set = dict(clip, pick_reason=maker.HAND_PICKED_REASON)
+    assert maker.pick_reason_after_recut(hand_set, same_times) == maker.HAND_PICKED_REASON

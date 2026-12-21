@@ -508,6 +508,11 @@ def render_and_save(config, settings, clip, moment, words, video_path, notes_pat
     write_notes(notes_path, clip, moment, words, caption, settings)
 
 
+# The pick reason saved when the owner sets a clip's moment in review. Such a
+# moment is rendered exactly as set: no automatic trimming (owner, 2026-12-20).
+HAND_PICKED_REASON = "Changed by hand in review."
+
+
 def saved_moment(clip):
     """
     Read the moment already chosen for a clip from its database row.
@@ -516,10 +521,12 @@ def saved_moment(clip):
         clip (dict): A clip row with status "picked" or "rendered".
 
     Returns:
-        dict: {"start", "end", "hook_title", "reason"}.
+        dict: {"start", "end", "hook_title", "reason", "hand_picked"}; hand_picked
+              is True when the owner set the moment in review.
     """
     return {"start": clip["start_seconds"], "end": clip["end_seconds"],
-            "hook_title": clip["hook_title"], "reason": clip["pick_reason"]}
+            "hook_title": clip["hook_title"], "reason": clip["pick_reason"],
+            "hand_picked": clip["pick_reason"] == HAND_PICKED_REASON}
 
 
 def make_clip_video(channel_key, config, settings, clip, llm, dry_run=False):
@@ -665,6 +672,29 @@ def check_new_moment(clip, start, end, hook_title, settings):
 REVIEW_LAYOUTS = ("auto", "split", "fit", "full", "face_crop")
 
 
+def pick_reason_after_recut(clip, moment):
+    """
+    Return the pick reason a clip keeps after a re-cut.
+
+    New start or end times mean the owner set the moment by hand, so it is
+    rendered exactly as set (HAND_PICKED_REASON). The same times, as in a
+    layout-only re-cut, keep the old reason, so an automatic pick is still
+    trimmed automatically.
+
+    Args:
+        clip (dict): The clip row before the re-cut.
+        moment (dict): The checked new moment with "start" and "end" in seconds.
+
+    Returns:
+        str: The pick reason to save.
+    """
+    old_times = (round(float(clip["start_seconds"] or 0), 2), round(float(clip["end_seconds"] or 0), 2))
+    new_times = (round(float(moment["start"]), 2), round(float(moment["end"]), 2))
+    if new_times != old_times:
+        return HAND_PICKED_REASON
+    return clip["pick_reason"]
+
+
 def save_new_moment(video_id, start, end, hook_title, config, layout="auto"):
     """
     Save a moment/title/layout change from the review form (before re-rendering).
@@ -687,6 +717,7 @@ def save_new_moment(video_id, start, end, hook_title, config, layout="auto"):
         raise ValueError(f"Choose a layout from: {', '.join(REVIEW_LAYOUTS)}.")
     settings = load_clip_settings(config)
     moment = check_new_moment(clip, start, end, hook_title, settings)
+    pick_reason = pick_reason_after_recut(clip, moment)
     # Keep the old file unavailable from the first edit until the new render finishes.
     update_clip(clip["id"], render_unfinished=1)
     metadata = json.loads(clip.get("metadata_json") or "{}")
@@ -701,10 +732,10 @@ def save_new_moment(video_id, start, end, hook_title, config, layout="auto"):
         if moment["hook_title"] != metadata["hook_text"]:
             metadata["hook_text"] = mask_post_text(moment["hook_title"])
         update_clip(clip["id"], start_seconds=moment["start"], end_seconds=moment["end"],
-                    pick_reason="Changed by hand in review.", metadata_json=json.dumps(metadata))
+                    pick_reason=pick_reason, metadata_json=json.dumps(metadata))
         return
     update_clip(clip["id"], start_seconds=moment["start"], end_seconds=moment["end"],
-                hook_title=moment["hook_title"], pick_reason="Changed by hand in review.",
+                hook_title=moment["hook_title"], pick_reason=pick_reason,
                 metadata_json=json.dumps(metadata))
     connection = get_connection()
     try:
