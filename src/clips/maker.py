@@ -643,8 +643,11 @@ def check_new_moment(clip, start, end, hook_title, settings):
     length = end - start
     if length < MIN_RETRIM_SECONDS:
         raise ValueError(f"The moment must be at least {MIN_RETRIM_SECONDS} seconds long.")
-    if length > settings.clips.moment_max_seconds:
-        raise ValueError(f"The moment may be at most {settings.clips.moment_max_seconds:g} seconds long.")
+    # Auto-picked moments are saved with trim room on both sides, so an untouched one can be
+    # up to the maximum plus that room. The renderer still caps the finished clip at the maximum.
+    longest = settings.clips.moment_max_seconds + 2 * settings.analysis.review_padding_seconds
+    if length > longest:
+        raise ValueError(f"The moment may be at most {longest:g} seconds long.")
     current_text = on_screen_text(clip)
     if hook_title.strip() == current_text.strip():
         # Text the owner left alone is kept word for word: cleaning it again would shorten

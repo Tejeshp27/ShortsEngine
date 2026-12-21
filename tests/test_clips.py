@@ -680,3 +680,17 @@ def test_dashboard_pages_load_with_a_clips_channel(clip_portal):
     client, _, video_id = clip_portal
     for path in ("/", "/channels", "/channels/twitch_clips", "/library", "/videos", f"/video/{video_id}"):
         assert client.get(path).status_code == 200, path
+
+
+def test_recut_accepts_the_saved_trim_room_but_not_more():
+    """A re-cut may use the 90 seconds plus the trim room added on both sides, never more."""
+    from src.clips.settings import load_clip_settings
+
+    settings = load_clip_settings({"type": "clips", "clips": {"moment_max_seconds": 90},
+                                   "analysis": {"review_padding_seconds": 5}})
+    clip = {"duration_seconds": 300.0, "hook_title": "Chat was NOT ready", "metadata_json": "{}"}
+    # An auto-picked 86-second moment saved with 5 seconds of room on each side: 96 seconds.
+    moment = maker.check_new_moment(clip, 30.0, 126.0, "Chat was NOT ready", settings)
+    assert (moment["start"], moment["end"]) == (30.0, 126.0)
+    with pytest.raises(ValueError, match="at most 100 seconds"):
+        maker.check_new_moment(clip, 30.0, 131.0, "Chat was NOT ready", settings)
