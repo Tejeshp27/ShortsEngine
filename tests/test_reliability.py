@@ -34,7 +34,7 @@ def utc(seconds_ago=0):
     return (datetime.now(timezone.utc) - timedelta(seconds=seconds_ago)).isoformat(timespec="seconds")
 
 
-def add_job(kind, status, seconds_ago=0, channel="news", attempt=1, payload=None, error="boom", dry_run=0):
+def add_job(kind, status, seconds_ago=0, channel="variety", attempt=1, payload=None, error="boom", dry_run=0):
     """Insert a finished (or running) job row and return its ID."""
     job_id = f"job-{kind}-{status}-{seconds_ago}-{attempt}-{time.perf_counter_ns()}"
     when = utc(seconds_ago)
@@ -131,7 +131,7 @@ def test_posting_and_paid_kinds_can_never_be_listed_for_retry():
     """Even if the YAML lists them, 'publish' and writing jobs are dropped: they could post or pay twice."""
     settings = retries.retry_settings({"kinds": ["publish", "generate", "render", "clip_render", "autopilot"],
                                        "max_retries": 99})
-    assert settings["kinds"] == ["clip_render"] and settings["max_retries"] == 5
+    assert settings["kinds"] == [] and settings["max_retries"] == 5
 
 
 def test_failure_streak_ends_at_the_last_success(portal):
@@ -141,10 +141,10 @@ def test_failure_streak_ends_at_the_last_success(portal):
         add_job("clip_pipeline", "failed", seconds_ago)
     connection = database.get_connection()
     try:
-        assert retries.failure_streak(connection, "news", "clip_pipeline")[0] == 3
+        assert retries.failure_streak(connection, "variety", "clip_pipeline")[0] == 3
         add_job("clip_pipeline", "succeeded", 100)
-        assert retries.failure_streak(connection, "news", "clip_pipeline")[0] == 0
-        assert retries.failure_streak(connection, "news", "sync")[0] == 0
+        assert retries.failure_streak(connection, "variety", "clip_pipeline")[0] == 0
+        assert retries.failure_streak(connection, "variety", "sync")[0] == 0
     finally:
         connection.close()
 
@@ -153,25 +153,25 @@ def test_a_failing_scheduled_job_waits_longer_each_time(portal):
     """After 1 failure the supervisor waits ~2 min, after 3 failures ~8 min; a success clears the wait."""
     settings = retries.retry_settings({})
     add_job("clip_pipeline", "failed", 30)
-    assert 80 <= retries.scheduled_wait("news", "clip_pipeline", settings=settings) <= 95      # 120 - 30
+    assert 80 <= retries.scheduled_wait("variety", "clip_pipeline", settings=settings) <= 95      # 120 - 30
     add_job("clip_pipeline", "failed", 20)
     add_job("clip_pipeline", "interrupted", 10)
-    assert 460 <= retries.scheduled_wait("news", "clip_pipeline", settings=settings) <= 475    # 480 - 10
+    assert 460 <= retries.scheduled_wait("variety", "clip_pipeline", settings=settings) <= 475    # 480 - 10
     add_job("clip_pipeline", "succeeded", 0)
-    assert retries.scheduled_wait("news", "clip_pipeline", settings=settings) == 0.0
+    assert retries.scheduled_wait("variety", "clip_pipeline", settings=settings) == 0.0
 
 
 def test_only_safe_recent_failures_with_retries_left_are_due(portal):
     """Due: a free kind, failed within the window, waited out its backoff, tries left. Everything else is not."""
     settings = retries.retry_settings({})
-    due = add_job("clip_render", "failed", 90)                      # waited 90 s, backoff 60 s
-    add_job("clip_render", "failed", 10)                            # too soon
+    due = add_job("clip_discovery", "failed", 90)                      # waited 90 s, backoff 60 s
+    add_job("clip_discovery", "failed", 10)                            # too soon
     add_job("publish", "failed", 900)                               # could post twice: never
     add_job("generate", "interrupted", 900)                         # could pay twice: never
-    add_job("clip_render", "failed", 900, attempt=3)                # already had 2 retries
-    add_job("clip_render", "failed", 3 * 86400)                     # yesterday's news
-    add_job("clip_render", "failed", 900, dry_run=1)                # a dry run is not worth repeating
-    add_job("clip_render", "succeeded", 900)
+    add_job("clip_discovery", "failed", 900, attempt=3)                # already had 2 retries
+    add_job("clip_discovery", "failed", 3 * 86400)                     # outside the retry window
+    add_job("clip_discovery", "failed", 900, dry_run=1)                # a dry run is not worth repeating
+    add_job("clip_discovery", "succeeded", 900)
     connection = database.get_connection()
     try:
         assert [job["id"] for job in retries.jobs_to_retry(connection, settings)] == [due]
@@ -181,15 +181,15 @@ def test_only_safe_recent_failures_with_retries_left_are_due(portal):
 
 def test_a_due_retry_becomes_one_new_job_linked_to_the_failed_one(portal, monkeypatch):
     """The retry is attempt 2, points at the failed job, is launched once, and is never queued twice."""
-    failed = add_job("clip_render", "interrupted", 300, payload={"video_id": 7, "config": {"old": "copy"}})
+    failed = add_job("clip_discovery", "interrupted", 300, payload={"video_id": 7, "config": {"old": "copy"}})
     enqueue = Mock(return_value=("new-job", True))
     monkeypatch.setattr(jobs, "enqueue_job", enqueue)
     execute("""INSERT INTO jobs (id, channel, kind, status, payload, created_at, updated_at, heartbeat_at,
-        submission_id) VALUES ('new-job', 'news', 'clip_render', 'queued', '{}', ?, ?, ?, 'x')""",
+        submission_id) VALUES ('new-job', 'variety', 'clip_discovery', 'queued', '{}', ?, ?, ?, 'x')""",
             (utc(), utc(), utc()))
     assert retries.queue_due_retries() == ["new-job"]
     channel, kind, payload, dry_run, submission = enqueue.call_args[0]
-    assert (channel, kind, dry_run) == ("news", "clip_render", False)
+    assert (channel, kind, dry_run) == ("variety", "clip_discovery", False)
     assert payload == {"video_id": 7}                                # the stale settings copy is dropped
     assert submission == f"retry-{failed}-2"                         # the same retry cannot be queued twice
     new = execute("SELECT attempt, retry_of FROM jobs WHERE id='new-job'")[0]
@@ -201,7 +201,7 @@ def test_a_due_retry_becomes_one_new_job_linked_to_the_failed_one(portal, monkey
 
 def test_a_retry_that_is_refused_gives_up_once_with_the_reason(portal, monkeypatch):
     """When the job can no longer run (video deleted...), the reason is saved and it is not tried every tick."""
-    failed = add_job("clip_render", "failed", 300, payload={"video_id": 999})
+    failed = add_job("clip_discovery", "failed", 300, payload={"video_id": 999})
     monkeypatch.setattr(jobs, "enqueue_job", Mock(side_effect=ValueError("Choose a draft or approved video.")))
     assert retries.queue_due_retries() == []
     state = execute("SELECT retry_state FROM jobs WHERE id=?", (failed,))[0]["retry_state"]
@@ -226,14 +226,14 @@ def test_repeated_failures_are_listed_for_the_alert(portal):
 
 def test_after_a_crash_nothing_stays_half_running_and_a_post_is_never_repeated(portal, monkeypatch):
     """
-    A worker that died leaves 'running' rows. Recovery marks them interrupted; the free re-cut is
-    retried, but the interrupted PUBLISH job is not, and its upload reservation stays in place.
+    A worker that died leaves 'running' rows. Recovery marks them interrupted; the re-cut and upload
+    both wait for human intervention, and its upload reservation stays in place.
     """
     stale = 600   # far beyond the 90-second heartbeat limit
     publish = add_job("publish", "running", stale, payload={"video_id": 5})
     recut = add_job("clip_render", "running", stale, payload={"video_id": 5})
     execute("INSERT INTO videos (id, channel, story_title, story_url, script_path, status, created_at) "
-            "VALUES (5, 'news', 'A clip', '', 'x.md', 'approved', ?)", (utc(),))
+            "VALUES (5, 'variety', 'A clip', '', 'x.md', 'approved', ?)", (utc(),))
     execute("INSERT INTO publishing_deliveries (video_id, platform, status) VALUES (5, 'youtube', 'sending')")
     jobs.recover_stale_jobs()
     statuses = {row["id"]: row["status"] for row in execute("SELECT id, status FROM jobs")}
@@ -241,7 +241,7 @@ def test_after_a_crash_nothing_stays_half_running_and_a_post_is_never_repeated(p
     enqueue = Mock(return_value=("retry-job", False))
     monkeypatch.setattr(jobs, "enqueue_job", enqueue)
     retries.queue_due_retries(now=datetime.now(timezone.utc) + timedelta(minutes=5))
-    assert [call[0][1] for call in enqueue.call_args_list] == ["clip_render"]   # the publish job was NOT repeated
+    enqueue.assert_not_called()
     delivery = execute("SELECT status FROM publishing_deliveries WHERE video_id=5")[0]
     assert delivery["status"] == "sending"   # still reserved: the scheduler will not send it again by itself
     check = health.check_deliveries()
@@ -398,7 +398,7 @@ def test_supervisor_tick_runs_the_housekeeping_in_its_own_folder(tmp_path, monke
 def spend(amount):
     """Record a paid call of the given cost today."""
     execute("""INSERT INTO cost_events (channel, purpose, model, cost_usd, created_at, state)
-        VALUES ('news', 'writing', 'claude-haiku-4-5', ?, ?, 'recorded')""", (amount, utc()))
+        VALUES ('variety', 'writing', 'claude-haiku-4-5', ?, ?, 'recorded')""", (amount, utc()))
 
 
 def test_daily_cap_status_follows_todays_spending(portal):
@@ -503,7 +503,7 @@ def test_token_warnings_only_for_tokens_that_cannot_renew_themselves():
     def account(platform, expires=None, error="", connected_days_ago=1):
         """Build one connected-account row for the token checks."""
         connected = datetime.fromtimestamp(now - connected_days_ago * day, timezone.utc).isoformat()
-        return {"channel": "news", "platform": platform, "token_expires_at": expires, "connected_at": connected,
+        return {"channel": "variety", "platform": platform, "token_expires_at": expires, "connected_at": connected,
                 "last_error": error}
 
     assert health.token_state(account("youtube", expires=now - 5 * day), SETTINGS, now)[0] == "ok"
@@ -552,3 +552,17 @@ def test_health_page_and_banner(portal, monkeypatch):
     # Logged out, the page is as private as every other page.
     client.post("/logout", data={"form_token": token(client)})
     assert client.get("/health", follow_redirects=False).status_code == 303
+
+
+@pytest.mark.parametrize("start, expected", [("original", "running"), (None, "running"),
+                                             ("new", "interrupted"), ("", "interrupted")])
+def test_recovery_checks_worker_identity(portal, monkeypatch, start, expected):
+    """Keep silent living workers in their slot and detect a dead or reused process ID."""
+    job = add_job("clip_pipeline", "running", 600)
+    execute("UPDATE jobs SET worker_pid=123, worker_started='original' WHERE id=?", (job,))
+    monkeypatch.setattr(jobs, "process_start", Mock(return_value=start))
+    jobs.recover_stale_jobs()
+    assert jobs.job_record(job)["status"] == expected
+    if expected == "interrupted":
+        jobs.update_job(job, "Complete", 100, status="succeeded")
+        assert "late" in jobs.job_record(job)["events"][-1]["message"]

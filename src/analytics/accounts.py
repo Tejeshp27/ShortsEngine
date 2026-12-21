@@ -12,7 +12,7 @@
 #
 # It runs automatically while the dashboard is open (every 15
 # minutes it checks for anything not yet collected today), or by hand:
-#     python -m src.analytics.accounts [--channel news] [--dry-run]
+#     python -m src.analytics.accounts [--channel twitch_clips] [--dry-run]
 # =============================================================
 
 import argparse
@@ -166,6 +166,8 @@ def load_accounts(channel=None):
     Returns:
         list[dict]: The account rows.
     """
+    from src.dashboard.settings import clip_channel_keys
+    configured = clip_channel_keys()
     query = "SELECT * FROM accounts"
     values = []
     if channel:
@@ -175,7 +177,8 @@ def load_accounts(channel=None):
     try:
         accounts = []
         for row in connection.execute(query, values):
-            accounts.append(dict(row))
+            if row["channel"] in configured:
+                accounts.append(dict(row))
         return accounts
     finally:
         connection.close()
@@ -201,6 +204,7 @@ def posts_missing_today(account):
               AND NOT EXISTS (
                   SELECT 1 FROM metrics m
                   WHERE m.video_id = p.video_id AND m.platform = p.platform
+                    AND m.platform_post_id = p.post_id
                     AND substr(m.collected_at, 1, 10) = ?
               )
         """, (account["channel"], account["platform"], today)).fetchall()
@@ -395,7 +399,7 @@ def daily_collection_loop(stopped):
 def main():
     """Collect statistics from the command line (see the top of this file)."""
     parser = argparse.ArgumentParser(description="Collect daily connected-account statistics")
-    parser.add_argument("--channel", help="only this channel, e.g. news")
+    parser.add_argument("--channel", help="only this channel, e.g. twitch_clips")
     parser.add_argument("--dry-run", action="store_true", help="count accounts without contacting platforms")
     args = parser.parse_args()
     load_dotenv()

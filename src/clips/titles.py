@@ -43,6 +43,14 @@ OTHER_PERSON_BONUS = 8
 # posted as a draft title for a streamer who is not a woman, draft 151).
 GUESSED_PRONOUN_PENALTY = 25
 
+# The words each pronoun setting allows (ApprovedStreamer.pronouns, set by the owner).
+# "they" adds nothing: they/them/their are never treated as a guess.
+PRONOUN_FORMS = {
+    "he": ("he", "him", "his", "himself", "he's", "he'd", "he'll"),
+    "she": ("she", "her", "hers", "herself", "she's", "she'd", "she'll"),
+    "they": (),
+}
+
 # Labels a title may only give someone when the clip itself says so. Draft 164
 # called the streamer's friends in voice chat a "GTA 6 NPC": the editor guessed
 # that an unnamed voice was a game character.
@@ -152,13 +160,28 @@ def unsupported_names(title, transcript, known_names):
     return suspicious
 
 
-def guessed_pronouns(title, transcript):
+def allowed_pronouns(pronouns):
+    """
+    List the pronoun words a streamer's pronoun setting allows in titles and captions.
+
+    Args:
+        pronouns (str): "he", "she", "they" or "" (unknown).
+
+    Returns:
+        tuple[str, ...]: For example ("he", "him", "his", ...) for "he"; empty when unknown.
+    """
+    return PRONOUN_FORMS.get(pronouns, ())
+
+
+def guessed_pronouns(title, transcript, allowed=()):
     """
     Find he/she/his/her-style words in a title that the clip itself never says.
 
     Args:
         title (str): A title idea.
         transcript (str): What was said.
+        allowed (tuple[str, ...]): Pronoun words the owner confirmed for the streamer
+            (allowed_pronouns()); these are never a guess.
 
     Returns:
         list[str]: The guessed pronouns (empty when every one appears in the clip).
@@ -170,12 +193,13 @@ def guessed_pronouns(title, transcript):
     said = set(re.findall(r"[a-z']+", transcript.lower()))
     guessed = []
     for word in re.findall(r"[a-z']+", title.lower()):
-        if word in pronouns and word not in said and word not in guessed:
+        if word in pronouns and word not in said and word not in allowed and word not in guessed:
             guessed.append(word)
     return guessed
 
 
-def title_score(title, transcript, known_names, recent_titles, max_words, max_emoji=1, other_names=None):
+def title_score(title, transcript, known_names, recent_titles, max_words, max_emoji=1, other_names=None,
+                pronouns=()):
     """
     Score one title idea from 0 to 100 and list its problems.
 
@@ -188,6 +212,7 @@ def title_score(title, transcript, known_names, recent_titles, max_words, max_em
         max_emoji (int): Most emoji allowed.
         other_names (list[str] or None): People in the clip other than the
             streamer; naming one of them earns a small bonus.
+        pronouns (tuple[str, ...]): The streamer's confirmed pronoun words (allowed_pronouns()).
 
     Returns:
         tuple: (score, list of plain-English problems).
@@ -230,7 +255,7 @@ def title_score(title, transcript, known_names, recent_titles, max_words, max_em
     if title.count("!") > 1 or "?!" in title:
         problems.append("fake urgency punctuation")
         score -= 10
-    guessed = guessed_pronouns(title, transcript)
+    guessed = guessed_pronouns(title, transcript, pronouns)
     if guessed:
         # "Marlon tells his wife" when Marlon said "their wife": a pronoun the clip
         # never uses is a guess (wrong facts or someone's gender).
@@ -255,7 +280,8 @@ def title_score(title, transcript, known_names, recent_titles, max_words, max_em
     return max(0.0, min(100.0, round(score, 1))), problems
 
 
-def pick_best(options, transcript, known_names, recent_titles, max_words, max_emoji=1, other_names=None):
+def pick_best(options, transcript, known_names, recent_titles, max_words, max_emoji=1, other_names=None,
+              pronouns=()):
     """
     Score every idea and return the best one with all the scores.
 
@@ -267,6 +293,7 @@ def pick_best(options, transcript, known_names, recent_titles, max_words, max_em
         max_words (int): Word limit.
         max_emoji (int): Emoji limit.
         other_names (list[str] or None): People in the clip other than the streamer.
+        pronouns (tuple[str, ...]): The streamer's confirmed pronoun words (allowed_pronouns()).
 
     Returns:
         tuple: (best title or "", list of {"text", "score", "problems"} for every idea).
@@ -277,7 +304,7 @@ def pick_best(options, transcript, known_names, recent_titles, max_words, max_em
         if not text:
             continue
         score, problems = title_score(text, transcript, known_names, recent_titles, max_words, max_emoji,
-                                      other_names)
+                                      other_names, pronouns)
         # The quote marks are removed from the text above, so a quote is checked
         # on the idea as the model wrote it.
         wrong_quotes = misquotes(option, transcript)
@@ -437,7 +464,7 @@ def build_hashtags(username, platform, game, channel_tags, maximum=4):
 
 
 def choose_titles(review, transcript, name, username, platform, other_names, recent_titles,
-                  title_settings, channel_tags, topic_names=None):
+                  title_settings, channel_tags, topic_names=None, pronouns=""):
     """
     Produce the four separate texts for one clip.
 
@@ -453,6 +480,8 @@ def choose_titles(review, transcript, name, username, platform, other_names, rec
         channel_tags (list[str]): The channel YAML's hashtags.
         topic_names (list[str]): Names of the channel's current big stories
             (for example ["GTA 6"]); None means no such list.
+        pronouns (str): The streamer's pronouns as the owner confirmed them ("he", "she",
+            "they" or "" = unknown); titles and captions may then use them.
 
     Returns:
         dict: {"hook_text", "youtube_title", "tiktok_description", "hashtags",
@@ -469,10 +498,12 @@ def choose_titles(review, transcript, name, username, platform, other_names, rec
     for topic_name in topic_names or []:
         known.append(topic_name)
     titles = review.get("titles", {}) if review else {}
+    allowed = allowed_pronouns(pronouns)
     hook, hook_scores = pick_best(titles.get("hook", []), transcript, known, [],
-                                  title_settings.hook_max_words, title_settings.max_emoji, other_names)
+                                  title_settings.hook_max_words, title_settings.max_emoji, other_names, allowed)
     youtube, youtube_scores = pick_best(titles.get("youtube", []), transcript, known, recent_titles,
-                                        title_settings.youtube_max_words, title_settings.max_emoji, other_names)
+                                        title_settings.youtube_max_words, title_settings.max_emoji, other_names,
+                                        allowed)
     # Prefer an idea that already names the streamer over bolting "Name:" onto another one.
     best_named = None
     for idea in youtube_scores:
@@ -508,10 +539,9 @@ def choose_titles(review, transcript, name, username, platform, other_names, rec
         youtube = f"{name}: {youtube}"
     if not hook or not usable(hook, hook_scores, minimum):
         hook = quote_title(transcript, title_settings.hook_max_words) or ""
-    description = (titles.get("tiktok") or "").strip()
-    # The caption sentence gets the same fact checks as a title (pick_best with one idea).
-    _, description_scores = pick_best([description], transcript, known, [], 30, title_settings.max_emoji)
-    if not description or not usable(" ".join(description.replace('"', "").split()), description_scores, minimum):
+    description = caption_sentence(review, transcript, known, allowed, title_settings)
+    if not description:
+        # Last resort only: a caption that repeats the title reads as lazy (owner, 2026-12-20).
         description = youtube
     elif name.lower() not in description.lower() and username.lower() not in description.lower():
         # TikTok search matches the words of the caption, so the sentence must
@@ -521,6 +551,34 @@ def choose_titles(review, transcript, name, username, platform, other_names, rec
             "hashtags": build_hashtags(username, platform, (review or {}).get("game", ""),
                                        channel_tags, title_settings.max_hashtags),
             "title_candidates": {"hook": hook_scores, "youtube": youtube_scores}, "title_method": method}
+
+
+def caption_sentence(review, transcript, known, allowed, title_settings):
+    """
+    Pick the caption sentence: the editor's caption idea, else its one-line summary of the moment.
+
+    Each gets the same fact checks as a title. Before 2026-12-20 a failed caption idea fell
+    straight back to the title, so 8 of 11 drafts had a caption that only repeated the title.
+
+    Args:
+        review (dict): The editor model's review.
+        transcript (str): What was said in the clip.
+        known (list[str]): Names that are always fine.
+        allowed (tuple[str, ...]): The streamer's confirmed pronoun words.
+        title_settings (TitleSettings): The minimum score and emoji limit.
+
+    Returns:
+        str: The sentence, or "" when neither passes the checks.
+    """
+    ideas = [((review or {}).get("titles") or {}).get("tiktok") or "", (review or {}).get("what_happened") or ""]
+    for idea in ideas:
+        idea = idea.strip()
+        if not idea:
+            continue
+        _, scored = pick_best([idea], transcript, known, [], 30, title_settings.max_emoji, None, allowed)
+        if usable(" ".join(idea.replace('"', "").split()), scored, title_settings.minimum_score):
+            return idea
+    return ""
 
 
 def usable(text, scored, minimum):

@@ -59,11 +59,10 @@
 #   __main__.py        the command line: python -m src.clips ...
 #
 # Older and manual paths that still work
-#   finder.py, moments.py, twitch_login.py   official Twitch clip downloads (find / make / run)
+#   finder.py, moments.py                    authorized uploads and moment selection
 #   launch.py, metadata.py, demo.py          cut and export by hand, older titles, the offline demo
 #
 # Research and test tools (never part of a pipeline run)
-#   golden.py, layout_preview.py, research.py, layout_research.py,
-#   tiktok_research.py, tiktok_content_research.py, tiktok_watch_research.py,
+#   golden.py, layout_preview.py,
 #   moment_benchmark.py, model_benchmark.py
 # =============================================================

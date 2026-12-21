@@ -525,5 +525,5 @@ def test_clip_page_lists_the_safety_checks_and_the_reason_to_look(clip_portal):
     safety.save_record(clip, "no-such-file.mp4", record)
     page = client.get(f"/video/{video_id}").text
     assert "✗ found" in page and "Readable on screen: email." in page and "at 6.0 s" in page
-    assert "Needs review: check these before approving" in page
+    assert "Needs review: check these before posting" in page
     assert "Safety (personal information on screen)" in page

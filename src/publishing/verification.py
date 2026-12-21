@@ -5,6 +5,7 @@
 # =============================================================
 
 import json
+from datetime import datetime, timezone
 import time
 
 import httpx
@@ -161,6 +162,19 @@ def verify_deliveries():
             result = {"status":"verification_pending", "public_url":"", "details":{"error":safe_error(error)}}
         connection = get_connection()
         try:
+            connection.execute("BEGIN IMMEDIATE")
+            if result["status"] == "public":
+                from src.publishing.scheduler import confirm_post
+                public_id = row["post_id"]
+                if row["platform"] == "tiktok":
+                    public_id = str(result["details"]["public_post_ids"][0])
+                try:
+                    confirm_post(connection, row["video_id"], row["platform"], public_id,
+                                 datetime.now(timezone.utc).isoformat())
+                except ValueError as error:
+                    connection.rollback()
+                    result["status"] = "verification_pending"
+                    result["details"]["error"] = str(error)
             connection.execute("""INSERT INTO publishing_checks VALUES (?, ?, ?, ?, ?, ?)
                 ON CONFLICT(video_id,platform) DO UPDATE SET checked_at=excluded.checked_at,
                 status=excluded.status,public_url=excluded.public_url,details=excluded.details""",
@@ -169,11 +183,5 @@ def verify_deliveries():
             connection.commit()
         finally:
             connection.close()
-        if result["status"] == "public":
-            from src.publishing.scheduler import record_public_post
-            public_id = row["post_id"]
-            if row["platform"] == "tiktok":
-                public_id = str(result["details"]["public_post_ids"][0])
-            record_public_post(row["video_id"], row["platform"], public_id)
         results.append({"video_id":row["video_id"], "platform":row["platform"], **result})
     return results

@@ -238,9 +238,9 @@ class LLMClient:
     Example:
         llm = LLMClient(dry_run=True, max_calls=5)
         answer = llm.ask(model="claude-haiku-4-5",
-                         system_prompt="You pick news stories.",
+                         system_prompt="You pick stream highlights.",
                          user_message="1. Headline A\\n2. Headline B",
-                         max_tokens=500, purpose="ranking")
+                         max_tokens=500, purpose="clip_pick")
         print(llm.total_cost)
     """
 
@@ -462,7 +462,7 @@ class LLMClient:
         # A call went through, so the account has credits again.
         clear_out_of_credits()
         if response.stop_reason == "refusal":
-            raise LLMError("The model declined this request. Try a different story.")
+            raise LLMError("The model declined this request. Try a different moment.")
         if response.stop_reason == "max_tokens":
             print("  WARNING: The answer hit max_tokens and may be cut off. "
                   "Consider raising the limit in the channel config.")

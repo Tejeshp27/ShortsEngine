@@ -65,3 +65,11 @@ tests/golden/sources/
 # --- Cleanup holding folder: things removed from the project that the owner may
 # want to look at before deleting them for good (never part of the project) ---
 _to_delete/
+
+# Database and golden-clip backups, and the generated code map
+backups/
+graphify-out/
+
+# Local permission file backups and locks
+channels/*.yaml.lock
+channels/*.yaml.bak

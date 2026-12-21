@@ -23,13 +23,13 @@ def make_video_files(root, video_id):
     Returns:
         tuple: (mp4 path, storyboard path, script path)
     """
-    folder = root / "output/videos/news"
+    folder = root / "output/videos/variety"
     folder.mkdir(parents=True, exist_ok=True)
     mp4 = folder / f"story-{video_id}.mp4"
     mp4.write_bytes(b"video")
     set_video_path(video_id, str(mp4))
-    script = root / "output/news/article.md"
-    storyboard = root / "output/news/article_storyboard.json"
+    script = root / "output/variety/article.md"
+    storyboard = root / "output/variety/article_storyboard.json"
     storyboard.write_text("[]")
     return mp4, storyboard, script
 
@@ -57,7 +57,7 @@ def test_delete_removes_record_and_files_but_keeps_costs(portal):
     mp4, storyboard, script = make_video_files(root, video_id)
     # 3 cents of the 5-cent total were recorded per call; 2 cents are an older total.
     execute("INSERT INTO cost_events (video_id, channel, purpose, model, cost_usd, created_at) "
-            "VALUES (?, 'news', 'script', 'test-model', 0.03, ?)", (video_id, utc_now()))
+            "VALUES (?, 'variety', 'script', 'test-model', 0.03, ?)", (video_id, utc_now()))
     assert total_spent() == 0.05
 
     response = delete(client, video_id)
@@ -96,7 +96,7 @@ def test_video_with_running_job_cannot_be_deleted(portal):
     video_id = draft(root)
     now = utc_now()
     execute("INSERT INTO jobs (id, channel, kind, status, payload, video_id, created_at, updated_at, "
-            "heartbeat_at, submission_id) VALUES ('job-1', 'news', 'render', 'running', '{}', ?, ?, ?, ?, 'sub-1')",
+            "heartbeat_at, submission_id) VALUES ('job-1', 'variety', 'render', 'running', '{}', ?, ?, ?, ?, 'sub-1')",
             (video_id, now, now, now))
     response = delete(client, video_id)
     assert "job is still working" in response.text
@@ -117,15 +117,15 @@ def test_shared_script_is_kept_for_the_other_video(portal):
 def test_untracked_file_can_be_deleted(portal):
     """An MP4 with no database record can be deleted from its own page."""
     client, root = portal
-    folder = root / "output/videos/news"
+    folder = root / "output/videos/variety"
     folder.mkdir(parents=True)
     loose = folder / "loose-file.mp4"
     loose.write_bytes(b"video")
-    page = client.get("/library/untracked", params={"path": "videos/news/loose-file.mp4"})
+    page = client.get("/library/untracked", params={"path": "videos/variety/loose-file.mp4"})
     assert "Delete this file" in page.text
 
     response = client.post("/library/untracked/delete", follow_redirects=False, data={
-        "form_token": token(client), "path": "videos/news/loose-file.mp4", "confirmed": "true"})
+        "form_token": token(client), "path": "videos/variety/loose-file.mp4", "confirmed": "true"})
     assert response.status_code == 303 and not loose.exists()
 
 
@@ -138,7 +138,7 @@ def test_untracked_delete_refuses_tracked_and_outside_files(portal):
     secret.write_bytes(b"not in output")
 
     tracked = client.post("/library/untracked/delete", data={
-        "form_token": token(client), "path": f"videos/news/{mp4.name}", "confirmed": "true"})
+        "form_token": token(client), "path": f"videos/variety/{mp4.name}", "confirmed": "true"})
     outside = client.post("/library/untracked/delete", data={
         "form_token": token(client), "path": "../keep.mp4", "confirmed": "true"})
 

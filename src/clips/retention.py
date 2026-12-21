@@ -148,7 +148,11 @@ def recording_finished(recording, clips, max_attempts):
     gave_up = recording["status"] == "failed" and recording["attempts"] >= max_attempts
     if not analysed and not gave_up:
         return False
+    from src.dashboard.jobs import worker_alive
+
     for clip in clips:
+        if clip.get("render_unfinished") or worker_alive(clip.get("maker_pid"), clip.get("maker_started")):
+            return False
         waiting = clip["status"] in ("picked", "downloaded") and clip["render_attempts"] < max_attempts
         if waiting:
             return False
@@ -294,7 +298,7 @@ def release_published_videos(channel, config, now=None):
                    v.status, v.posted_at, v.created_at
             FROM clips c JOIN videos v ON v.id = c.video_id
             JOIN recordings r ON r.id = c.recording_id
-            WHERE c.channel=? AND r.source_kind='live' AND c.files_released_at=''
+            WHERE c.channel=? AND r.source_kind='live' AND c.files_released_at='' AND c.render_unfinished=0
         """, (channel,)).fetchall()
     finally:
         connection.close()
@@ -302,9 +306,7 @@ def release_published_videos(channel, config, now=None):
     for row in rows:
         if row["status"] == "posted" and delivered_everywhere(row["video_id"], platforms):
             age = hours_since(row["posted_at"], now)
-        elif row["status"] in ("rejected", "failed", "discarded"):
-            # The review page's Reject stores "failed" (storage/queries.reject_video);
-            # checking only "rejected" meant rejected clips were never cleaned up.
+        elif row["status"] in ("rejected", "discarded"):
             age = hours_since(row["created_at"], now)
         else:
             continue

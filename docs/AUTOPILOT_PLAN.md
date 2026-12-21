@@ -137,7 +137,7 @@ Bar for turning "on":
 
 Hard rules autopilot can NEVER skip:
 - Streamer permission on file.
-- Streamer credit in the overlay and the post caption.
+- Streamer link and any known clipper in the post caption. The overlay is optional.
 - A filled-in value_added field.
 - The full quality gate passing.
 - The AI-content label when AI voice or images were used.
@@ -250,10 +250,12 @@ approve). Hard rules are checked before an approval and again before posting.
 The judge's score is NOT shown on the review page, so it cannot sway the owner's
 decision during shadow mode. First shadow run: 31 drafts judged for $0.125
 (12 would be discarded at 0.08-0.25, 19 queued at 0.72-0.82).
-🧑 **Decision needed later:** the hard rule "credit in the overlay" fails for
-every clip, because the on-screen credit was turned off on 2026-11-19
-(`credit.enabled: false`). Autopilot "on" can approve nothing until the owner
-turns the credit tag back on or changes that rule.
+The owner keeps the overlay off. The clip page provides the same credit as a
+copyable comment. TikTok inbox drafts require pasting the caption in the app.
+
+**Before enabling autopilot**, save approval and the veto window together, protect
+owner rejections from automatic changes, and avoid writing a failed check while
+the scheduler holds the database lock.
 
 **10.5 Keep it learning — done.** `src/clips/weekly.py`, job kind
 `autopilot_weekly` (once per week): acceptance vs last week, judge precision on

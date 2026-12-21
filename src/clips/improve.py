@@ -284,6 +284,7 @@ def replay(channel, config, since=None, max_calls=200):
     from src.clips.ranking import decide_candidates, load_profile
     from src.clips.settings import load_clip_settings
     from src.generation.llm import LLMClient
+    from src.storage.finance import CostTracker
 
     settings = load_clip_settings(config)
     profile = load_profile(settings.ranking.profile)
@@ -299,7 +300,7 @@ def replay(channel, config, since=None, max_calls=200):
             skipped += 1
             continue
         by_recording.setdefault(clip["recording_id"], []).append((decision, clip))
-    llm = LLMClient(max_calls=max_calls)
+    llm = LLMClient(cost_tracker=CostTracker(channel), max_calls=max_calls)
     result = {"rejected": 0, "caught": 0, "approved": 0, "dropped": 0, "skipped": skipped, "details": []}
     batches = []
     for recording_id, items in by_recording.items():

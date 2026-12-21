@@ -4,16 +4,15 @@
 # Used by src/generation/llm.py to estimate the cost of every
 # API call (tokens in/out x price). Prices are US dollars per
 # 1 million tokens, from Anthropic's public pricing page.
-# If a model is missing here, its cost is logged as $0 with a
-# warning, so add any new model you put in a channel config.
+# The spending check refuses unpriced models. Add each new model here.
 # =============================================================
 
-claude-haiku-4-5:   # cheap and fast: clip editor, judge, story ranking
+claude-haiku-4-5:   # cheap and fast: clip editor and judge
   input_per_million: 1.00    # $ per 1M tokens we send
   output_per_million: 5.00   # $ per 1M tokens the model writes
   supports_effort: false      # Haiku 4.5 does not accept the effort parameter
 
-claude-sonnet-4-6:   # news scripts and storyboards
+claude-sonnet-4-6:   # historical costs and model comparisons
   input_per_million: 3.00    # $ per 1M tokens we send
   output_per_million: 15.00  # $ per 1M tokens the model writes
   supports_effort: true       # Sonnet 4.6 supports effort (low/medium/high/max)

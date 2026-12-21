@@ -35,7 +35,7 @@ def check_live_sources(channel, config):
                 from src.clips.live_recorder import streamlink_is_live
                 details = {"live": streamlink_is_live("youtube", streamer.username)}
             else:
-                data = twitch.twitch_get("/streams", {"user_login": streamer.username}, twitch.get_app_token())
+                data = twitch.app_get("/streams", {"user_login": streamer.username})
                 streams = data.get("data", [])
                 details = {"live": bool(streams)}
                 if streams:

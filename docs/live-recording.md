@@ -138,4 +138,4 @@ starts a fraction of a second after its sound (normal for an overlap piece).
 - Measuring an hour-long 1080p60 chunk's picture takes ~2.5 minutes on this Mac
   (10.3 s for 4 minutes), plus Whisper on the audio.
 - Recording public streams uses the owner-approved Streamlink exception noted in
-  `CLAUDE.md`; permission is still required per streamer.
+  `docs/DECISIONS.md`. Permission is still required per streamer.

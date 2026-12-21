@@ -2,12 +2,18 @@
 {% extends "base.html" %}
 {% block title %}Analytics{% endblock %}
 {% block content %}
+{% import 'components.html' as ui %}
 <h1>Analytics</h1>
+<div class="split">
+  {{ ui.chart('Followers · last 30 days', followers_chart, 'Connect an account to track growth.') }}
+  {{ ui.chart('Views · last 30 days', views_chart, 'Collect statistics for published clips to see views.') }}
+</div>
+<div class="section-heading"><h2>Posted clips</h2></div>
 <div class="table-wrap">
 <table>
   <thead>
     <tr>
-<th>Story</th>
+<th>Clip</th>
 <th>Channel</th>
 <th>Views</th>
 <th>Likes</th>
@@ -56,7 +62,7 @@
 <td>{{ slot.slot }}</td>
 <td>{{ slot.posts }}{% if not slot.enough %} <span class="note">(too few to judge)</span>{% endif %}</td>
 <td>{{ "{:,.0f}".format(slot.median_views) }}</td>
-<td>{% if slot.vs_usual is not none %}{{ slot.vs_usual }}x{% else %}—{% endif %}</td>
+<td>{% if slot.vs_usual is not none %}{{ slot.vs_usual }}x{% else %}Not enough posts to compare{% endif %}</td>
 </tr>{% endfor %}</tbody>
 </table>
 </div>{% endif %}

@@ -121,16 +121,15 @@ def test_live_report_preserves_audit_and_replaces_only_its_section(runtime_space
     report.write_text("# Audit\nKeep these verified findings.\n")
     runtime.tick()
     runtime.tick()
-    text=report.read_text()
-    assert text.startswith("# Audit\nKeep these verified findings.")
+    assert report.read_text() == "# Audit\nKeep these verified findings.\n"
+    text = (runtime_space / "output/runtime/status.md").read_text()
     assert text.count("<!-- RUNTIME_STATUS_START -->") == 1
     assert "Verified public URLs:" in text and "- None." in text
 
 
 def test_live_report_leaves_tracking_details_out_of_public_addresses(runtime_space):
     """Write a status with a TikTok address that carries the app ID; assert only the plain address is saved."""
-    report = runtime_space / "AUTOMATION_STATUS.md"
-    report.write_text("# Audit\n")
+    report = runtime_space / "output/runtime/status.md"
     address = "https://www.tiktok.com/@name/video/12?utm_campaign=tt4d_open_api&utm_source=app-client-key"
     runtime.write_status({"pid": 1, "free_gb": 100, "low_disk": False, "channels": [], "accepted_uploads": [],
                           "verified_public_posts": [{"platform": "tiktok", "video_id": 7, "public_url": address}]})

@@ -321,6 +321,7 @@ def test_chunks_become_overlapping_recordings_and_files_are_cleared(space):
     settings = load_clip_settings(config)
     folder = space / "recordings/live/twitch/teststreamer/session"
     record_fake_stream(folder, 52, 25)
+    (folder / "process.log").write_text("Recorder started")
     # Chat burst 30 s into the stream; clock maps stream time to clock time 1:1.
     (folder / "clock.jsonl").write_text(json.dumps({"wall": 5000, "stream": 0}) + "\n")
     (folder / "chat.jsonl").write_text(json.dumps({"wall": 5034, "count": 40}) + "\n")
@@ -450,7 +451,7 @@ def test_posted_videos_lose_their_files_after_the_wait(space, monkeypatch):
     video_ids = {}
     for name, status, platforms in [("posted", "posted", ["youtube", "tiktok"]),
                                     ("half", "posted", ["youtube"]), ("draft", "drafted", []),
-                                    ("rejected", "failed", [])]:
+                                    ("rejected", "rejected", [])]:
         path = video_folder / f"{name}.mp4"
         path.write_bytes(b"video")
         (video_folder / f"{name}.transcript.json").write_text('{"words": []}')
@@ -470,7 +471,7 @@ def test_posted_videos_lose_their_files_after_the_wait(space, monkeypatch):
         update_clip(clip_id, recording_id=recording_id, video_id=video_id, status="rendered")
         video_ids[name] = (video_id, path)
     released = retention.release_published_videos("clips", config)
-    # Regression: "Reject" stores status "failed"; those files were never cleaned up.
+    # Owner rejections are eligible for cleanup, technical failures are not.
     assert sorted(released) == sorted([video_ids["posted"][0], video_ids["rejected"][0]])
     assert not video_ids["posted"][1].exists() and not video_ids["rejected"][1].exists()
     # The small review files stay for the autopilot judge (Phase 10); the sheet is shrunk.
@@ -523,3 +524,25 @@ def test_chunk_evidence_keeps_timing_and_viewer_clips(tmp_path, monkeypatch):
                                        "duration": 30, "view_count": 8831, "title": "winner"}]
     # Only clock lines near the chunk are kept.
     assert record["clock"][0]["stream"] >= 3450 and record["clock"][-1]["stream"] <= 3810
+
+
+@pytest.mark.parametrize("failure", ["disk", "join", "bad_probe", "unlisted", "unknown"])
+def test_ended_session_preserves_every_unfinished_part(space, monkeypatch, failure):
+    """Simulate a failed chunk on disk and verify it is available for the next import."""
+    from unittest.mock import Mock
+
+    folder = space / "recordings/live/twitch/teststreamer/session"
+    folder.mkdir(parents=True)
+    part = folder / ("unexpected.ts" if failure == "unknown" else "part_00000.ts")
+    part.write_bytes(b"footage")
+    if failure not in ("unlisted", "unknown"):
+        (folder / live_capture.SEGMENT_LIST).write_text("part_00000.ts,0,25\n")
+    session = add_session(space, folder, "ended")
+    config = make_config()
+    monkeypatch.setattr(shutil, "disk_usage", Mock(return_value=Mock(free=0 if failure == "disk" else 10**10)))
+    monkeypatch.setattr(live_recorder, "join_to_mp4", Mock(side_effect=OSError() if failure == "join" else None))
+    monkeypatch.setattr(subprocess, "run", Mock(return_value=Mock(stdout="N/A", returncode=0)))
+    result = live_recorder.finalize_session("clips", config, load_clip_settings(config), session)
+    assert result["errors"] and part.read_bytes() == b"footage"
+    assert live_recorder.sessions_with_status("clips", ["ended"])
+    assert all(row["status"] == "failed" for row in live_recorder.chunk_rows(session["id"]).values())

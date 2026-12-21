@@ -58,6 +58,8 @@ class ApprovedStreamer(BaseModel):
         permission_revoked_note: How you were told, e.g. "Asked in a DM to stop" (optional).
         display_name: The name viewers know them by, used in every hook title
                       (e.g. "Kai Cenat"); empty uses the username.
+        pronouns: "he", "she" or "they" when the owner knows them; titles and captions
+                  may then use those words for the streamer. Empty = never guess.
     """
     # Logins are letters, numbers, underscores (and hyphens on Kick).
     username: str = Field(min_length=1, max_length=25, pattern=r"^[A-Za-z0-9_-]+$")
@@ -71,6 +73,28 @@ class ApprovedStreamer(BaseModel):
     enabled: bool = True
     recording_directory: str = ""
     display_name: str = Field(default="", max_length=40)
+    pronouns: str = Field(default="", pattern=r"^(he|she|they)?$")
+
+
+class KnownPerson(BaseModel):
+    """
+    Someone who often appears on the approved streams, with the right spelling of their name.
+
+    Fields:
+        name: The spelling to use in titles, captions and on-screen words, e.g. "Ajerss".
+        heard_as: Ways speech recognition writes the name, e.g. ["Agers", "Ager"]; these
+                  are replaced by `name` everywhere (whole words, any letter case).
+        heard_as_capitalized: Mishearings that are also ordinary words (e.g. "Clicks" for
+                  Clix); replaced only when written with a capital first letter.
+        who: A few words on who they are, e.g. "Fortnite pro, Lacy's teammate" (shown to
+             the editor model so it can tell people apart).
+        confirmed: False while the spelling is a guess the owner has not checked yet.
+    """
+    name: str = Field(min_length=1, max_length=40)
+    heard_as: list[str] = []
+    heard_as_capitalized: list[str] = []
+    who: str = Field(default="", max_length=120)
+    confirmed: bool = True
 
 
 class ClipLimits(BaseModel):
@@ -263,6 +287,7 @@ class AnalysisSettings(BaseModel):
     max_clips_per_recording: int = Field(default=3, ge=1, le=20)
     minimum_score: float = Field(default=55, ge=0, le=100)
     candidate_seconds: float = Field(default=35, ge=5, le=180)
+    review_padding_seconds: float = Field(default=5, ge=0, le=30)
     context_seconds: float = Field(default=5, ge=0, le=30)
     use_llm: bool = False
     weights: dict[str, float] = {
@@ -346,6 +371,7 @@ class AutomationSettings(BaseModel):
     enabled: bool = False
     poll_seconds: int = Field(default=300, ge=30, le=86400)
     stable_file_seconds: int = Field(default=60, ge=5, le=3600)
+    max_waiting_drafts: int = Field(default=40, ge=1)
     max_recordings_per_run: int = Field(default=1, ge=1, le=20)
     max_attempts: int = Field(default=3, ge=1, le=10)
     retry_seconds: int = Field(default=300, ge=10, le=86400)
@@ -628,6 +654,8 @@ class ClipChannelSettings(BaseModel):
     Sections that are missing from the YAML use the defaults above.
     """
     streamers: list[ApprovedStreamer] = []
+    # People who often appear on the streams, with correct spellings (src/clips/names.py).
+    people: list[KnownPerson] = []
     clips: ClipLimits = ClipLimits()
     discovery: DiscoverySettings = DiscoverySettings()
     transcription: TranscriptionSettings = TranscriptionSettings()
@@ -655,7 +683,7 @@ class ClipChannelSettings(BaseModel):
 
 def is_clips_channel(config):
     """
-    Check whether a channel cuts stream clips (instead of writing news scripts).
+    Check whether a channel cuts stream clips.
 
     Args:
         config (dict): The channel's YAML settings.
@@ -744,7 +772,7 @@ def load_clip_settings(config):
     # Only pass the sections this file understands; the rest (name,
     # schedule, publishing...) is used by other parts of the program.
     sections = {}
-    known_sections = ["streamers", "clips", "discovery", "transcription", "layout", "encoding",
+    known_sections = ["streamers", "people", "clips", "discovery", "transcription", "layout", "encoding",
                       "audio", "bleep", "source", "captions", "hook_title", "credit", "analysis", "automation",
                       "live_recording", "framing", "ranking", "trimming", "titles", "qa", "effects", "packaging",
                       "safety", "supply"]

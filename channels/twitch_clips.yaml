@@ -20,8 +20,7 @@
 # Display name shown in the dashboard and cost reports.
 name: "Stream Highlights"
 
-# "clips" tells the program this channel cuts real stream clips
-# instead of writing news scripts. Leave it as "clips".
+# All streamer channels use this type.
 type: clips
 
 # Set to false to pause the channel without deleting this file.
@@ -96,6 +95,7 @@ streamers:
     enabled: true                          # true = fetch, record and clip this streamer; false = skip them (the entry stays as a record)
     recording_directory: "recordings/twitch/kaicenat" # completed recordings from this creator only
     display_name: "Kai Cenat"                      # name used in every hook title
+    pronouns: "he"                              # owner confirmed 2026-12-20; captions may say he/his
   - username: "adinross"                    # Adin Ross's Kick login
     platform: "kick"                       # source platform; local recordings supply the footage
     permission_note: "Project owner confirmed creator consent in chat on 2026-11-17; original agreement date and method not supplied." # owner's report
@@ -110,6 +110,7 @@ streamers:
     enabled: true                          # true = fetch, record and clip this streamer; false = skip them (the entry stays as a record)
     recording_directory: "recordings/twitch/stableronaldo" # completed recordings from this creator only
     display_name: "StableRonaldo"                  # name used in every hook title
+    pronouns: "he"                              # owner confirmed 2026-12-20; captions may say he/his
   - username: "adapt"                       # Adapt's Twitch login
     platform: "twitch"                     # source platform
     permission_note: "Project owner confirmed creator consent in chat on 2026-11-17; original agreement date and method not supplied." # owner's report
@@ -117,6 +118,7 @@ streamers:
     enabled: true                          # true = fetch, record and clip this streamer; false = skip them (the entry stays as a record)
     recording_directory: "recordings/twitch/adapt" # completed recordings from this creator only
     display_name: "Adapt"                          # name used in every hook title
+    pronouns: "he"                              # owner confirmed 2026-12-20; captions may say he/his
   - username: "marlon"                      # Marlon's Twitch login
     platform: "twitch"                     # source platform
     permission_note: "Project owner confirmed creator consent in chat on 2026-11-17; original agreement date and method not supplied." # owner's report
@@ -124,6 +126,7 @@ streamers:
     enabled: true                          # true = fetch, record and clip this streamer; false = skip them (the entry stays as a record)
     recording_directory: "recordings/twitch/marlon" # completed recordings from this creator only
     display_name: "Marlon"                         # name used in every hook title
+    pronouns: "he"                              # owner confirmed 2026-12-20; captions may say he/his
   - username: "lacy"                        # Lacy's Twitch login
     platform: "twitch"                     # source platform
     permission_note: "Project owner confirmed creator consent in chat on 2026-11-17; original agreement date and method not supplied." # owner's report
@@ -131,6 +134,7 @@ streamers:
     enabled: true                          # true = fetch, record and clip this streamer; false = skip them (the entry stays as a record)
     recording_directory: "recordings/twitch/lacy" # completed recordings from this creator only
     display_name: "Lacy"                           # name used in every hook title
+    pronouns: "he"                              # owner confirmed 2026-12-20; captions may say he/his
   - username: "jasontheween"                # JasonTheWeen's Twitch login
     platform: "twitch"                     # source platform
     permission_note: "Project owner confirmed creator consent in chat on 2026-11-17; original agreement date and method not supplied." # owner's report
@@ -138,6 +142,7 @@ streamers:
     enabled: true                          # true = fetch, record and clip this streamer; false = skip them (the entry stays as a record)
     recording_directory: "recordings/twitch/jasontheween" # completed recordings from this creator only
     display_name: "Jason"                          # name used in every hook title
+    pronouns: "he"                              # owner confirmed 2026-12-20; captions may say he/his
   - username: "silky"                       # Silky's Twitch login
     platform: "twitch"                     # source platform
     permission_note: "Project owner confirmed creator consent in chat on 2026-11-17; original agreement date and method not supplied." # owner's report
@@ -159,6 +164,7 @@ streamers:
     enabled: true                          # record whenever live
     recording_directory: "recordings/twitch/ddg" # completed recordings from this creator only
     display_name: "DDG"                            # name used in every hook title
+    pronouns: "he"                              # owner confirmed 2026-12-20; captions may say he/his
   - username: "notquitelikedub"             # DUB's Twitch login (verified partner: NotQuiteLikeDuB)
     platform: "twitch"                     # source platform
     permission_note: "Owner added to the focus list on 2026-11-20 under the project's standing statement of streamer permission (CLAUDE.md, Content permissions)." # owner's report
@@ -166,6 +172,41 @@ streamers:
     enabled: true                          # record whenever live
     recording_directory: "recordings/twitch/notquitelikedub" # completed recordings from this creator only
     display_name: "DUB"                            # name used in every hook title
+
+# People who often appear on these streams, with the right spelling (src/clips/names.py).
+# Speech recognition mishears names; every "heard_as" spelling is replaced by "name" in the
+# transcript the editor reads, in titles and captions, and in the words on screen (any letter
+# case). heard_as_capitalized is for mishearings that are also ordinary words: replaced only
+# when written with a capital ("Clicks" becomes Clix, "two clicks" stays).
+# confirmed: false = a guess the owner has not checked yet (2026-12-20); fix or delete it.
+people:
+  - name: "Lacy"
+    heard_as: ["Lacey"]
+    who: "streamer (approved)"
+  - name: "Marlon"
+    heard_as: ["Marlin"]
+    who: "streamer (approved)"
+  - name: "StableRonaldo"
+    heard_as: ["Stable Ronaldo", "Stable Ronald"]
+    who: "streamer (approved); friends call him Ron"
+  - name: "Kai Cenat"
+    heard_as: ["Kai Senat", "Kai Cenet", "Kai Sinat"]
+    who: "streamer (approved)"
+  - name: "Jason"
+    heard_as: ["Jason the Ween", "Jason Theween"]
+    who: "streamer JasonTheWeen (approved)"
+  - name: "Ajerss"
+    heard_as: ["Agers", "Ager", "Ajers"]
+    who: "Fortnite pro, Lacy's paid FNCS teammate"
+    confirmed: false
+  - name: "Clix"
+    heard_as_capitalized: ["Clicks"]
+    who: "Fortnite pro"
+    confirmed: false
+  - name: "Peterbot"
+    heard_as: ["Peter Bot", "Peterbaut"]
+    who: "Fortnite pro (also called Peter)"
+    confirmed: false
 
 # Which clips to look at and how long the finished videos may be.
 clips:
@@ -308,7 +349,7 @@ schedule:
 
 # Finding viewer-made clips and past broadcasts (their details only; no video is downloaded).
 discovery:
-  enabled: true               # metadata discovery follows the existing automation Start/Stop choice
+  enabled: false              # skip unused Twitch listings
   interval_seconds: 21600     # default: check public clips and archived VODs every six hours
   hours_back: 168             # discover clips from the last seven days using fixed start/end times
   max_pages: 10               # at most ten pages of 100 entries per creator and source type; report partial results
@@ -320,7 +361,8 @@ acquisition:
 
 # Free, explainable local scoring. Scores estimate usefulness, not future views.
 analysis:
-  max_clips_per_recording: 5   # maximum distinct moments from each completed recording (3 until 2026-11-27; the owner wants more clips)
+  max_clips_per_recording: 5   # maximum distinct moments from each completed recording
+  review_padding_seconds: 5  # extra footage before and after each suggested moment
   minimum_score: 55           # estimated 0–100 score required before rendering
   candidate_seconds: 35       # preferred duration before sentence/context adjustments
   context_seconds: 5          # begin this many seconds before a detected reaction peak
@@ -339,7 +381,7 @@ analysis:
 # (the code checks the bar itself); hard rules (permission, credit, value added, quality gate, AI label,
 # TikTok drafts-only, no near-identical clips in a row) can never be skipped.
 autopilot:
-  mode: shadow                # off | shadow (the judge decides, the owner still reviews everything) | on
+  mode: "off"                 # off | shadow (the judge decides, the owner still reviews everything) | on
   measure_since: "2026-11-27" # the Acceptance page's headline numbers start here (current pipeline: research layouts, editor v4)
   approve_threshold: 0.8      # "on": approve probability at or above this → auto-approved (then the veto window)
   discard_threshold: 0.3      # "on": below this → discarded, reason logged (browse them on the Acceptance page)
@@ -466,7 +508,7 @@ packaging:
     title_case: [natural, lowercase]    # "Jason Got Banned" vs "jason got banned"
     hashtags: [minimal, game, people, search]  # streamer+platform / +game / +other named people (TikTok hits tag them more, 88/35 accounts) / search = streamer, people, the week's story when the clip is about it, game, #<streamer>clips; broad (#funny #fyp) dropped: generic tags made no difference
     caption_style: [punch, clean]       # big 1-2 capital words vs sentence case
-    context_line: [whole, opening]      # context line the whole clip vs the first 8 seconds
+    context_line: [whole]               # keep context visible for the full clip
     description: [summary, question]    # post caption describes the moment vs asks viewers a question
 
 # Start from /clips/twitch_clips, or use the CLI watch command.
@@ -474,6 +516,7 @@ automation:
   enabled: false              # initial Start/Stop state; dashboard choice is persisted in SQLite
   poll_seconds: 120           # seconds between processing cycles (shorter so finished chunks from many streams do not queue up)
   stable_file_seconds: 60     # ignore recently modified inbox files; use completed recordings only
+  max_waiting_drafts: 40      # pause new recordings and drafts at this many waiting reviews (owner 2026-12-20)
   max_recordings_per_run: 1   # bound expensive local work in each cycle
   max_attempts: 3             # stop automatic retries after this many analysis/render failures
   retry_seconds: 300          # initial retry delay; doubles after subsequent failures

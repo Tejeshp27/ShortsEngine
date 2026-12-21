@@ -64,6 +64,8 @@ def moment_range(clip):
         or None when the clip did not come from a recording or the position
         was not recorded.
     """
+    if "_moment" in clip:
+        return clip["_moment"]
     if not clip.get("recording_id"):
         return None
     signals = json.loads(clip.get("signals_json") or "{}")
@@ -457,7 +459,7 @@ def same_moment_groups(channel, video_ids):
     Find, for each video of a review queue, the other live videos of the same moment.
 
     The same rules as similar_videos(), but every transcript and clock time is
-    read once for the whole queue (the fast review page checks ~50 clips at once:
+    read once for the whole queue (checking ~50 clips
     one by one took 12 seconds).
 
     Args:
@@ -483,6 +485,7 @@ def same_moment_groups(channel, video_ids):
     overlap, words, same_time = duplicate_limits(channel)
     for video, clip in pairs:
         video["_phrases"] = transcript_phrases(video.get("video_path"))
+        clip["_moment"] = moment_range(clip)
         clip["_clock"] = clock_range(clip)
     wanted = set(video_ids)
     groups = {}

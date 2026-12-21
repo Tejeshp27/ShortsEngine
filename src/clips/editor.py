@@ -121,8 +121,9 @@ Titles (written from the payoff, sound like a real person who watches Twitch, ne
   and their posts named more of the other people (88 vs. 35 accounts). Past tense often works
   ("{name} got ...", "... found out ...", "... tried to ...").
 - Refer to people by name (or "chat", "his friend" only when the transcript says so); never guess someone's
-  gender: avoid he/she/his/her unless the transcript itself uses it for that person. For {name} always write
-  the name, never a pronoun.
+  gender: avoid he/she/his/her unless the transcript itself uses it for that person. {pronoun_rule}
+- Spell names exactly as the "Names" list before the transcripts gives them. A name that is not on the list
+  and looks misheard (an odd word where a name should be) is left out: write "his teammate", "a friend".
 - WHO SAID IT: the transcript mixes voices ({name}, friends, guests, kids, people in a video or another stream
   {name} is watching, game characters, text-to-speech). Do not assume {name} said a line. Say {name} did or said
   something only when the lines make that clear; when another person said it, name that person or describe the
@@ -130,6 +131,12 @@ Titles (written from the payoff, sound like a real person who watches Twitch, ne
   the situation without saying who spoke.
   A voice with no name is usually a friend in a call or voice party: never call anyone an NPC, a bot or a game
   character unless a line says so, and never name a game or a "Right now" story the lines do not show.
+- GROUP STREAMS: when the message says other streamers are named in this recording, they are in the same room
+  or call, and the same moment is often recorded from each of their streams. Do not credit the event to {name}
+  just because it is {name}'s stream (the same gift-exchange loss was once credited to four different
+  streamers). Credit {name} only when the lines show it was {name} (someone says "{name}" to them, or they
+  answer to that name); credit the person the lines point to; otherwise write about the situation
+  ("On {name}'s stream, someone ended up with chips and a book").
 - ONLY FACTS FROM THE LINES: every name, place, number, object and event in a title must be in the lines shown.
   Do not add a detail to make it clearer (whose room, which city, what occasion), do not turn a joke or a
   question into an announcement, and do not flip who gave, said or did something to whom. Words in quote marks
@@ -480,8 +487,36 @@ def current_topics_text(config, today=None):
     return heading + "\n" + "\n".join(lines) + "\n\n"
 
 
+# Added to the system prompt when finished drafts are re-titled (src/clips/retitle.py): the
+# moment was already chosen, so the model must not judge it again. A note in the user message
+# was not enough: the model still rejected a draft as "unintelligible" (draft 400, 2026-12-20).
+RETITLE_NOTE = """
+
+THIS REQUEST IS DIFFERENT: every candidate below is already a finished draft the owner will review. Do not
+judge whether to keep it. Set "keep": true for every candidate and write all of its texts (who, what_happened,
+punchline and titles) from the lines shown, even when the transcript is rough. If a line is unclear, write
+about the parts that are clear."""
+
+
+def pronoun_rule(name, pronouns):
+    """
+    Write the prompt's sentence on which pronouns the streamer may get.
+
+    Args:
+        name (str): The streamer's display name.
+        pronouns (str): "he", "she", "they" or "" (unknown), as the owner confirmed them.
+
+    Returns:
+        str: For example "For Lacy, he/him/his is right (confirmed by the owner); still name Lacy first."
+    """
+    words = {"he": "he/him/his", "she": "she/her", "they": "they/them/their"}
+    if pronouns in words:
+        return f"For {name}, {words[pronouns]} is right (confirmed by the owner); still name {name} first."
+    return f"For {name} always write the name, never a pronoun."
+
+
 def review_candidates(candidates, words, sounds, engagement, duration, name, config, settings, llm, taste="",
-                      volume=None, faces=None, pictures=None):
+                      volume=None, faces=None, pictures=None, pronouns="", people_text="", retitle=False):
     """
     Ask the editor model to review shortlisted moments; return one review per candidate.
 
@@ -501,6 +536,10 @@ def review_candidates(candidates, words, sounds, engagement, duration, name, con
             model can see the loud wordless reaction beats (optional).
         faces (list): For each candidate, its face marks (expressions.face_marks), or None.
         pictures (list): For each candidate, what is on screen (recordings.picture_labels), or None.
+        pronouns (str): The streamer's confirmed pronouns ("he", "she", "they" or "").
+        people_text (str): Who is who and the right spellings (names.people_note()).
+        retitle (bool): True = the candidates are finished drafts: keep each one and only
+            write its texts (RETITLE_NOTE).
 
     Returns:
         list: Reviews (dict or None) in the candidates' order; empty list when the
@@ -521,10 +560,14 @@ def review_candidates(candidates, words, sounds, engagement, duration, name, con
     max_tokens += int(limits.get("clip_editor_thinking_tokens", 0))
     model = config["models"].get("clip_editor") or config["models"]["clip_pick"]
     topics = current_topics_text(config)
+    system_prompt = SYSTEM_PROMPT.format(name=name, pronoun_rule=pronoun_rule(name, pronouns))
+    if retitle:
+        system_prompt += RETITLE_NOTE
     try:
         answer_text = llm.ask(model=model,
-                              system_prompt=SYSTEM_PROMPT.format(name=name),
-                              user_message=topics + (taste + "\n\n" if taste else "") + f"Streamer: {name}\n\n{message}",
+                              system_prompt=system_prompt,
+                              user_message=(topics + (taste + "\n\n" if taste else "") + people_text
+                                            + f"Streamer: {name}\n\n{message}"),
                               max_tokens=max_tokens, purpose="clip_editor", effort=limits.get("clip_editor_effort"))
     except (CallLimitReached, LLMError):
         return []

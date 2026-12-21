@@ -25,7 +25,7 @@ from unittest.mock import Mock
 import pytest
 import yaml
 
-from src.clips import finder, maker, moments, store, twitch_login
+from src.clips import finder, maker, moments, store
 from src.clips.settings import (
     ClipChannelSettings,
     ClipLimits,
@@ -136,13 +136,6 @@ def test_news_channel_is_not_a_clips_channel():
         load_clip_settings({"name": "News"})
 
 
-def test_finder_refuses_unapproved_streamer_before_calling_twitch(workspace, monkeypatch):
-    """No Twitch request is made for someone who is not approved."""
-    monkeypatch.setattr(finder.twitch, "get_app_token", Mock(side_effect=AssertionError("called Twitch")))
-    with pytest.raises(StreamerNotApproved):
-        finder.find_and_download("twitch_clips", channel_config(), only_streamer="stranger")
-
-
 def test_render_refuses_streamer_removed_from_the_list():
     """Permission is checked again at render time, in case it was withdrawn."""
     settings = load_clip_settings(channel_config())
@@ -163,90 +156,14 @@ def test_real_channel_file_is_valid():
 
 
 # ---------------------------------------------------------------------------
-# 2. Finding, downloading and the duplicate check
+# 2. Upload permissions and the duplicate check
 # ---------------------------------------------------------------------------
-
-def fake_twitch_clip(clip_id, duration, views):
-    """Build a clip object shaped like Twitch's Get Clips answer."""
-    return {"id": clip_id, "url": f"https://clips.twitch.tv/{clip_id}", "title": f"Clip {clip_id}",
-            "view_count": views, "created_at": "2026-11-17T01:00:00Z", "duration": duration}
-
-
-@pytest.fixture
-def fake_twitch(workspace, monkeypatch):
-    """Replace every Twitch call with a fake; count the downloads."""
-    downloads = []
-
-    def fake_download(url, path):
-        """Pretend to download: write a small file and remember it."""
-        downloads.append(path)
-        os.makedirs(os.path.dirname(path), exist_ok=True)
-        with open(path, "wb") as file:
-            file.write(b"video")
-        return path
-
-    monkeypatch.setattr(finder.twitch, "get_app_token", Mock(return_value="app-token"))
-    monkeypatch.setattr(finder.twitch, "get_user", Mock(return_value={"id": "42", "login": "coolstreamer"}))
-    monkeypatch.setattr(finder.twitch, "fetch_top_clips", Mock(return_value=[
-        fake_twitch_clip("GoodClip", 30.0, 900),
-        fake_twitch_clip("TinyClip", 4.0, 5000),
-    ]))
-    links = Mock(return_value={"GoodClip": "https://example.com/good.mp4"})
-    monkeypatch.setattr(finder.twitch, "get_download_links", links)
-    monkeypatch.setattr(finder.twitch, "download_file", fake_download)
-    monkeypatch.setattr(twitch_login, "user_token_for", Mock(return_value=("42", "user-token")))
-    return SimpleNamespace(downloads=downloads, links=links)
-
-
-def test_new_clip_is_saved_and_downloaded(fake_twitch):
-    """A new top clip is saved with its details and downloaded once; tiny clips are skipped."""
-    totals = finder.find_and_download("twitch_clips", channel_config())
-
-    assert totals == {"new": 1, "already_saved": 0, "skipped": 1, "downloaded": 1}
-    rows = store.clips_with_status("twitch_clips", "downloaded")
-    assert len(rows) == 1
-    row = rows[0]
-    assert row["streamer"] == "coolstreamer" and row["view_count"] == 900
-    assert row["clip_url"] == "https://clips.twitch.tv/GoodClip"
-    assert row["credit_text"] == "twitch.tv/coolstreamer"
-    assert len(fake_twitch.downloads) == 1
-
-
-def test_running_twice_never_downloads_twice(fake_twitch):
-    """The second run finds the clip already saved and downloads nothing."""
-    finder.find_and_download("twitch_clips", channel_config())
-    totals = finder.find_and_download("twitch_clips", channel_config())
-
-    assert totals["new"] == 0 and totals["already_saved"] == 1 and totals["downloaded"] == 0
-    assert len(fake_twitch.downloads) == 1
-
 
 def test_same_clip_cannot_be_saved_twice(workspace):
     """The database itself refuses a second copy of the same clip."""
     clip = {"source": "twitch", "source_clip_id": "SameClip", "streamer": "a", "credit_text": "twitch.tv/a"}
     assert store.save_found_clip("twitch_clips", clip) is not None
     assert store.save_found_clip("twitch_clips", clip) is None
-
-
-def test_dry_run_saves_and_downloads_nothing(fake_twitch):
-    """--dry-run only lists what would happen."""
-    totals = finder.find_and_download("twitch_clips", channel_config(), dry_run=True)
-    assert totals["new"] == 1
-    assert store.clips_with_status("twitch_clips", "found") == []
-    assert fake_twitch.downloads == []
-    twitch_login.user_token_for.assert_not_called()
-
-
-def test_clip_without_download_link_is_retried_next_run(fake_twitch):
-    """If Twitch gives no link, the clip stays "found" with a note, and the next run tries again."""
-    fake_twitch.links.return_value = {}
-    finder.find_and_download("twitch_clips", channel_config())
-    waiting = store.clips_with_status("twitch_clips", "found")
-    assert len(waiting) == 1 and "no download link" in waiting[0]["last_error"]
-
-    fake_twitch.links.return_value = {"GoodClip": "https://example.com/good.mp4"}
-    totals = finder.find_and_download("twitch_clips", channel_config())
-    assert totals["downloaded"] == 1
 
 
 def test_upload_needs_i_own_this(workspace):
@@ -284,72 +201,12 @@ def test_same_upload_is_only_added_once(workspace, monkeypatch):
     assert clip["platform"] == "kick" and clip["credit_text"] == "kick.com/kickstar"
 
 
-def test_kick_streamers_are_never_fetched_from_an_api(workspace, monkeypatch, capsys):
-    """Kick has no clip API: the finder only explains how to upload their clips."""
-    monkeypatch.setattr(finder.twitch, "get_app_token", Mock(side_effect=AssertionError("called Twitch")))
-    totals = finder.find_and_download("twitch_clips", channel_config(), only_streamer="kickstar")
-    assert totals["new"] == 0
-    assert "upload FILE --streamer kickstar" in capsys.readouterr().out
-
-
-def test_connect_is_only_for_twitch_streamers(workspace, monkeypatch):
-    """There is no Kick login to run, so 'connect' refuses a Kick streamer."""
-    from src.clips import __main__ as cli
-    args = SimpleNamespace(streamer="kickstar", channel="twitch_clips", dry_run=True)
-    with pytest.raises(StreamerNotApproved, match="on Twitch"):
-        cli.run_connect(args, channel_config())
-
-
 def test_same_name_on_twitch_and_kick_can_both_be_approved():
     """Two different people may use one name on the two sites."""
     entries = [{"username": "sam", "platform": "twitch", "permission_note": "Yes by DM", "permission_date": "2026-11-01"},
                {"username": "sam", "platform": "kick", "permission_note": "Yes by DM", "permission_date": "2026-11-01"}]
     settings = load_clip_settings(channel_config(streamers=entries))
     assert find_approved_streamer(settings, "sam", platform="kick").platform == "kick"
-
-
-# ---------------------------------------------------------------------------
-# Streamer login (device code flow)
-# ---------------------------------------------------------------------------
-
-def test_login_used_by_the_wrong_account_is_not_saved(workspace, monkeypatch):
-    """If someone else types the code, their token is refused."""
-    monkeypatch.setattr(twitch_login, "start_device_login", Mock(return_value={
-        "device_code": "d", "user_code": "ABCD", "verification_uri": "https://www.twitch.tv/activate",
-        "expires_in": 60, "interval": 1}))
-    monkeypatch.setattr(twitch_login, "check_device_login", Mock(return_value={
-        "access_token": "a", "refresh_token": "r", "expires_in": 3600, "scope": ["channel:manage:clips"]}))
-    monkeypatch.setattr(twitch_login, "get_user", Mock(return_value={"id": "42", "login": "coolstreamer",
-                                                                     "display_name": "CoolStreamer"}))
-    monkeypatch.setattr(twitch_login, "whoami", Mock(return_value="someoneelse"))
-    monkeypatch.setattr(twitch_login.time, "sleep", Mock())
-
-    with pytest.raises(twitch_login.TwitchError, match="someoneelse"):
-        twitch_login.connect_streamer("coolstreamer")
-    assert twitch_login.get_login("coolstreamer") is None
-
-
-def test_saved_login_is_encrypted_and_refreshed(workspace, monkeypatch):
-    """Tokens are stored encrypted, and an expired one is swapped for a new pair."""
-    user = {"id": "42", "login": "CoolStreamer"}
-    twitch_login.save_login(user, ["channel:manage:clips"],
-                            {"access_token": "old", "refresh_token": "r1", "expires_at": 0})
-    saved = twitch_login.get_login("coolstreamer")
-    assert "old" not in saved["credentials"]
-
-    refresh = Mock(return_value={"access_token": "new", "refresh_token": "r2", "expires_in": 14000})
-    monkeypatch.setattr(twitch_login, "refresh_tokens", refresh)
-    assert twitch_login.user_token_for("coolstreamer") == ("42", "new")
-    refresh.assert_called_once_with("r1")
-    # The new token is saved, so the next call needs no refresh.
-    assert twitch_login.user_token_for("coolstreamer") == ("42", "new")
-    assert refresh.call_count == 1
-
-
-def test_streamer_without_login_gets_the_connect_command(workspace):
-    """A streamer who never logged in is told exactly what to run."""
-    with pytest.raises(twitch_login.TwitchError, match="connect coolstreamer"):
-        twitch_login.user_token_for("coolstreamer")
 
 
 # ---------------------------------------------------------------------------
@@ -621,21 +478,18 @@ def test_clip_becomes_a_drafted_video_in_the_review_queue(workspace, monkeypatch
     monkeypatch.setattr(maker, "transcribe_clip", Mock(return_value=make_words("okay chat watch this")))
     source = workspace / "clip.mp4"
     make_test_clip(source, seconds=3)
-    clip_id = store.save_found_clip("twitch_clips", {
-        "source": "twitch", "source_clip_id": "abc", "streamer": "CoolStreamer",
-        "credit_text": "twitch.tv/coolstreamer", "clip_url": "https://clips.twitch.tv/abc",
-        "title": "watch this", "view_count": 10, "duration_seconds": 3.0})
-    store.update_clip(clip_id, status="downloaded", file_path=str(source))
-
+    from src.clips.capacity import DraftUnavailable, reserve_draft
+    config = channel_config()
+    settings = load_clip_settings(config)
+    clip_id = finder.add_uploaded_video("twitch_clips", config, str(source), "coolstreamer", "twitch", True)
+    assert store.get_clip(clip_id)["status"] == "downloaded"
     llm = SimpleNamespace(cost_tracker=None, ask=Mock(
         return_value='{"keep_whole": true, "hook_title": "Chat was NOT ready", "reason": "short"}'))
-    config = channel_config()
-    video_ids = maker.make_videos("twitch_clips", config, llm)
-
-    assert len(video_ids) == 1
-    video = get_video_by_id(video_ids[0])
+    with reserve_draft("twitch_clips", settings, clip_id) as clip:
+        video_id = maker.make_clip_video("twitch_clips", config, settings, clip, llm)
+    video = get_video_by_id(video_id)
     assert video["status"] == "drafted" and video["story_title"] == "Chat was NOT ready"
-    assert video["story_url"] == "https://clips.twitch.tv/abc"
+    assert video["story_url"] == "twitch.tv/coolstreamer"
     clip = store.get_clip(clip_id)
     assert clip["status"] == "rendered" and clip["video_id"] == video["id"]
     with open(video["script_path"], encoding="utf-8") as file:
@@ -643,7 +497,9 @@ def test_clip_becomes_a_drafted_video_in_the_review_queue(workspace, monkeypatch
     assert "Said yes in a Twitch DM" in notes and "https://twitch.tv/coolstreamer" in notes
 
     # Running again does nothing: the clip is already rendered.
-    assert maker.make_videos("twitch_clips", config, llm) == []
+    with pytest.raises(DraftUnavailable):
+        with reserve_draft("twitch_clips", settings, clip_id):
+            pytest.fail("A rendered clip cannot be claimed again.")
     assert llm.ask.call_count == 1
 
 
@@ -667,7 +523,7 @@ def clip_portal(portal):
         "credit_text": "twitch.tv/coolstreamer", "clip_url": "https://clips.twitch.tv/abc",
         "duration_seconds": 45.0})
     store.update_clip(clip_id, status="rendered", video_id=video_id, start_seconds=5.0,
-                      end_seconds=35.0, hook_title="Chat was NOT ready")
+                      end_seconds=35.0, hook_title="Chat was NOT ready", quality_json="""{"passed":true}""")
     return client, root, video_id
 
 
@@ -798,12 +654,17 @@ def test_video_page_shows_the_quality_gate_and_layout(clip_portal):
 def test_clips_channel_cannot_start_article_jobs(clip_portal):
     """The browser can't start news-style jobs for a clips channel."""
     from src.dashboard import jobs
-    with pytest.raises(ValueError, match="python -m src.clips"):
-        jobs.enqueue_job("twitch_clips", "discover", {}, True, "s3")
-    client, _, _ = clip_portal
-    # The sidebar links to the clips pages; the article form must not offer the channel.
-    page = client.get("/new").text
-    assert 'value="twitch_clips"' not in page and "?channel=twitch_clips" not in page
+    client, _, video_id = clip_portal
+    for kind in ("discover", "generate", "render"):
+        with pytest.raises(ValueError, match="Unknown job type"):
+            jobs.enqueue_job("twitch_clips", kind, {}, True, "s3")
+    assert client.get("/new").status_code == 404
+    for url in ("/new/discover", "/new/generate", f"/video/{video_id}/render"):
+        assert client.post(url, data={"form_token": token(client)}).status_code == 404
+    for url in ("/", "/channels/twitch_clips", "/library", "/jobs", f"/video/{video_id}"):
+        page = client.get(url)
+        assert page.status_code == 200
+        assert "/new" not in page.text and "New video" not in page.text
 
 
 def test_keeping_the_whole_clip_keeps_the_last_word():

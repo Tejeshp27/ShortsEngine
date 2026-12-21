@@ -68,7 +68,8 @@ def _load_all_channels():
             path = os.path.join(folder, filename)
             with open(path, "r", encoding="utf-8") as f:
                 config = yaml.safe_load(f)
-            channels.append((key, config))
+            if isinstance(config, dict) and config.get("type") == "clips":
+                channels.append((key, config))
     return channels
 
 
@@ -133,6 +134,10 @@ def select_slot_video(channel, slot):
 # TikTok's audit). The autopilot's hard rules check this never changes silently.
 TIKTOK_DELIVERY_MODE = "inbox"
 
+# Only a confirmed review worker may pass its own active job lock.
+from contextvars import ContextVar
+current_review_job = ContextVar("current_review_job", default="")
+
 
 def claim_delivery(video_id, platform):
     """Reserve an upload for a video and platform; return whether this run owns it.
@@ -156,8 +161,9 @@ def claim_delivery(video_id, platform):
             if not config.get("enabled", True):
                 return False
             find_approved_streamer(settings, clip["streamer"], clip["channel"], clip["platform"])
-            quality = json.loads(clip["quality_json"] or "{}")
-            if quality and not quality.get("passed"):
+            from src.dashboard.review_post import approval_current
+            reviewed = conn.execute("SELECT * FROM videos WHERE id=?", (video_id,)).fetchone()
+            if not approval_current(dict(reviewed), dict(clip)):
                 return False
             from src.clips.decisions import clip_value_added
             if not clip_value_added(dict(clip)):
@@ -182,9 +188,9 @@ def claim_delivery(video_id, platform):
                 return False
         ready = conn.execute("""
             SELECT id FROM videos WHERE id=? AND status='approved'
-            AND NOT EXISTS (SELECT 1 FROM jobs WHERE video_id=videos.id AND status IN ('queued', 'running'))
+            AND NOT EXISTS (SELECT 1 FROM jobs WHERE video_id=videos.id AND status IN ('queued', 'running') AND id<>?)
             AND NOT EXISTS (SELECT 1 FROM platform_posts WHERE video_id=videos.id AND platform=?)
-        """, (video_id, platform)).fetchone()
+        """, (video_id, current_review_job.get(), platform)).fetchone()
         if not ready:
             return False
         cursor = conn.execute(
@@ -254,8 +260,8 @@ def delivery_block_reason(video_id, platform):
                     f"{paused['reason']} Check the platform, then press Resume posting on the Health page")
         if video["status"] != "approved":
             return f"the video is '{video['status']}', not approved"
-        if conn.execute("SELECT 1 FROM jobs WHERE video_id=? AND status IN ('queued', 'running')",
-                        (video_id,)).fetchone():
+        if conn.execute("SELECT 1 FROM jobs WHERE video_id=? AND status IN ('queued', 'running') AND id<>?",
+                        (video_id, current_review_job.get())).fetchone():
             return "another job is still working on this video; try again when it finishes"
         clip = conn.execute("SELECT * FROM clips WHERE video_id=?", (video_id,)).fetchone()
         if clip:
@@ -264,8 +270,9 @@ def delivery_block_reason(video_id, platform):
             config = channel_config(clip["channel"])
             if not config.get("enabled", True):
                 return "the clips channel is disabled in its YAML"
-            quality = json.loads(clip["quality_json"] or "{}")
-            if quality and not quality.get("passed"):
+            from src.dashboard.review_post import approval_current
+            reviewed = conn.execute("SELECT * FROM videos WHERE id=?", (video_id,)).fetchone()
+            if not approval_current(dict(reviewed), dict(clip)):
                 return "the clip failed its quality check"
             from src.clips.decisions import clip_value_added
             if not clip_value_added(dict(clip)):
@@ -334,22 +341,39 @@ def release_delivery(video_id, platform):
         conn.close()
 
 
-def record_public_post(video_id, platform, post_id):
-    """Save a confirmed public post ID so the daily collector finds its views.
+def confirm_post(conn, video_id, platform, post_id, confirmed_at):
+    """Link a verified post inside the caller's transaction and reconcile mistaken caption matches."""
+    import logging
+    from src.storage.control_schema import table_exists
 
-    Used for Instagram Reels and public YouTube uploads. (TikTok's inbox
-    upload ID and a private YouTube upload are not public posts.)
-    """
-    conn = get_connection()
-    try:
-        conn.execute(
-            "INSERT OR IGNORE INTO platform_posts (video_id, platform, post_id, confirmed_at) "
-            "VALUES (?, ?, ?, ?)",
-            (video_id, platform, post_id, datetime.now(timezone.utc).isoformat()),
-        )
-        conn.commit()
-    finally:
-        conn.close()
+    rows = conn.execute("""SELECT * FROM platform_posts WHERE platform=?
+                            AND (video_id=? OR post_id=?)""", (platform, video_id, post_id)).fetchall()
+    for row in rows:
+        if row["video_id"] == video_id and row["post_id"] == post_id:
+            continue
+        if row["video_id"] != video_id and not row["guessed"]:
+            raise ValueError("This confirmed post already belongs to another video. Check both links.")
+        logging.warning("Correcting %s post attribution for video %s (previous link on video %s)",
+                        platform, video_id, row["video_id"])
+        conn.execute("DELETE FROM platform_posts WHERE platform=? AND video_id=?", (platform, row["video_id"]))
+    conn.execute("""INSERT INTO platform_posts (video_id, platform, post_id, confirmed_at)
+                    VALUES (?, ?, ?, ?) ON CONFLICT(video_id,platform) DO UPDATE SET guessed=0""",
+                 (video_id, platform, post_id, confirmed_at))
+    if table_exists(conn, "metrics"):
+        # Keep the measurements. Park displaced IDs until their real video is known.
+        conn.execute("""UPDATE metrics SET video_id=NULL WHERE platform=? AND video_id=?
+                        AND platform_post_id IS NOT ?""", (platform, video_id, post_id))
+        conn.execute("UPDATE metrics SET video_id=? WHERE platform=? AND platform_post_id=?",
+                     (video_id, platform, post_id))
+
+
+def record_public_post(video_id, platform, post_id):
+    """Save a confirmed public ID and move any metrics collected against a guessed link."""
+    from contextlib import closing
+
+    with closing(get_connection()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        confirm_post(conn, video_id, platform, post_id, datetime.now(timezone.utc).isoformat())
 
 
 def channel_platforms(config):
@@ -446,7 +470,7 @@ def clip_caption(video, config):
     """Return the streamer-crediting caption for a clip video, or None.
 
     Videos from a clips channel (src/clips/) must credit and link the
-    streamer; news videos return None and keep their normal caption.
+    streamer. A missing source row returns None.
     """
     from src.clips.metadata import publishing_caption
     from src.clips.store import get_clip_for_video
@@ -564,6 +588,8 @@ def mark_posted_if_complete(video_id, platforms):
         if platform not in successful:
             return False
     mark_posted(video_id)
+    from src.dashboard.review_post import finish_review
+    finish_review(video_id)
     return True
 
 

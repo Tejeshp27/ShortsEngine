@@ -370,8 +370,8 @@ def test_a_streamer_can_have_several_approved_layouts(tmp_path):
     directory = settings.framing.profiles_directory
     gta = {"left": 0.8, "top": 0.3, "right": 1.0, "bottom": 0.7}
     valorant = {"left": 0.0, "top": 0.0, "right": 0.28, "bottom": 0.27}
-    facecam.save_profile(directory, {"username": "jasontheween", "facecam": gta, "approved": True, "found_by": "head"})
-    facecam.add_approved_box(directory, "jasontheween", valorant)
+    facecam.save_profile(directory, {"username": "jasontheween", "facecam": gta, "approved": True,
+                                     "found_by": "head", "other_facecams": [valorant]})
     profile = facecam.load_profile(directory, "jasontheween")
     assert profile["other_facecams"] == [pytest.approx(valorant)]
     top_left = steady_samples_at(webcam_face(x=0.10, y=0.08))
@@ -410,3 +410,34 @@ def test_a_long_moving_crop_stays_readable_for_ffmpeg():
     command = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "testsrc=size=1280x720:rate=10:duration=1",
                "-vf", f"crop=w=640:h=720:x='{formula}':y=0", "-f", "null", "-"]
     assert subprocess.run(command, capture_output=True).returncode == 0
+
+
+def test_fixed_irl_preview_and_proposal_keep_existing_layout(tmp_path, monkeypatch):
+    """Preview a passenger without saving it, then verify the owner must name an exact proposal."""
+    from pathlib import Path
+    from src.clips.layout_preview import detect_for_preview
+
+    settings = layout_settings(tmp_path)
+    folder = settings.framing.profiles_directory
+    profile = facecam.load_profile(Path(__file__).parents[1] / "streamers", "ishowspeed")
+    assert facecam.fixed_mode(settings, profile) == facecam.camera_style_for(settings, profile) == "fit"
+    assert profile["facecam"] is None
+    monkeypatch.setattr(facecam, "video_length", Mock(return_value=60))
+    monkeypatch.setattr(facecam, "read_samples", Mock(return_value=[]))
+    box = {"left": 0.1, "top": 0.2, "right": 0.3, "bottom": 0.5}
+    detect = Mock(return_value={"box": box, "face": None, "found_by": "head"})
+    monkeypatch.setattr(facecam, "detect_facecam_box", detect)
+    detect_for_preview("car", {}, settings, "ishowspeed", profile, False)
+    detect.assert_not_called()
+    old = {"left": 0.6, "top": 0.2, "right": 0.8, "bottom": 0.5}
+    profile.update(facecam=old, approved=True, default_layout="split")
+    result = detect_for_preview("one", {}, settings, "ishowspeed", profile, True)
+    assert facecam.load_profile(folder, "ishowspeed")["facecam"] == pytest.approx(old)
+    new = detect_for_preview("two", {}, settings, "ishowspeed", profile, True)
+    with pytest.raises(ValueError, match="changed"):
+        facecam.approve_profile(folder, "ishowspeed", result["code"])
+    facecam.approve_profile(folder, "ishowspeed", new["code"])
+    saved = facecam.load_profile(folder, "ishowspeed")
+    assert saved["facecam"] == pytest.approx(box)
+    assert saved["other_facecams"][0] == pytest.approx(old)
+    assert not saved["proposed_facecam"]

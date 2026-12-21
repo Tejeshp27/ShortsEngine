@@ -97,6 +97,9 @@ def run_pipeline(channel, config, llm, dry_run=False, recording=None):
     if dry_run:
         return {"message": "Dry run: would monitor sources, scan completed recordings, score and render drafts. "
                 "No network calls, model downloads, paid calls, ingestion or publishing performed."}
+    from src.clips.capacity import DraftUnavailable, queue_full, reserve_draft
+    if queue_full(channel, settings):
+        return {"video_ids": [], "message": "Review queue full. Review drafts to resume."}
     if recording:
         import_recording(channel, config, recording["path"], recording["streamer"],
                          recording["platform"], recording.get("confirmed", False))
@@ -115,13 +118,16 @@ def run_pipeline(channel, config, llm, dry_run=False, recording=None):
                 "stored_sources":library["stored_count"], "listed_sources":library["listed_count"],
                 "message":"Acquisition-only inbox cycle complete. Monitoring and authorized imports ran; "
                           "metadata discovery runs separately. Transcription, editing and publishing are paused."}
-    process_recordings(channel, config, llm)
+    ready = clips_with_status(channel, "picked")
+    if not any(clip["render_attempts"] < settings.automation.max_attempts and
+               clip["render_retry_at"] <= time.time() for clip in ready):
+        process_recordings(channel, config, llm)
     waiting = clips_with_status(channel, "picked") + clips_with_status(channel, "downloaded")
     made = []
     maximum = settings.analysis.max_clips_per_recording * settings.automation.max_recordings_per_run
     attempted = 0
     for clip in waiting:
-        if attempted >= maximum:
+        if attempted >= maximum or queue_full(channel, settings):
             break
         if clip["render_attempts"] >= settings.automation.max_attempts or clip["render_retry_at"] > time.time():
             continue
@@ -134,19 +140,20 @@ def run_pipeline(channel, config, llm, dry_run=False, recording=None):
             find_approved_streamer(current, clip["streamer"], channel, clip["platform"])
             if not channel_config(channel).get("enabled", True):
                 raise ValueError("Channel is disabled.")
-            attempted += 1
-            update_clip(clip["id"], render_attempts=clip["render_attempts"] + 1)
-            if clip["status"] == "downloaded":
-                clip = prepare_downloaded(clip, config, settings)
-                if clip is None:
+            with reserve_draft(channel, settings, clip["id"]) as clip:
+                attempted += 1
+                update_clip(clip["id"], render_attempts=clip["render_attempts"] + 1)
+                if clip["status"] == "downloaded":
+                    clip = prepare_downloaded(clip, config, settings)
+                    if clip is None:
+                        continue
+                if not json.loads(clip.get("metadata_json") or "{}"):
+                    create_metadata(clip, words_for(clip, settings), config, settings, llm)
+                    clip = get_clip(clip["id"])
+                if clip["highlight_score"] is not None and clip["highlight_score"] < settings.analysis.minimum_score:
+                    update_clip(clip["id"], status="skipped", pick_reason="AI assessment fell below the configured score.")
                     continue
-            if not json.loads(clip.get("metadata_json") or "{}"):
-                create_metadata(clip, words_for(clip, settings), config, settings, llm)
-                clip = get_clip(clip["id"])
-            if clip["highlight_score"] is not None and clip["highlight_score"] < settings.analysis.minimum_score:
-                update_clip(clip["id"], status="skipped", pick_reason="AI assessment fell below the configured score.")
-                continue
-            video_id = make_clip_video(channel, config, settings, clip, llm)
+                video_id = make_clip_video(channel, config, settings, clip, llm)
             if tracker is not None:
                 all_events = tracker.event_ids
                 tracker.event_ids = all_events[event_start:]
@@ -156,12 +163,10 @@ def run_pipeline(channel, config, llm, dry_run=False, recording=None):
                 # only after its own video has been created.
                 tracker.video_id = None
             update_clip(clip["id"], last_error="")
-            quality = json.loads(get_clip(clip["id"])["quality_json"] or "{}")
-            if not settings.automation.require_approval and quality.get("passed") and not quality.get("warnings"):
-                # Explicit opt-in applies only to technically checked clip videos.
-                from src.storage.queries import approve_video
-                approve_video(video_id, "Automatic approval enabled in this clips channel.")
             made.append(video_id)
+        except DraftUnavailable:
+            # A manual cut can take this slot while the cycle is reading its queue.
+            continue
         except QARejected as error:
             # A clip that fails quality control is skipped, never regenerated in a loop.
             update_clip(clip["id"], status="skipped", pick_reason=str(error)[:500], last_error="")
@@ -212,6 +217,9 @@ def queue_due_channels(only_channel=None):
             if config.get("type") != "clips" or not config.get("enabled", True):
                 continue
             settings = load_clip_settings(config)
+            from src.clips.capacity import queue_full
+            if queue_full(channel, settings):
+                continue
             started.extend(queue_due_discovery(channel, settings))
             connection = get_connection()
             try:

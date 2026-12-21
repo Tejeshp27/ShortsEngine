@@ -65,11 +65,7 @@ Reply to Claude with your answer to each (a word is enough).
 - **TikTok app audit.** Until TikTok approves the app, clips land in the TikTok inbox and you
   press Post in the TikTok app. Apply in the TikTok developer portal (your app → Direct Post →
   request audit). Claude can draft the answers to their questions.
-- **Instagram for clips.** Instagram newsmadesimple60s stays with the news channel. For clips,
-  make a Clip Central Instagram professional account, give it a role on the Meta app, and
-  connect it at http://localhost:8000/channels/twitch_clips.
-- **News Instagram needs reconnecting.** Its last sync was rejected (red line on every page).
-  Reconnect it at http://localhost:8000/channels/news when you next use that channel.
+- Instagram is optional for clips. The retired news account needs no reconnection.
 
 ## 6. Hosting choice (later)
 

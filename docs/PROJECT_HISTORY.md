@@ -55,8 +55,7 @@ of cleanup, `pytest` and `pytest -m golden` after each (golden 23/23 every time,
 
 ## overnight pass — safety filter, reliability, fast review, monitors (2026-11-29)
 
-Owner (asleep): work through 9 tasks alone; report in `docs/OVERNIGHT_REPORT.md` (read it
-first: per-task proof, questions for the owner, "how it works" notes). Nothing was committed.
+The overnight report, log and early résumé notes remain in the before-restart-2026-12-19 tag.
 - **Content safety filter** `src/clips/safety.py` (+ `screen_text.py` OCR via OpenCV/PP-OCRv3,
   `nsfw.py` open_nsfw ONNX, `local_models.py`, `config/safety.yaml`, YAML `safety:`): hate
   speech, personal info on screen, music (`music_action` review|mute|skip), NSFW frames. Runs

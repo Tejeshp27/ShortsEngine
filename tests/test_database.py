@@ -81,7 +81,7 @@ def test_approve_video_changes_status():
 
 
 def test_reject_video_changes_status():
-    """Rejecting a video should change its status to 'failed'."""
+    """Rejecting a video should change its status to 'rejected'."""
     video_id = q_module.save_video(
         channel="news",
         story_title="Bad story",
@@ -91,7 +91,7 @@ def test_reject_video_changes_status():
     )
     q_module.reject_video(video_id, notes="Inaccurate")
     video = q_module.get_video_by_id(video_id)
-    assert video["status"] == "failed"
+    assert video["status"] == "rejected"
     assert video["reviewer_notes"] == "Inaccurate"
 
 

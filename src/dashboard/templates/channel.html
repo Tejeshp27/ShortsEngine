@@ -8,7 +8,7 @@
 <h1>{{ config.name }}</h1>
 <p>{{ config.niche }}</p>
 </div>
-<a class="btn btn-primary" href="{{ '/clips/' + channel if config.get('type') == 'clips' else '/new?channel=' + channel }}">{{ 'Manage stream clips' if config.get('type') == 'clips' else '+ New video' }}</a>
+<a class="btn btn-primary" href="/clips/{{ channel }}">Manage stream clips</a>
 </div>
 {% if card %}{{ ui.totals(card.totals) }}{% endif %}
 <div class="section-heading">

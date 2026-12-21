@@ -17,7 +17,7 @@
 #
 # We use FILE_UPLOAD so no public URL is needed.
 #
-# Requirements (see PROMPTS.md Phase 4.3 for setup steps):
+# Requirements (see docs/control-center.md for setup steps):
 #   TIKTOK_ACCESS_TOKEN — OAuth user access token
 #   TIKTOK_CLIENT_KEY   — your app's client key (for refresh)
 #   TIKTOK_CLIENT_SECRET
@@ -140,14 +140,14 @@ def upload_to_drafts(video_path, access_token=None):
         RuntimeError: If the token is missing or the API call fails.
 
     Example:
-        publish_id = upload_to_drafts("output/videos/news/2026-11-07-story.mp4")
+        publish_id = upload_to_drafts("output/videos/twitch_clips/clip.mp4")
     """
     token = access_token or os.getenv("TIKTOK_ACCESS_TOKEN")
 
     if not token:
         raise RuntimeError(
             "Missing TIKTOK_ACCESS_TOKEN in .env. "
-            "See PROMPTS.md Phase 4.3 for setup instructions."
+            "See docs/control-center.md for setup instructions."
         )
 
     if not os.path.exists(video_path):
@@ -197,24 +197,3 @@ def upload_to_drafts(video_path, access_token=None):
     print(f"  Uploaded to TikTok inbox (publish_id: {publish_id})")
     print("  Open the TikTok app → inbox → tap the notification to review and post.")
     return publish_id
-
-
-def build_caption(story_title, story_url, channel_config):
-    """
-    Build a TikTok caption from story details and channel config.
-
-    TikTok captions support hashtags and are capped at 2200 characters.
-
-    Args:
-        story_title (str): The story headline.
-        story_url (str): Source URL (for reference; TikTok may truncate it).
-        channel_config (dict): Channel config dict.
-
-    Returns:
-        str: TikTok caption text.
-    """
-    hashtags = " ".join(channel_config.get("publishing", {}).get("hashtags", []))
-    caption = f"{story_title}\n\n{hashtags}".strip()
-    if len(caption) > 2200:
-        caption = caption[:2197] + "..."
-    return caption

@@ -1,15 +1,12 @@
 # =============================================================
 # src/dashboard/jobs.py — work started from the browser
 #
-# Writing a script or rendering a video takes minutes, far too long
+# Rendering a clip takes minutes, far too long
 # for a web page to wait. So the page saves a "job" in the database
 # and starts a separate Python process (worker.py) to do the work.
 # The page then shows the job's progress.
 #
 # Job kinds:
-#   discover — find current stories (free, unless AI ranking is ticked)
-#   generate — write a script, optionally render it    (heavy, paid)
-#   render   — render a saved script into a video       (heavy, paid)
 #   sync     — collect follower/view statistics (free)
 #   publish  — post one approved video to the channel's platforms
 #              (free; only started by the "Post now" button)
@@ -34,29 +31,17 @@ import sys
 import threading
 import uuid
 from datetime import datetime, timedelta, timezone
-from urllib.parse import urlsplit, urlunsplit
 
 from src.dashboard.settings import PROJECT_ROOT, channel_config, job_settings
 from src.storage.database import get_connection
 from src.storage.finance import ROUNDING_TOLERANCE, spent_today, utc_now
 
-JOB_KINDS = ("discover", "generate", "render", "sync", "publish", "clip_render", "clip_pipeline", "clip_discovery",
+JOB_KINDS = ("sync", "publish", "clip_render", "clip_pipeline", "clip_discovery",
              "autopilot", "autopilot_weekly")
 
 # Heavy jobs use a lot of memory and CPU (rendering peaked at 1.1 GB),
 # so only `max_in_progress` of them may be active at once.
-HEAVY_KINDS = ("generate", "render", "clip_render", "clip_pipeline")
-
-# Clips channels reuse their source-discovery, recording and review jobs.
-CLIP_CHANNEL_KINDS = ("clip_render", "publish", "sync", "clip_pipeline", "clip_discovery", "autopilot",
-                      "autopilot_weekly")
-
-# Worst-case input sizes, in tokens, used for spending allowances.
-RANKING_INPUT_CEILING = 35000
-STORYBOARD_INPUT_CEILING = 50000
-WRITING_PROMPT_CEILING = 12000
-# An article character is at most about one token; 4x is a safe margin.
-TOKENS_PER_ARTICLE_CHAR_CEILING = 4
+HEAVY_KINDS = ("clip_render", "clip_pipeline")
 
 # A small extra amount added to every paid allowance for rounding.
 ALLOWANCE_CUSHION_USD = 0.01
@@ -97,12 +82,14 @@ def job_record(job_id):
         connection.close()
 
 
-def recent_jobs(limit=20):
+def recent_jobs(limit=20, offset=0, failures_first=False):
     """
     List the newest jobs for the jobs page (without their private options).
 
     Args:
         limit (int): The most jobs to return.
+        offset (int): Number of earlier rows to skip.
+        failures_first (bool): Put failed and interrupted jobs above routine activity.
 
     Returns:
         list[dict]: Each with id, channel, kind, status, stage, progress,
@@ -114,40 +101,61 @@ def recent_jobs(limit=20):
         for row in connection.execute("""
             SELECT id, channel, kind, status, stage, progress, dry_run, created_at
             FROM jobs
-            ORDER BY created_at DESC, rowid DESC
-            LIMIT ?
-        """, (limit,)):
+            ORDER BY (? AND status IN ('failed', 'interrupted')) DESC, created_at DESC, rowid DESC
+            LIMIT ? OFFSET ?
+        """, (failures_first, limit, offset)):
             rows.append(dict(row))
         return rows
     finally:
         connection.close()
 
 
+def process_start(pid):
+    """Return the OS start time for a process ID, an empty string if gone, or None if unknown."""
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return ""
+    except PermissionError:
+        return None
+    try:
+        result = subprocess.run(["ps", "-p", str(pid), "-o", "lstart="], capture_output=True,
+                                text=True, timeout=3, env={**os.environ, "LC_ALL": "C"})
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return result.stdout.strip() or None
+
+
+def worker_alive(pid, started):
+    """Return whether the original process may still own its slot, even after sleep."""
+    if not pid:
+        return False
+    current = process_start(pid)
+    if current == "":
+        return False
+    # When inspection is unavailable, never start a second worker beside a live one.
+    return not current or not started or current == started
+
+
 def recover_stale_jobs():
-    """
-    Mark jobs whose worker has gone silent as "interrupted".
-
-    A running worker updates its "heartbeat" every 5 seconds. If that
-    stops (the computer slept, the process crashed), the job is marked
-    interrupted. It is never restarted automatically, because a paid
-    call may already have happened.
-
-    Returns:
-        Nothing.
-    """
+    """Mark silent jobs interrupted only after their worker is gone. Return nothing."""
     silent_for = timedelta(seconds=job_settings().stale_after_seconds)
     cutoff = (datetime.now(timezone.utc) - silent_for).isoformat(timespec="seconds")
-
     connection = get_connection()
     try:
-        connection.execute("""
-            UPDATE jobs
-            SET status = 'interrupted',
-                stage = 'Worker stopped',
-                error = 'The worker stopped. Review any saved draft and uncertain spending before starting again.',
-                updated_at = ?
+        stale = connection.execute("""
+            SELECT id, status, heartbeat_at, worker_pid, worker_started FROM jobs
             WHERE status IN ('queued', 'running') AND heartbeat_at < ?
-        """, (utc_now(), cutoff))
+        """, (cutoff,)).fetchall()
+        for job in stale:
+            if worker_alive(job["worker_pid"], job["worker_started"]):
+                continue
+            # A queued worker may have claimed the job since we read the row.
+            connection.execute("""
+                UPDATE jobs SET status='interrupted', stage='Worker stopped', updated_at=?,
+                    error='The worker stopped. Review saved drafts and uncertain spending before retrying.'
+                WHERE id=? AND status=? AND heartbeat_at=?
+            """, (utc_now(), job["id"], job["status"], job["heartbeat_at"]))
         connection.commit()
     finally:
         connection.close()
@@ -167,7 +175,7 @@ def paid_ai_steps(config, kind, payload):
         payload (dict): The job's options.
 
     Returns:
-        list[tuple]: (purpose, input token ceiling) pairs, e.g. [("writing", 36000)].
+        list[tuple]: (purpose, input token ceiling) pairs, e.g. [("clip_pick", 10000)].
     """
     steps = []
     clip_metadata_enabled = (config.get("analysis", {}).get("use_llm", False)
@@ -191,60 +199,7 @@ def paid_ai_steps(config, kind, payload):
             calls = min(calls, int(payload["clips"]))   # only the clips waiting to be judged
         for index in range(calls):
             steps.append(("clip_judge", 12000))
-    if kind == "discover" and payload.get("rank"):
-        steps.append(("ranking", RANKING_INPUT_CEILING))
-    if kind == "generate":
-        article_chars = config.get("articles", {}).get("max_chars", 6000)
-        writing_input = article_chars * TOKENS_PER_ARTICLE_CHAR_CEILING + WRITING_PROMPT_CEILING
-        steps.append(("writing", writing_input))
-        # The automatic script check (reviewer.py): a score, at most one
-        # rewrite (which also carries the first draft), and a second score.
-        if (config.get("quality_check") or {}).get("enabled", False):
-            steps.append(("review", writing_input))
-            steps.append(("rewrite", writing_input + WRITING_PROMPT_CEILING))
-            steps.append(("review", writing_input))
-    if job_renders_video(kind, payload) and payload.get("animated", True):
-        steps.append(("storyboard", STORYBOARD_INPUT_CEILING))
     return steps
-
-
-def job_renders_video(kind, payload):
-    """
-    Check whether a job will render a video.
-
-    Args:
-        kind (str): The job kind.
-        payload (dict): The job's options.
-
-    Returns:
-        bool: True for render jobs and for generate jobs with "render" ticked.
-    """
-    if kind == "render":
-        return True
-    return kind == "generate" and bool(payload.get("render"))
-
-
-def voice_allowance(config, payload):
-    """
-    Work out the most a paid voiceover could cost.
-
-    Args:
-        config (dict): The channel's settings.
-        payload (dict): The job's options ("free_voice" skips paid voice).
-
-    Returns:
-        float: Dollars (0 for a free voice).
-
-    Raises:
-        ValueError: If ElevenLabs is chosen but its price is not set.
-    """
-    video = config.get("video", {})
-    if payload.get("free_voice") or video.get("tts_provider") != "elevenlabs":
-        return 0.0
-    rate = video.get("elevenlabs_usd_per_1000_chars")
-    if rate is None or float(rate) <= 0:
-        raise ValueError("Set the ElevenLabs character price in this channel, or choose the free voice.")
-    return max_spoken_chars(config) * float(rate) / 1000
 
 
 # Worst-case input sizes (UTF-8 bytes, an upper bound on tokens) for the clip
@@ -315,8 +270,8 @@ def estimate_job(config, kind, payload):
 
     Args:
         config (dict): The channel's settings.
-        kind (str): "discover", "generate", "render" or "sync".
-        payload (dict): The job's options, e.g. {"render": True, "free_voice": False}.
+        kind (str): A job kind from JOB_KINDS.
+        payload (dict): The job's options, e.g. {"clips": 4}.
 
     Returns:
         float: Dollars, rounded to cents. 0.0 for free jobs.
@@ -329,16 +284,13 @@ def estimate_job(config, kind, payload):
     from src.generation.llm import calculate_cost, load_pricing
 
     steps = paid_ai_steps(config, kind, payload)
-    voice_cost = 0.0
-    if job_renders_video(kind, payload):
-        voice_cost = voice_allowance(config, payload)
-    if not steps and voice_cost == 0:
+    if not steps:
         return 0.0
 
     prices = load_pricing()
-    total = voice_cost
+    total = 0.0
     for purpose, input_ceiling in steps:
-        model = config["models"].get(purpose) or config["models"].get("writing")
+        model = config["models"].get(purpose)
         if purpose == "clip_editor":
             model = config["models"].get("clip_pick")
         if purpose == "taste_guide":
@@ -358,27 +310,11 @@ def estimate_job(config, kind, payload):
     return round(total + ALLOWANCE_CUSHION_USD, 2)
 
 
-def max_spoken_chars(config):
-    """
-    Get the longest voiceover text a channel's videos may have.
-
-    Speech is about 15 characters per second; 30 gives a generous margin.
-
-    Args:
-        config (dict): The channel's settings.
-
-    Returns:
-        int: A character limit between 1,000 and 12,000.
-    """
-    target_seconds = int(config.get("target_length_seconds", 75))
-    return max(1000, min(12000, target_seconds * 30))
-
-
 # ---------------------------------------------------------------------------
 # Creating jobs
 # ---------------------------------------------------------------------------
 
-def check_job_request(config, kind, submission_id, settings):
+def check_job_request(config, kind, submission_id):
     """
     Refuse a job request that is invalid before touching the database.
 
@@ -386,7 +322,6 @@ def check_job_request(config, kind, submission_id, settings):
         config (dict): The channel's settings.
         kind (str): The requested job kind.
         submission_id (str): The form's random ID.
-        settings (JobSettings): The dashboard limits.
 
     Raises:
         ValueError: With a message for the page.
@@ -397,42 +332,10 @@ def check_job_request(config, kind, submission_id, settings):
         raise ValueError("Unknown job type.")
     # Imported here to keep the clips package out of pages that never need it.
     from src.clips.settings import is_clips_channel
-    if is_clips_channel(config) and kind not in CLIP_CHANNEL_KINDS:
-        raise ValueError("Clips channels make new videos with: python -m src.clips --channel <name> run")
-    if kind in ("clip_render", "clip_pipeline", "clip_discovery", "autopilot", "autopilot_weekly") and not is_clips_channel(config):
-        raise ValueError("Only videos made from stream clips can be re-cut.")
+    if not is_clips_channel(config):
+        raise ValueError("Choose a stream clips channel.")
     if not submission_id or len(submission_id) > 100:
         raise ValueError("Reload the page before submitting this form.")
-    if config.get("articles", {}).get("max_chars", 6000) > settings.max_source_chars:
-        raise ValueError("This channel's article limit exceeds the dashboard source-text limit.")
-
-
-def find_source_url(connection, channel, payload):
-    """
-    Get the article address a "generate" job will write about.
-
-    Args:
-        connection: An open SQLite connection.
-        channel (str): The channel.
-        payload (dict): Has either "story_id" (a found story) or "url".
-
-    Returns:
-        str: The address without any "#section" part, since that part
-             points into the same article, not to a different story.
-
-    Raises:
-        ValueError: If the chosen story no longer exists.
-    """
-    source_url = payload.get("url", "")
-    if payload.get("story_id"):
-        source = connection.execute(
-            "SELECT url FROM source_stories WHERE id = ? AND channel = ?", (payload["story_id"], channel)
-        ).fetchone()
-        if not source:
-            raise ValueError("This source was not found. Find stories again.")
-        source_url = source["url"]
-    parts = urlsplit(source_url)
-    return urlunsplit((parts.scheme, parts.netloc, parts.path, parts.query, ""))
 
 
 def check_not_duplicate(active_jobs, channel, kind, payload):
@@ -452,12 +355,6 @@ def check_not_duplicate(active_jobs, channel, kind, payload):
         if job["channel"] != channel or job["kind"] != kind:
             continue
         options = json.loads(job["payload"])
-        if kind == "generate" and options.get("source_url") == payload.get("source_url"):
-            raise ValueError("This story already has a job in progress.")
-        if kind == "render" and options.get("video_id") == payload.get("video_id"):
-            raise ValueError("This video already has a render in progress.")
-        if kind == "discover":
-            raise ValueError("Finding stories for this channel is already in progress. Wait for it to finish.")
         if kind == "sync":
             raise ValueError("Collecting this channel's statistics is already in progress.")
         if kind == "publish" and options.get("video_id") == payload.get("video_id"):
@@ -467,7 +364,7 @@ def check_not_duplicate(active_jobs, channel, kind, payload):
         if kind == "clip_pipeline":
             raise ValueError("This channel already has a clips pipeline running.")
         if kind == "clip_discovery":
-            raise ValueError("This channel already has source discovery running.")
+            raise ValueError("This channel already has source discovery in progress.")
         if kind == "autopilot":
             raise ValueError("This channel already has an autopilot job running.")
         if kind == "autopilot_weekly":
@@ -478,7 +375,7 @@ def check_capacity(active_jobs, kind, settings):
     """
     Refuse a heavy job if too many heavy jobs are already active.
 
-    Light jobs (finding stories, collecting statistics) are not limited
+    Light jobs (finding clips, collecting statistics) are not limited
     here, so they still work while a long render is running.
 
     Args:
@@ -496,7 +393,7 @@ def check_capacity(active_jobs, kind, settings):
         if job["kind"] in HEAVY_KINDS:
             heavy_count += 1
     if heavy_count >= settings.max_in_progress:
-        raise ValueError("A video is already being written or rendered. Wait for it to finish before starting another.")
+        raise ValueError("A video is already being rendered. Wait for it to finish before starting another.")
 
 
 def check_daily_budget(connection, active_jobs, budget, settings):
@@ -529,6 +426,23 @@ def check_daily_budget(connection, active_jobs, budget, settings):
                          "Use a dry run or adjust config/dashboard.yaml.")
 
 
+def check_unpublished_video(connection, channel, video_id):
+    """Under the job lock, refuse an unrelated clip, active job or prior upload."""
+    video = connection.execute(
+        "SELECT * FROM videos WHERE id = ? AND channel = ?", (video_id, channel)
+    ).fetchone()
+    if not video or video["status"] == "posted":
+        raise ValueError("Choose a draft or approved video from this channel.")
+
+    if connection.execute("SELECT 1 FROM jobs WHERE video_id=? AND status IN ('queued','running')", (video_id,)).fetchone():
+        raise ValueError("Wait for this clip's active job before changing or posting it.")
+    delivery = connection.execute("SELECT 1 FROM publishing_deliveries WHERE video_id = ?", (video_id,)).fetchone()
+    public_post = connection.execute("SELECT 1 FROM platform_posts WHERE video_id = ?", (video_id,)).fetchone()
+    if delivery or public_post:
+        raise ValueError("This video has publishing history. Create a new draft rather than replacing it.")
+    return video
+
+
 def prepare_video_for_render(connection, channel, video_id):
     """
     Take a video back to "drafted" before it is re-rendered.
@@ -545,17 +459,7 @@ def prepare_video_for_render(connection, channel, video_id):
         ValueError: If the video is not from this channel or has already
                     been sent to a platform.
     """
-    video = connection.execute(
-        "SELECT * FROM videos WHERE id = ? AND channel = ?", (video_id, channel)
-    ).fetchone()
-    if not video or video["status"] == "posted":
-        raise ValueError("Choose a draft or approved video from this channel.")
-
-    delivery = connection.execute("SELECT 1 FROM publishing_deliveries WHERE video_id = ?", (video_id,)).fetchone()
-    public_post = connection.execute("SELECT 1 FROM platform_posts WHERE video_id = ?", (video_id,)).fetchone()
-    if delivery or public_post:
-        raise ValueError("This video has publishing history. Create a new draft rather than replacing it.")
-
+    check_unpublished_video(connection, channel, video_id)
     connection.execute("UPDATE videos SET status = 'drafted', approved_at = NULL WHERE id = ?", (video_id,))
 
 
@@ -564,8 +468,8 @@ def enqueue_job(channel, kind, payload, dry_run, submission_id):
     Save a new job after checking every safety rule.
 
     Args:
-        channel (str): The channel, e.g. "news".
-        kind (str): "discover", "generate", "render" or "sync".
+        channel (str): The channel, e.g. "twitch_clips".
+        kind (str): A job kind from JOB_KINDS.
         payload (dict): The job's options from the form.
         dry_run (bool): True means no paid calls at all.
         submission_id (str): The form's random ID; sending the same form
@@ -580,7 +484,7 @@ def enqueue_job(channel, kind, payload, dry_run, submission_id):
     """
     config = channel_config(channel)
     settings = job_settings()
-    check_job_request(config, kind, submission_id, settings)
+    check_job_request(config, kind, submission_id)
     recover_stale_jobs()
 
     if dry_run:
@@ -604,16 +508,23 @@ def enqueue_job(channel, kind, payload, dry_run, submission_id):
         if existing:
             return existing["id"], False
 
-        if kind == "generate":
-            payload["source_url"] = find_source_url(connection, channel, payload)
-
         active_jobs = connection.execute("SELECT * FROM jobs WHERE status IN ('queued', 'running')").fetchall()
         check_not_duplicate(active_jobs, channel, kind, payload)
+        if kind == "clip_pipeline" and not dry_run:
+            from src.clips.capacity import queue_full
+            from src.clips.settings import load_clip_settings
+            if queue_full(channel, load_clip_settings(config), connection):
+                raise ValueError("Review queue full. Review drafts before starting another cycle.")
         check_capacity(active_jobs, kind, settings)
         check_daily_budget(connection, active_jobs, budget, settings)
 
         video_id = None
-        if kind in ("render", "clip_render"):
+        if kind == "publish" and payload.get("revision") and not dry_run:
+            video_id = payload["video_id"]
+            video = check_unpublished_video(connection, channel, video_id)
+            if not video or video["status"] != "drafted":
+                raise ValueError("Only waiting drafts can be posted from review.")
+        if kind == "clip_render":
             video_id = payload.get("video_id")
             if not dry_run:
                 prepare_video_for_render(connection, channel, video_id)
@@ -646,7 +557,7 @@ def update_job(job_id, stage, progress, status=None, result=None, video_id=None,
 
     Args:
         job_id (str): The job.
-        stage (str): A short description shown on the page, e.g. "Writing a script".
+        stage (str): A short description shown on the page, e.g. "Rendering a clip".
         progress (int): 0 to 100.
         status (str or None): A final status ("succeeded"/"failed"), or None.
         result (dict or None): What the job produced, shown on the page.
@@ -665,13 +576,15 @@ def update_job(job_id, stage, progress, status=None, result=None, video_id=None,
     try:
         # COALESCE(?, status) means "use the new value, or keep the old
         # one if the new value is empty (NULL)".
-        connection.execute("""
+        changed = connection.execute("""
             UPDATE jobs
             SET stage = ?, progress = ?, status = COALESCE(?, status),
                 result = COALESCE(?, result), video_id = COALESCE(?, video_id),
                 error = ?, updated_at = ?, heartbeat_at = ?
             WHERE id = ? AND status IN ('queued', 'running')
         """, (stage, progress, status, result_text, video_id, error, now, now, job_id))
+        if not changed.rowcount and status == "succeeded":
+            stage = "Finished late after interruption"
         connection.execute(
             "INSERT INTO job_events (job_id, message, created_at) VALUES (?, ?, ?)", (job_id, stage, now)
         )

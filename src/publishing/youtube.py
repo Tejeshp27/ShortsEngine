@@ -37,7 +37,7 @@ MAX_DESCRIPTION_CHARS = 5000
 
 # Used when the channel's YAML has no youtube: settings.
 DEFAULT_PRIVACY = "public"
-DEFAULT_CATEGORY_ID = "25"     # YouTube's "News & Politics" category
+DEFAULT_CATEGORY_ID = "20"     # Gaming, matching the streamer channel
 ALLOWED_PRIVACY = ("public", "unlisted", "private")
 
 REQUEST_TIMEOUT_SECONDS = 60
@@ -89,7 +89,7 @@ def build_description(story_title, story_url, channel_config):
 
     Args:
         story_title (str): The story headline.
-        story_url (str): The source article URL.
+        story_url (str): The source link.
         channel_config (dict): The channel's settings (for its hashtags).
 
     Returns:
@@ -136,7 +136,7 @@ def video_details(title, description, channel_config):
         "status": {
             "privacyStatus": privacy,
             # YouTube requires every upload to say whether it is made for
-            # children. News explainers are not.
+            # children. Follow the channel setting.
             "selfDeclaredMadeForKids": False,
         },
     }
@@ -218,7 +218,7 @@ def upload_short(video_path, title, description, token, channel_config):
             MAY exist, so check YouTube Studio before trying again.
 
     Example:
-        result = upload_short("output/videos/news/story.mp4", "Big story",
+        result = upload_short("output/videos/twitch_clips/clip.mp4", "Clutch finish",
                               "Big story\\n\\n#Shorts", token, config)
     """
     if not os.path.isfile(video_path):

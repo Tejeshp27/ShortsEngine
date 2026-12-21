@@ -36,7 +36,7 @@ def youtube_item(video_id, upload="processed", privacy="public", reason=None, bl
     return {"id": video_id, "status": status, "contentDetails": details}
 
 
-def posted_video(root, channel="news", platform="youtube", post_id="yt-1", days_ago=3, title="A clip"):
+def posted_video(root, channel="variety", platform="youtube", post_id="yt-1", days_ago=3, title="A clip"):
     """Save a video that was posted to a platform some days ago; return its ID."""
     video_id = draft(root, channel=channel, title=title)
     posted = (NOW - timedelta(days=days_ago)).isoformat(timespec="seconds")
@@ -139,7 +139,7 @@ def test_posts_are_compared_at_the_same_age(portal):
     from src.storage.database import get_connection
     connection = get_connection()
     try:
-        rows = account_health.early_views(connection, "news", "youtube", 36)
+        rows = account_health.early_views(connection, "variety", "youtube", 36)
     finally:
         connection.close()
     assert [(row["video_id"], row["views"]) for row in rows] == [(video_id, 300)]   # too-young post left out
@@ -152,7 +152,7 @@ def test_posts_are_compared_at_the_same_age(portal):
 def test_a_removed_post_pauses_the_channel_once_and_is_not_asked_about_again(portal):
     """A mocked 'video gone' answer → one finding, posting paused; the next day's run adds nothing new."""
     _, root = portal
-    connect("news", "youtube", "channel-1")
+    connect("variety", "youtube", "channel-1")
     gone = posted_video(root, post_id="yt-gone")
     posted_video(root, post_id="yt-fine", title="Another clip")
     asked = []
@@ -162,29 +162,29 @@ def test_a_removed_post_pauses_the_channel_once_and_is_not_asked_about_again(por
         asked.append(sorted(post_ids))
         return account_health.youtube_findings(post_ids, {"items": [youtube_item("yt-fine")]})
 
-    summary = account_health.check_channel("news", now=NOW, check=fake_check, token_for=lambda account: "t")
+    summary = account_health.check_channel("variety", now=NOW, check=fake_check, token_for=lambda account: "t")
     assert summary["paused"] and summary["checked_posts"] == 2 and summary["errors"] == []
     assert [(event["kind"], event["post_id"], event["video_id"]) for event in summary["new_events"]] == [
         ("removed", "yt-gone", gone)]
-    pause = account_health.posting_pause("news")
+    pause = account_health.posting_pause("variety")
     assert "post removed on youtube" in pause["reason"]
-    again = account_health.check_channel("news", now=NOW + timedelta(days=1), check=fake_check,
+    again = account_health.check_channel("variety", now=NOW + timedelta(days=1), check=fake_check,
                                          token_for=lambda account: "t")
     assert again["new_events"] == [] and again["paused"]
     assert asked == [["yt-fine", "yt-gone"], ["yt-fine"]]            # the removed post is not asked about twice
-    assert len(account_health.open_events("news")) == 1
+    assert len(account_health.open_events("variety")) == 1
 
 
 def test_a_copyright_rejection_and_a_restriction_are_recorded_with_their_kind(portal):
     """Mocked answers for a claimed and a blocked video give two findings of the right kinds."""
     _, root = portal
-    connect("news", "youtube", "channel-1")
+    connect("variety", "youtube", "channel-1")
     posted_video(root, post_id="yt-claimed")
     posted_video(root, post_id="yt-blocked", title="Second")
     answer = {"items": [youtube_item("yt-claimed", upload="rejected", reason="copyright"),
                         youtube_item("yt-blocked", blocked=["US"])]}
     summary = account_health.check_channel(
-        "news", now=NOW, token_for=lambda account: "t",
+        "variety", now=NOW, token_for=lambda account: "t",
         check=lambda platform, post_ids, access: account_health.youtube_findings(post_ids, answer))
     assert sorted(event["kind"] for event in summary["new_events"]) == ["copyright", "restricted"]
     assert summary["paused"]
@@ -193,50 +193,50 @@ def test_a_copyright_rejection_and_a_restriction_are_recorded_with_their_kind(po
 def test_a_failed_request_is_never_treated_as_a_removed_post(portal):
     """The platform cannot be reached → an error is noted, nothing is 'removed', posting is not paused."""
     _, root = portal
-    connect("news", "youtube", "channel-1")
+    connect("variety", "youtube", "channel-1")
     posted_video(root, post_id="yt-1")
 
     def unreachable(platform, post_ids, access):
         """Stand in for a platform that cannot be reached."""
         raise ValueError("The platform could not be reached. Try again later.")
 
-    summary = account_health.check_channel("news", now=NOW, check=unreachable, token_for=lambda account: "t")
+    summary = account_health.check_channel("variety", now=NOW, check=unreachable, token_for=lambda account: "t")
     assert summary["new_events"] == [] and not summary["paused"] and summary["checked_posts"] == 0
     assert len(summary["errors"]) == 1 and summary["errors"][0].startswith("youtube:")
     # An expired token (the token lookup itself fails) is handled the same way.
     def no_token(account):
         """Stand in for an account whose token has expired."""
         raise ValueError("This account token has expired. Reconnect it on the channel page.")
-    summary = account_health.check_channel("news", now=NOW, check=unreachable, token_for=no_token)
+    summary = account_health.check_channel("variety", now=NOW, check=unreachable, token_for=no_token)
     assert summary["new_events"] == [] and not summary["paused"]
 
 
 def test_a_dry_run_and_instagram_make_no_requests(portal):
     """--dry-run asks nothing; Instagram posts are not asked about (its API cannot tell removed from rejected)."""
     _, root = portal
-    connect("news", "youtube", "channel-1")
-    connect("second", "instagram", "insta-1")
+    connect("variety", "youtube", "channel-1")
+    connect("weekly", "instagram", "insta-1")
     posted_video(root, post_id="yt-1")
-    posted_video(root, channel="second", platform="instagram", post_id="ig-1")
+    posted_video(root, channel="weekly", platform="instagram", post_id="ig-1")
     check = Mock(side_effect=AssertionError("no request may be made"))
-    assert account_health.check_channel("news", dry_run=True, now=NOW, check=check)["checked_posts"] == 0
-    assert account_health.check_channel("second", now=NOW, check=check, token_for=lambda a: "t")["checked_posts"] == 0
+    assert account_health.check_channel("variety", dry_run=True, now=NOW, check=check)["checked_posts"] == 0
+    assert account_health.check_channel("weekly", now=NOW, check=check, token_for=lambda a: "t")["checked_posts"] == 0
     check.assert_not_called()
 
 
 def test_a_reach_drop_pauses_the_channel(portal):
     """Fifteen posts with early views: the newest five far below the rest → a finding and a pause."""
     _, root = portal
-    connect("news", "youtube", "channel-1")
+    connect("variety", "youtube", "channel-1")
     views = [100, 120, 90, 110, 105] + [1000] * 10            # newest first
     for number, early in enumerate(views):
         video_id = posted_video(root, post_id=f"yt-{number}", days_ago=3 + number, title=f"Clip {number}")
         measured_at = (NOW - timedelta(days=3 + number) + timedelta(hours=40)).isoformat(timespec="seconds")
         execute("INSERT INTO metrics (video_id, platform, views, collected_at) VALUES (?, 'youtube', ?, ?)",
                 (video_id, early, measured_at))
-    summary = account_health.check_channel("news", dry_run=True, now=NOW)
+    summary = account_health.check_channel("variety", dry_run=True, now=NOW)
     assert [event["kind"] for event in summary["new_events"]] == ["reach_drop"] and summary["paused"]
-    assert "sudden drop in reach" in account_health.posting_pause("news")["reason"]
+    assert "sudden drop in reach" in account_health.posting_pause("variety")["reason"]
 
 
 # ---------------------------------------------------------------------------
@@ -248,26 +248,26 @@ def test_a_paused_channel_cannot_upload_and_resuming_allows_it_again(portal):
     client, root = portal
     video_id = draft(root)
     assert approve_video(video_id)
-    other = draft(root, channel="second", title="Other channel")
+    other = draft(root, channel="weekly", title="Other channel")
     assert approve_video(other)
-    account_health.pause_posting("news", "1 account health finding(s): post removed on youtube.", NOW)
+    account_health.pause_posting("variety", "1 account health finding(s): post removed on youtube.", NOW)
     assert scheduler.claim_delivery(video_id, "youtube") is False
     reason = scheduler.delivery_block_reason(video_id, "youtube")
-    assert "posting is paused for news" in reason and "Resume posting" in reason
+    assert "posting is paused for variety" in reason and "Resume posting" in reason
     assert execute("SELECT COUNT(*) AS count FROM publishing_deliveries")[0]["count"] == 0   # nothing was reserved
     assert scheduler.claim_delivery(other, "youtube") is True          # other channels are not affected
     # The Health page shows the pause and its resume button; the banner would show it too.
     health._cache["report"] = None
     page = client.get("/health").text
-    assert "Posting is paused for news" in page and "resume posting" in page
+    assert "Posting is paused for variety" in page and "resume posting" in page
     check = health.check_posting()
-    assert check["status"] == "bad" and "paused for news" in check["summary"]
+    assert check["status"] == "bad" and "paused for variety" in check["summary"]
     # Resuming needs the page's form token.
-    assert client.post("/health/resume-posting", data={"channel": "news"}).status_code == 403
-    assert account_health.posting_pause("news") is not None
-    answer = client.post("/health/resume-posting", data={"channel": "news", "form_token": token(client)},
+    assert client.post("/health/resume-posting", data={"channel": "variety"}).status_code == 403
+    assert account_health.posting_pause("variety") is not None
+    answer = client.post("/health/resume-posting", data={"channel": "variety", "form_token": token(client)},
                          follow_redirects=False)
-    assert answer.status_code == 303 and account_health.posting_pause("news") is None
+    assert answer.status_code == 303 and account_health.posting_pause("variety") is None
     assert scheduler.claim_delivery(video_id, "youtube") is True
     assert health.check_posting()["status"] == "ok"
 
@@ -275,21 +275,21 @@ def test_a_paused_channel_cannot_upload_and_resuming_allows_it_again(portal):
 def test_pausing_twice_keeps_the_first_reason_and_resume_clears_the_findings(portal):
     """The owner sees what STARTED the pause; resuming marks the open findings as seen."""
     _, root = portal
-    assert account_health.pause_posting("news", "first reason", NOW) is True
-    assert account_health.pause_posting("news", "second reason", NOW + timedelta(hours=1)) is False
-    assert account_health.posting_pause("news")["reason"] == "first reason"
+    assert account_health.pause_posting("variety", "first reason", NOW) is True
+    assert account_health.pause_posting("variety", "second reason", NOW + timedelta(hours=1)) is False
+    assert account_health.posting_pause("variety")["reason"] == "first reason"
     from src.storage.database import get_connection
     connection = get_connection()
     try:
-        assert account_health.record_event(connection, "news", "youtube", "removed", None, "yt-9", "gone", NOW)
-        assert not account_health.record_event(connection, "news", "youtube", "removed", None, "yt-9", "gone", NOW)
+        assert account_health.record_event(connection, "variety", "youtube", "removed", None, "yt-9", "gone", NOW)
+        assert not account_health.record_event(connection, "variety", "youtube", "removed", None, "yt-9", "gone", NOW)
         connection.commit()
     finally:
         connection.close()
     assert len(account_health.open_events()) == 1
-    assert account_health.resume_posting("news", NOW) is True
+    assert account_health.resume_posting("variety", NOW) is True
     assert account_health.open_events() == [] and account_health.paused_channels() == []
-    assert account_health.resume_posting("news", NOW) is False
+    assert account_health.resume_posting("variety", NOW) is False
 
 
 def test_the_daily_housekeeping_runs_the_check_once_a_day(portal, monkeypatch):
@@ -298,8 +298,8 @@ def test_the_daily_housekeeping_runs_the_check_once_a_day(portal, monkeypatch):
     from src.dashboard import retries
     _, root = portal
     monkeypatch.setattr(retries, "queue_due_retries", lambda: [])
-    quiet = {"channel": "second", "new_events": [], "errors": [], "paused": False, "checked_posts": 3}
-    loud = {"channel": "news", "new_events": [{"kind": "removed"}], "errors": [], "paused": True, "checked_posts": 2}
+    quiet = {"channel": "weekly", "new_events": [], "errors": [], "paused": False, "checked_posts": 3}
+    loud = {"channel": "variety", "new_events": [{"kind": "removed"}], "errors": [], "paused": True, "checked_posts": 2}
     run = Mock(return_value=[quiet, loud])
     monkeypatch.setattr(account_health, "check_all_channels", run)
     done = maintenance.run_due_maintenance(root=root)

@@ -38,3 +38,7 @@ docs/
 .vscode/
 .idea/
 _to_delete/
+
+# Database and golden-clip backups, and the generated code map
+backups/
+graphify-out/

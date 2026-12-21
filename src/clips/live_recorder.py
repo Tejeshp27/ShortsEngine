@@ -25,6 +25,7 @@
 
 import bisect
 import json
+import math
 import os
 import re
 import shutil
@@ -87,15 +88,17 @@ def media_duration(path):
         path (Path): The video file.
 
     Returns:
-        float: Its length in seconds (0 when ffprobe cannot read it).
+        float: A positive duration in seconds. An unreadable file raises ValueError.
     """
-    result = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                             "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
-                            capture_output=True, text=True)
+    from src.video.probe import duration_seconds
+
     try:
-        return float(result.stdout.strip())
-    except ValueError:
-        return 0.0
+        seconds = duration_seconds(path)
+    except (ValueError, subprocess.CalledProcessError):
+        seconds = 0
+    if not math.isfinite(seconds) or seconds <= 0:
+        raise ValueError(f"Could not measure the length of {path.name}. Keeping the recording.")
+    return seconds
 
 
 def free_disk_gb():
@@ -576,7 +579,7 @@ def twitch_live_streams(usernames):
     params = [("first", "100")]
     for name in usernames:
         params.append(("user_login", name.lower()))
-    data = twitch.twitch_get("/streams", params, twitch.get_app_token())
+    data = twitch.app_get("/streams", params)
     live = {}
     for stream in data.get("data", []):
         live[stream["user_login"].lower()] = {"viewers": stream.get("viewer_count", 0),
@@ -865,8 +868,6 @@ def finished_parts(folder, session_ended):
             if index is None or index in listed:
                 continue
             length = media_duration(path)
-            if length <= 0:
-                continue
             start = parts[-1]["end"] if parts else 0.0
             parts.append({"index": index, "path": path, "start": start, "end": start + length})
     parts.sort(key=part_number)
@@ -1187,13 +1188,17 @@ def finalize_session(channel, config, settings, session):
         if ended:
             update_session(session["id"], status="finalized")
         return result
-    parts = finished_parts(folder, ended)
+    try:
+        parts = finished_parts(folder, ended)
+    except (OSError, ValueError) as error:
+        result["errors"].append(safe_error(error))
+        return result
     rows = chunk_rows(session["id"])
     clock = read_jsonl(folder / CLOCK_FILE)
     chat = read_jsonl(folder / CHAT_FILE)
     done = set()
     for index, row in rows.items():
-        if row["status"] != "finalizing":
+        if row["status"] in ("imported", "skipped"):
             done.add(index)
     for position, part in enumerate(parts):
         if part["index"] in done:
@@ -1216,16 +1221,30 @@ def finalize_session(channel, config, settings, session):
             message = safe_error(error)
             save_chunk(session["id"], part["index"], "failed", note=message)
             result["errors"].append(f"{session['streamer']} chunk {part['index']}: {message}")
+            continue
         done.add(part["index"])
     remove_used_parts(parts, done, not ended)
     if ended:
+        # A full disk or a failed import leaves this session queued for the next tick.
+        if result["errors"] or set(rows) - done:
+            return result
+        # A crash can leave media that FFmpeg never added to the segment list.
+        # Only capture metadata may remain when we remove the session directory.
+        metadata = {CLOCK_FILE, CHAT_FILE, SEGMENT_LIST, DONE_FILE, "capture.log", "process.log"}
+        for path in folder.iterdir():
+            if path.name not in metadata or path.is_symlink() or not path.is_file():
+                result["errors"].append(f"Keeping unprocessed recording file: {path.name}")
+                return result
         if not parts:
             # Nothing was recorded; keep the last log lines to explain why.
             log = folder / "capture.log"
             if log.is_file():
                 update_session(session["id"], error=log.read_text()[-300:])
         if safe_to_delete_folder(folder, settings.live_recording):
-            shutil.rmtree(folder, ignore_errors=True)
+            for path in folder.iterdir():
+                if path.name in metadata:
+                    path.unlink()
+            folder.rmdir()
         update_session(session["id"], status="finalized")
     return result
 
@@ -1271,6 +1290,9 @@ def manage_live_recording(channel, config, now=None):
         if reason:
             stop_session(session, reason)
             summary["stopped"].append(session["streamer"])
+    from src.clips.capacity import queue_full
+    if not blocked and queue_full(channel, settings):
+        blocked = "Review queue full. Review drafts before starting new recordings."
     # Between the two disk limits, running recordings continue but no new one starts.
     if not blocked and free < live.min_free_gb_to_start:
         blocked = f"only {free:.1f} GB free; new recordings need {live.min_free_gb_to_start:g} GB"

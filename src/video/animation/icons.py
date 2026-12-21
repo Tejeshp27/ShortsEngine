@@ -1,12 +1,7 @@
 # =============================================================
 # src/video/animation/icons.py — free emoji icons used as artwork
 #
-# The animated scenes need pictures: a courthouse, a ballot box,
-# a flag. Instead of paying for an icon library, we use Google's
-# Noto Emoji set, which has thousands of polished icons and an
-# open licence (Apache 2.0) that allows commercial use.
-#
-# The AI storyboard picks an emoji character (for example "🏛️").
+# Clip titles can contain emoji from the Google Noto Emoji set.
 # This file turns that character into the matching image file
 # name, downloads the image once, and keeps it in cache/icons/
 # so it is never downloaded twice.

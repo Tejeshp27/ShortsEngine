@@ -167,13 +167,13 @@ def test_after_the_veto_window_hard_rules_are_checked_again(clip_portal):
     past = (datetime.now(timezone.utc) - timedelta(hours=1)).isoformat(timespec="seconds")
     execute("UPDATE autopilot_actions SET veto_until=?", (past,))
     assert autopilot.posting_block_reason(video_id, config) == ""
-    config["credit"]["enabled"] = False
-    assert "on-screen credit is off" in autopilot.posting_block_reason(video_id, config)
+    execute("UPDATE clips SET credit_text='' WHERE video_id=?", (video_id,))
+    assert "does not credit" in autopilot.posting_block_reason(video_id, config)
     assert autopilot.bar_status("twitch_clips", config)["violations"] == 1
 
 
 def test_every_hard_rule_is_checked(clip_portal):
-    """Permission, credit (overlay + caption), value added, quality gate, AI label, TikTok drafts-only, similar clips."""
+    """Permission, post credit, value added, quality gate, AI label, TikTok drafts-only, similar clips."""
     import src.publishing.scheduler as scheduler
     _, root, video_id = clip_portal
     config = ready_config()
@@ -183,7 +183,7 @@ def test_every_hard_rule_is_checked(clip_portal):
     no_permission["streamers"] = [{"username": "someoneelse", "permission_note": "Said yes on Discord", "permission_date": "2026-11-01"}]
     assert "no streamer permission" in autopilot.hard_rule_failures(video_id, no_permission)[0]
     config["credit"]["enabled"] = False
-    assert any("on-screen credit" in item for item in autopilot.hard_rule_failures(video_id, config))
+    assert autopilot.hard_rule_failures(video_id, config) == []
     config["credit"]["enabled"] = True
     original_caption = scheduler.clip_caption
     scheduler.clip_caption = lambda video, config: "A caption that forgot the streamer"
@@ -321,3 +321,28 @@ def test_the_judge_is_measured_on_its_score_even_when_a_hard_rule_blocked(clip_p
     reviews.record_decision(ids[0], "approved", [])
     assert autopilot.agreement_summary("twitch_clips", 0.8)["precision"] == 1.0
     assert autopilot.bar_status("twitch_clips", ready_config())["would_approve"] == 1
+
+
+@pytest.mark.parametrize("credit", ["", "   ", "twitch.tv/anotherstreamer", "kick.com/coolstreamer"])
+def test_credit_must_match_the_permitted_streamer(clip_portal, credit):
+    """Reject missing and mismatched links even when the overlay is enabled."""
+    _, root, video_id = clip_portal
+    make_clip_ready(video_id, root)
+    execute("UPDATE clips SET credit_text=? WHERE video_id=?", (credit, video_id))
+    assert any("does not credit" in reason for reason in autopilot.hard_rule_failures(video_id, ready_config()))
+
+
+def test_credit_comment_and_caption_include_the_clipper(clip_portal, monkeypatch):
+    """Keep both credits available to copy and block a caption that leaves out the clipper."""
+    from src.publishing import scheduler
+    client, root, video_id = clip_portal
+    make_clip_ready(video_id, root)
+    execute("UPDATE clips SET clipper='Viewer123' WHERE video_id=?", (video_id,))
+    config = ready_config()
+    config["credit"]["enabled"] = False
+    assert autopilot.hard_rule_failures(video_id, config) == []
+    page = client.get(f"/video/{video_id}").text
+    comment = page.split('id="credit-comment"', 1)[1].split("</textarea>", 1)[0]
+    assert "https://twitch.tv/coolstreamer" in comment and "Clipped by Viewer123" in comment
+    monkeypatch.setattr(scheduler, "clip_caption", lambda video, config: "🎥 Clip: twitch.tv/coolstreamer — follow them at https://twitch.tv/coolstreamer")
+    assert any("clipper" in reason for reason in autopilot.hard_rule_failures(video_id, config))

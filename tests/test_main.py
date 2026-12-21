@@ -1,32 +1,50 @@
-# =============================================================
-# tests/test_main.py — basic tests for the Phase 0 entry point
-#
-# Run with: pytest
-# =============================================================
+# The shared command line only accepts reports and human clip review.
 
-import os
-import sys
+from unittest.mock import Mock
 
-# Make sure Python can find src/ when running pytest from the project root
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+import pytest
 
-from src.main import check_environment
+from src import main
+from src.generation.llm import LLMError, create_anthropic_client
 
 
-def test_check_environment_missing_key(monkeypatch):
-    """
-    check_environment() should return False when ANTHROPIC_API_KEY is not set.
-    monkeypatch temporarily removes the env var just for this test.
-    """
+@pytest.mark.parametrize("arguments", [
+    ["--channel", "news", "--render"],
+    ["--channel", "news", "--list"],
+    ["--channel", "news", "--review"],
+    ["--channel", "twitch_clips", "--review", "--dry-run"],
+    ["--review"],
+])
+def test_invalid_requests_leave_database_untouched(monkeypatch, arguments):
+    """Reject obsolete or unsafe arguments before creating tables or prompting for a decision."""
+    monkeypatch.setattr(main, "create_tables", Mock())
+    monkeypatch.setattr(main, "run_review_queue", Mock())
+    with pytest.raises(SystemExit) as error:
+        main.main(arguments)
+    assert error.value.code == 2
+    main.create_tables.assert_not_called()
+    main.run_review_queue.assert_not_called()
+
+
+def test_clip_review_and_cost_report(monkeypatch):
+    """Keep both clip commands available and send the selected channel to the correct reader."""
+    for name in ("load_dotenv", "create_tables", "run_review_queue", "print_cost_report"):
+        monkeypatch.setattr(main, name, Mock())
+    main.main(["--channel", "twitch_clips", "--review"])
+    main.run_review_queue.assert_called_once_with("twitch_clips")
+    main.main(["--report", "--dry-run"])
+    main.print_cost_report.assert_called_once_with(channel=None)
+    main.create_tables.assert_called_once()
+
+
+def test_missing_clip_ai_key_is_reported(monkeypatch):
+    """A live model call without credentials fails locally before contacting Anthropic."""
     monkeypatch.delenv("ANTHROPIC_API_KEY", raising=False)
-    result = check_environment()
-    assert result is False
+    with pytest.raises(LLMError, match="ANTHROPIC_API_KEY"):
+        create_anthropic_client()
 
 
-def test_check_environment_key_present(monkeypatch):
-    """
-    check_environment() should return True when ANTHROPIC_API_KEY is set.
-    """
-    monkeypatch.setenv("ANTHROPIC_API_KEY", "sk-test-fake-key")
-    result = check_environment()
-    assert result is True
+def test_clip_client_uses_configured_key(monkeypatch):
+    """Pass a fake API key to the local client without making a request."""
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "fake-test-key")
+    assert create_anthropic_client().api_key == "fake-test-key"

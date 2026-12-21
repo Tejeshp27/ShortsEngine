@@ -513,10 +513,11 @@ def main(arguments=None):
     llm = None
     if options.live:
         from src.generation.llm import LLMClient
+        from src.storage.finance import CostTracker
         count = len(frozen["decisions"])
         print(f"Asking the judge about {count} clips: at most about ${count * LIVE_COST_PER_CLIP:.2f} "
               "(answers already cached are free).")
-        llm = LLMClient(max_calls=count + 5)
+        llm = LLMClient(cost_tracker=CostTracker(options.channel), max_calls=count + 5)
     code, text, _ = run_test(frozen, config, "live" if options.live else "saved", llm,
                              save=not options.no_save, tolerance=options.tolerance)
     print(text)

@@ -19,10 +19,10 @@ heartbeat_fresh_seconds: 90
 # Automatic retries for failed background jobs (src/dashboard/retries.py).
 retries:
   # One-off job kinds that are started again automatically after a failure.
-  # Only free, repeat-safe kinds are accepted here (re-cutting a clip, finding
+  # Only free, repeat-safe kinds are accepted here (finding
   # clips, collecting statistics). "publish" and paid writing jobs are refused
   # in code even if listed: they could post or pay twice.
-  kinds: [clip_render, clip_discovery, sync]
+  kinds: [clip_discovery, sync]
   # How many automatic retries one job gets (0 turns retries off).
   max_retries: 2
   # Wait after the first failure, in seconds; it doubles with every further failure...

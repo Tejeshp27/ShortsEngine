@@ -81,8 +81,8 @@ def supply_status(channel, config, counts=None):
     if days_with_waiting >= limit_days:
         result["status"] = "warn"
         result["detail"] = (f"Fewer than {limit_days:g} days of approved clips are ready. "
-                            f"{counts['waiting']} drafts are waiting: review some (the Fast review page takes "
-                            "about 10 seconds a clip).")
+                            f"{counts['waiting']} drafts are waiting: review some (Review clips opens them "
+                            "one after another).")
         return result
     result["status"] = "bad"
     detail = (f"The pool is nearly empty: even with the drafts waiting there are fewer than {limit_days:g} "

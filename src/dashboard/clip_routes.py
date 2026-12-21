@@ -17,9 +17,10 @@ from fastapi.responses import FileResponse
 from starlette.concurrency import run_in_threadpool
 
 from src.clips.automation import set_enabled
+from src.clips.permissions import channel_lock, replace_channel
 from src.clips.settings import find_approved_streamer, load_clip_settings
 from src.dashboard.app import render_page, require_form_token
-from src.dashboard.routes import queue, redirect
+from src.dashboard.routes import new_submission_id, queue, redirect
 from src.dashboard.settings import channel_config, list_channels
 from src.storage.database import get_connection
 
@@ -44,7 +45,7 @@ def raw_sources_page(request: Request, channel: str, page: int = Query(1, ge=1, 
     config = clip_config(channel)
     return render_page(request, "clip_sources.html", {
         "channel":channel, "config":config, "settings":load_clip_settings(config),
-        **source_library(channel, config, page, streamer), "submission_id":secrets.token_urlsafe(24),
+        **source_library(channel, config, page, streamer), "submission_id":new_submission_id(),
     })
 
 
@@ -237,9 +238,7 @@ def save_sections(channel, sections):
             text += "\n" + commented_section(key, sections[key])
     # Re-parse the final text before replacing the user's working config.
     load_clip_settings(yaml.safe_load(text))
-    temporary = path.with_suffix(".yaml.part")
-    temporary.write_text(text)
-    temporary.replace(path)
+    replace_channel(path, text)
 
 
 def commented_section(key, value):
@@ -276,13 +275,13 @@ def clips_index(request: Request):
     """
     channels = []
     for channel in list_channels():
-        if not channel["error"] and channel_config(channel["key"]).get("type") == "clips":
+        if not channel["error"]:
             channels.append(channel)
     return render_page(request, "clips_index.html", {"channels": channels})
 
 
 @router.get("/clips/{channel}")
-def clips_page(request: Request, channel: str):
+def clips_page(request: Request, channel: str, page: int = Query(1, ge=1, le=1000000)):
     """
     Show streamer status, scored clips, recordings and controls for a channel; return rendered HTML.
 
@@ -297,7 +296,8 @@ def clips_page(request: Request, channel: str):
     connection = get_connection()
     try:
         clips = []
-        for row in connection.execute("SELECT * FROM clips WHERE channel=? ORDER BY id DESC LIMIT 100", (channel,)):
+        for row in connection.execute("SELECT * FROM clips WHERE channel=? ORDER BY id DESC LIMIT 51 OFFSET ?",
+                                      (channel, (page - 1) * 50)):
             item = dict(row)
             item["signals"] = json.loads(item["signals_json"] or "{}")
             clips.append(item)
@@ -310,10 +310,13 @@ def clips_page(request: Request, channel: str):
         state = connection.execute("SELECT * FROM clip_automation WHERE channel=?", (channel,)).fetchone()
     finally:
         connection.close()
+    from src.clips.capacity import draft_count
     return render_page(request, "clips.html", {
+        "draft_count": draft_count(channel),
         "channel": channel, "config": config, "settings": load_clip_settings(config),
-        "clips": clips, "recordings": recordings, "statuses": statuses, "automation": state,
-        "submission_id": secrets.token_urlsafe(24),
+        "clips": clips[:50], "page": page, "has_next": len(clips) > 50,
+        "recordings": recordings, "statuses": statuses, "automation": state,
+        "submission_id": new_submission_id(),
     })
 
 
@@ -339,14 +342,17 @@ def add_streamer(request: Request, channel: str, username: str = Form(...), plat
         A redirect to the updated clips page.
     """
     require_form_token(request, form_token)
-    config = clip_config(channel)
-    if not confirmed:
-        raise ValueError("Confirm written permission before adding this source.")
-    streamers = list(config.get("streamers", []))
-    streamers.append({"username": username.strip().lower(), "platform": platform,
-                      "permission_note": permission_note.strip(), "permission_date": permission_date,
-                      "recording_directory": recording_directory.strip(), "enabled": True})
-    save_sections(channel, {"streamers": streamers})
+    from src.dashboard import settings
+    channel_config(channel)  # Validate the channel key before opening a lock file.
+    with channel_lock(settings.CHANNEL_FOLDER / (channel + ".yaml")):
+        config = clip_config(channel)
+        if not confirmed:
+            raise ValueError("Confirm written permission before adding this source.")
+        streamers = list(config.get("streamers", []))
+        streamers.append({"username": username.strip().lower(), "platform": platform,
+                          "permission_note": permission_note.strip(), "permission_date": permission_date,
+                          "recording_directory": recording_directory.strip(), "enabled": True})
+        save_sections(channel, {"streamers": streamers})
     return redirect(f"/clips/{channel}")
 
 
@@ -367,11 +373,14 @@ def disable_streamer(request: Request, channel: str, username: str = Form(...), 
         A redirect after disabling the source and unqueueing unsent drafts.
     """
     require_form_token(request, form_token)
-    config = clip_config(channel)
-    for streamer in config.get("streamers", []):
-        if streamer["username"].lower() == username.lower() and streamer.get("platform", "twitch") == platform:
-            streamer["enabled"] = False
-    save_sections(channel, {"streamers": config.get("streamers", [])})
+    from src.dashboard import settings
+    channel_config(channel)  # Validate the channel key before opening a lock file.
+    with channel_lock(settings.CHANNEL_FOLDER / (channel + ".yaml")):
+        config = clip_config(channel)
+        for streamer in config.get("streamers", []):
+            if streamer["username"].lower() == username.lower() and streamer.get("platform", "twitch") == platform:
+                streamer["enabled"] = False
+        save_sections(channel, {"streamers": config.get("streamers", [])})
     connection = get_connection()
     try:
         connection.execute("""
@@ -459,7 +468,7 @@ def add_recording(request: Request, channel: str, path: str = Form(...), usernam
 @router.post("/clips/{channel}/settings")
 def edit_settings(request: Request, channel: str, minimum_score: float = Form(...),
                   max_clips: int = Form(...), poll_seconds: int = Form(...), max_uploads: int = Form(...),
-                  require_approval: bool = Form(False), publish_dry_run: bool = Form(False),
+                  publish_dry_run: bool | None = Form(None),
                   layout_mode: str = Form("auto"), post_times: str = Form(""),
                   form_token: str = Form("")):
     """
@@ -472,7 +481,6 @@ def edit_settings(request: Request, channel: str, minimum_score: float = Form(..
         max_clips: The maximum selected moments per recording.
         poll_seconds: Seconds between automatic monitoring cycles.
         max_uploads: The maximum distinct video upload attempts per local day.
-        require_approval: Whether a person must approve finished clips before publishing.
         publish_dry_run: Whether scheduled publishing reports a plan without sending files.
         layout_mode: The picture layout: auto, split, fit, full or face_crop.
         post_times: Comma-separated posting times in HH:MM format.
@@ -482,28 +490,33 @@ def edit_settings(request: Request, channel: str, minimum_score: float = Form(..
         A redirect after validating and saving the new settings.
     """
     require_form_token(request, form_token)
-    config = clip_config(channel)
-    analysis = dict(config.get("analysis", {}))
-    analysis.update({"minimum_score": minimum_score, "max_clips_per_recording": max_clips})
-    automation = dict(config.get("automation", {}))
-    automation.update({"poll_seconds": poll_seconds, "max_uploads_per_day": max_uploads,
-                       "require_approval": require_approval, "publish_dry_run": publish_dry_run})
-    if layout_mode not in ("auto", "split", "fit", "full", "face_crop"):
-        raise ValueError("Choose the auto, split, fit, full or face_crop layout.")
-    layout = dict(config.get("layout", {}))
-    layout.pop("template", None)   # older setting, replaced by "mode"
-    layout["mode"] = layout_mode
-    schedule = dict(config.get("schedule", {}))
-    times = []
-    for text in post_times.split(","):
-        text = text.strip()
-        if not text:
-            continue
-        if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", text):
-            raise ValueError("Posting times must be comma-separated HH:MM values, such as 09:00, 17:00.")
-        times.append(text)
-    schedule["post_times"] = times
-    save_sections(channel, {"analysis": analysis, "automation": automation, "layout": layout, "schedule": schedule})
+    from src.dashboard import settings
+    channel_config(channel)  # Validate the channel key before opening a lock file.
+    with channel_lock(settings.CHANNEL_FOLDER / (channel + ".yaml")):
+        config = clip_config(channel)
+        analysis = dict(config.get("analysis", {}))
+        analysis.update({"minimum_score": minimum_score, "max_clips_per_recording": max_clips})
+        automation = dict(config.get("automation", {}))
+        automation.update({"poll_seconds": poll_seconds, "max_uploads_per_day": max_uploads,
+                           "require_approval": True})
+        if publish_dry_run is not None:
+            automation["publish_dry_run"] = publish_dry_run
+        if layout_mode not in ("auto", "split", "fit", "full", "face_crop"):
+            raise ValueError("Choose the auto, split, fit, full or face_crop layout.")
+        layout = dict(config.get("layout", {}))
+        layout.pop("template", None)   # older setting, replaced by "mode"
+        layout["mode"] = layout_mode
+        schedule = dict(config.get("schedule", {}))
+        times = []
+        for text in post_times.split(","):
+            text = text.strip()
+            if not text:
+                continue
+            if not re.fullmatch(r"(?:[01]\d|2[0-3]):[0-5]\d", text):
+                raise ValueError("Posting times must be comma-separated HH:MM values, such as 09:00, 17:00.")
+            times.append(text)
+        schedule["post_times"] = times
+        save_sections(channel, {"analysis": analysis, "automation": automation, "layout": layout, "schedule": schedule})
     return redirect(f"/clips/{channel}")
 
 

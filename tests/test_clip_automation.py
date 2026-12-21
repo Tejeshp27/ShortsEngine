@@ -422,7 +422,7 @@ def test_daily_cap_and_revocation_block_new_uploads(workspace):
         video_id = save_video("clips_demo", "Demo", "source", "notes.md", 0)
         clip_id = store.save_found_clip("clips_demo", {"source": "upload", "source_clip_id": str(number),
                 "streamer": "shortsengine_demo", "platform": "kick", "credit_text": "kick.com/shortsengine_demo"})
-        store.update_clip(clip_id, video_id=video_id, hook_title="Demo moment")
+        store.update_clip(clip_id, video_id=video_id, hook_title="Demo moment", quality_json='{"passed":true}')
         approve_video(video_id)
         videos.append(video_id)
     assert scheduler.claim_delivery(videos[0], "youtube")
@@ -676,6 +676,7 @@ def test_clip_pages_forms_and_yaml_preserve_other_settings(portal):
     assert client.get("/clips").status_code == 200
     page = client.get("/clips/clips_demo")
     assert page.status_code == 200 and "Start automation" in page.text
+    assert 'name="require_approval"' not in page.text
     assert client.post("/clips/clips_demo/automation", data={"enabled": "true"}).status_code == 403
     form = {"form_token": token(client), "username": "another_creator", "platform": "kick",
             "permission_note": "Written agreement received", "permission_date": "2026-01-01", "confirmed": "true"}
@@ -684,10 +685,11 @@ def test_clip_pages_forms_and_yaml_preserve_other_settings(portal):
     assert len(saved["streamers"]) == 2 and "Keep this project header" in path.read_text()
     response = client.post("/clips/clips_demo/settings", data={"form_token": token(client),
         "minimum_score": 65, "max_clips": 2, "poll_seconds": 60, "max_uploads": 2,
-        "require_approval": "true", "publish_dry_run": "true", "layout_mode": "split", "post_times": "09:00, 17:00"},
+        "require_approval": "false", "layout_mode": "split", "post_times": "09:00, 17:00"},
         follow_redirects=False)
     assert response.status_code == 303
     saved = yaml.safe_load(path.read_text())
+    assert saved["automation"]["require_approval"] and saved["automation"]["publish_dry_run"]
     assert saved["analysis"]["minimum_score"] == 65 and saved["schedule"]["post_times"] == ["09:00", "17:00"]
     assert saved["layout"]["mode"] == "split" and "template" not in saved["layout"]
     assert "Keep footer" in path.read_text()
@@ -793,9 +795,21 @@ def test_a_clip_that_adds_nothing_to_the_stream_is_never_uploaded(workspace):
     video_id = save_video("clips_demo", "Demo", "source", "notes.md", 0)
     clip_id = store.save_found_clip("clips_demo", {"source": "upload", "source_clip_id": "bare",
             "streamer": "shortsengine_demo", "platform": "kick", "credit_text": "kick.com/shortsengine_demo"})
-    store.update_clip(clip_id, video_id=video_id)
-    approve_video(video_id)
+    store.update_clip(clip_id, video_id=video_id, quality_json='{"passed":true}')
+    assert approve_video(video_id)
     assert not scheduler.claim_delivery(video_id, "youtube")
     assert "nothing added to the raw stream" in scheduler.delivery_block_reason(video_id, "youtube")
     store.update_clip(clip_id, hook_title="Streamer finds out the truth")
+    assert not scheduler.claim_delivery(video_id, "youtube")
+    assert approve_video(video_id)
     assert scheduler.claim_delivery(video_id, "youtube")
+
+
+
+def test_review_candidate_adds_five_seconds_of_trim_room_and_clamps_to_source():
+    """A chosen moment gets five spare seconds on each side within the recording."""
+    from src.clips.recordings import pad_candidate_for_review
+
+    candidate = {"start": 10.0, "end": 20.0}
+    assert pad_candidate_for_review(candidate, 60, 5) == {"start": 5.0, "end": 25.0}
+    assert pad_candidate_for_review({"start": 2, "end": 58}, 60, 5) == {"start": 0, "end": 60}

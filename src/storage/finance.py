@@ -204,7 +204,7 @@ def add_money_entry(channel, platform, kind, amount, entry_date, note, submissio
     Save a payout or expense typed in on the Money page.
 
     Args:
-        channel (str): The channel it belongs to, e.g. "news".
+        channel (str): The channel it belongs to, e.g. "twitch_clips".
         platform (str): "tiktok", "instagram", "youtube", "facebook" or "other".
         kind (str): "income" (money made) or "expense" (money spent).
         amount (str): Dollars as text, e.g. "12.50".
@@ -305,7 +305,7 @@ class CostTracker:
         3. settle(): replace the estimate with the real cost, marked "recorded".
 
     Example:
-        tracker = CostTracker("news", budget=0.50)
+        tracker = CostTracker("twitch_clips", budget=0.50)
         event_id = tracker.reserve("writing", "claude-sonnet-4-6", 0.12)
         ... make the call ...
         tracker.settle(event_id, 0.04, input_tokens=3000, output_tokens=900)
@@ -358,8 +358,7 @@ class CostTracker:
             # BEGIN IMMEDIATE locks the database for writing right away, so
             # two jobs cannot both read "under the limit" and both spend.
             connection.execute("BEGIN IMMEDIATE")
-            if self.job_id:
-                self.check_job_may_spend(connection, maximum)
+            self.check_job_may_spend(connection, maximum)
 
             cursor = connection.execute("""
                 INSERT INTO cost_events
@@ -381,7 +380,7 @@ class CostTracker:
 
     def check_job_may_spend(self, connection, maximum):
         """
-        Refuse a browser job's paid call if the job was stopped or today's
+        Refuse a paid call if its optional job was stopped or today's
         limit would be passed.
 
         Args:
@@ -395,9 +394,10 @@ class CostTracker:
         # which itself imports this file; importing at the top would loop.
         from src.dashboard.settings import job_settings
 
-        job = connection.execute("SELECT status FROM jobs WHERE id = ?", (self.job_id,)).fetchone()
-        if not job or job["status"] != "running":
-            raise ValueError("This job is no longer running.")
+        if self.job_id:
+            job = connection.execute("SELECT status FROM jobs WHERE id = ?", (self.job_id,)).fetchone()
+            if not job or job["status"] != "running":
+                raise ValueError("This job is no longer running.")
         daily_limit = job_settings().daily_limit_usd
         if spent_today(connection) + maximum > daily_limit + ROUNDING_TOLERANCE:
             raise ValueError("Today's spending limit has been reached.")

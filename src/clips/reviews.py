@@ -23,6 +23,8 @@ import json
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
+from contextlib import closing
+
 import yaml
 
 from src.storage.database import get_connection
@@ -193,6 +195,16 @@ def record_edit(video_id, kind, before, after):
     return True
 
 
+def replaced_segment(edit):
+    """Return True when saved timing ranges have no shared footage."""
+    try:
+        start, end = map(float, edit["before"].split("-"))
+        new_start, new_end = map(float, edit["after"].split("-"))
+    except (ValueError, AttributeError, KeyError):
+        return False
+    return new_start >= end or new_end <= start
+
+
 def trim_shift(edit):
     """
     Read how far a trim edit moved the start and end, in seconds.
@@ -203,6 +215,8 @@ def trim_shift(edit):
     Returns:
         tuple or None: (start shift, end shift); None when the values cannot be read.
     """
+    if replaced_segment(edit):
+        return None
     try:
         before_start, before_end = edit["before"].split("-")
         after_start, after_end = edit["after"].split("-")
@@ -223,6 +237,8 @@ def describe_edit(edit, max_length=90):
         str: E.g. 'start 2.0 s later, end 3.5 s earlier' or 'title "old" → "new"'.
     """
     if edit["kind"] == "trim":
+        if replaced_segment(edit):
+            return "chose a different segment"
         shift = trim_shift(edit)
         if shift is None:
             return "timing"
@@ -325,7 +341,8 @@ def video_facts(connection, video_id):
             "title": video["story_title"] or ""}
 
 
-def record_decision(video_id, decision, reasons=(), note="", edit_kinds=(), source="review", config=None):
+def record_decision(video_id, decision, reasons=(), note="", edit_kinds=(), source="review", config=None,
+                    connection=None):
     """
     Save the owner's decision on a video, with its reasons, note and edits.
 
@@ -339,6 +356,7 @@ def record_decision(video_id, decision, reasons=(), note="", edit_kinds=(), sour
         note (str): Optional short note.
         edit_kinds (list[str]): Kinds of change made outside the app (ticked).
         source (str): "review" (the review page), "imported" or "spot_check".
+        connection: Optional transaction that also saves the status change.
         config (dict or None): From load_reason_config().
 
     Returns:
@@ -347,28 +365,26 @@ def record_decision(video_id, decision, reasons=(), note="", edit_kinds=(), sour
     Example:
         record_decision(131, "rejected", ["boring"], "nothing happens")
     """
+    if connection is None:
+        with closing(get_connection()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            return record_decision(video_id, decision, reasons, note, edit_kinds, source, config, db)
     decision, reasons, edit_kinds = check_decision(decision, list(reasons), list(edit_kinds), config)
     edits = pending_edits(video_id)
     for kind in edit_kinds:
         edits.append({"kind": kind, "before": "", "after": "", "made_at": now_text(), "outside_app": True})
     if decision == "approved" and edits:
         decision = "approved_with_edits"
-    connection = get_connection()
-    try:
-        connection.execute("BEGIN IMMEDIATE")
-        facts = video_facts(connection, video_id)
-        cursor = connection.execute("""INSERT INTO review_decisions (video_id, channel, decision, reasons_json,
-            note, edits_json, streamer, layout, pipeline_version, title, source, decided_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
-            (video_id, facts["channel"], decision, json.dumps(reasons), (note or "").strip()[:2000],
-             json.dumps(edits), facts["streamer"], facts["layout"], facts["pipeline_version"],
-             facts["title"][:200], source, now_text()))
-        decision_id = cursor.lastrowid
-        connection.execute("UPDATE review_edits SET decision_id=? WHERE video_id=? AND decision_id IS NULL",
-                           (decision_id, video_id))
-        connection.commit()
-    finally:
-        connection.close()
+    facts = video_facts(connection, video_id)
+    cursor = connection.execute("""INSERT INTO review_decisions (video_id, channel, decision, reasons_json,
+        note, edits_json, streamer, layout, pipeline_version, title, source, decided_at)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+        (video_id, facts["channel"], decision, json.dumps(reasons), (note or "").strip()[:2000],
+         json.dumps(edits), facts["streamer"], facts["layout"], facts["pipeline_version"],
+         facts["title"][:200], source, now_text()))
+    decision_id = cursor.lastrowid
+    connection.execute("UPDATE review_edits SET decision_id=? WHERE video_id=? AND decision_id IS NULL",
+                       (decision_id, video_id))
     return {"id": decision_id, "video_id": video_id, "decision": decision, "reasons": reasons,
             "note": note, "edits": edits, **facts}
 
@@ -605,7 +621,7 @@ def import_old_decisions():
     Bring in decisions made before reasons were recorded (once; repeats change nothing).
 
     Approved and posted videos become "approved" ("approved with edits" when the
-    owner re-cut them in the app); rejected videos ("failed") become "rejected"
+    owner re-cut them in the app); rejected videos become "rejected"
     with the reason "unknown". The old review note is kept.
 
     Returns:
@@ -614,14 +630,14 @@ def import_old_decisions():
     connection = get_connection()
     try:
         connection.execute("BEGIN IMMEDIATE")
-        videos = connection.execute("""SELECT v.* FROM videos v WHERE v.status IN ('approved', 'posted', 'failed')
+        videos = connection.execute("""SELECT v.* FROM videos v WHERE v.status IN ('approved', 'posted', 'rejected')
             AND NOT EXISTS (SELECT 1 FROM review_decisions d WHERE d.video_id = v.id)
             ORDER BY v.id""").fetchall()
         imported = 0
         for video in videos:
             recut = connection.execute("""SELECT 1 FROM jobs WHERE video_id=? AND kind='clip_render'
                 AND status='succeeded' LIMIT 1""", (video["id"],)).fetchone()
-            if video["status"] == "failed":
+            if video["status"] == "rejected":
                 decision = "rejected"
                 reasons = ["unknown"]
                 decided_at = video["created_at"]

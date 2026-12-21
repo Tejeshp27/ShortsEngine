@@ -1,8 +1,8 @@
 # AGENTS.md — instructions for Codex
 
-**Read `CLAUDE.md` first and follow it exactly.** It holds every rule for this
-project: what it is, how to write code, cost limits, safety rules, the roadmap and
-the current phase. This file is deliberately short so the two never disagree.
+**Read `CLAUDE.md` first and follow it exactly.** It covers coding rules and the current phase.
+See [owner decisions](docs/DECISIONS.md) for permissions and limits, [README](README.md)
+for operations and [the autopilot plan](docs/AUTOPILOT_PLAN.md) for remaining safety work.
 
 ## Who does what
 

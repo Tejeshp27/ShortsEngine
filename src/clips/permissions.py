@@ -28,6 +28,11 @@
 # =============================================================
 
 import argparse
+import fcntl
+import tempfile
+from contextlib import contextmanager
+
+import yaml
 import os
 import re
 import shutil
@@ -65,12 +70,12 @@ def clip_counts(channel):
         channel (str): The clips channel.
 
     Returns:
-        dict: {streamer login (lower case): {"waiting", "approved", "posted"}}.
+        dict: {(platform, lower-case login): {"waiting", "approved", "posted"}}.
     """
     connection = get_connection()
     try:
-        rows = connection.execute("""SELECT lower(c.streamer) AS streamer, v.status, COUNT(*) AS count
-            FROM clips c JOIN videos v ON v.id = c.video_id WHERE c.channel=? GROUP BY 1, 2""", (channel,)).fetchall()
+        rows = connection.execute("""SELECT lower(c.streamer) AS streamer, c.platform, v.status, COUNT(*) AS count
+            FROM clips c JOIN videos v ON v.id = c.video_id WHERE c.channel=? GROUP BY 1, 2, 3""", (channel,)).fetchall()
     finally:
         connection.close()
     names = {"drafted": "waiting", "approved": "approved", "posted": "posted"}
@@ -78,7 +83,7 @@ def clip_counts(channel):
     for row in rows:
         if row["status"] not in names:
             continue
-        entry = counts.setdefault(row["streamer"], {"waiting": 0, "approved": 0, "posted": 0})
+        entry = counts.setdefault((row["platform"], row["streamer"]), {"waiting": 0, "approved": 0, "posted": 0})
         entry[names[row["status"]]] += row["count"]
     return counts
 
@@ -103,7 +108,7 @@ def permission_rows(channel, config):
     counts = clip_counts(channel)
     rows = []
     for streamer in settings.streamers:
-        numbers = counts.get(streamer.username.lower(), {"waiting": 0, "approved": 0, "posted": 0})
+        numbers = counts.get((streamer.platform, streamer.username.lower()), {"waiting": 0, "approved": 0, "posted": 0})
         status = streamer_status(streamer)
         rows.append({
             "username": streamer.username, "display_name": streamer.display_name or streamer.username,
@@ -123,7 +128,7 @@ def permission_rows(channel, config):
 # Changing the YAML text for one streamer (comments are kept)
 # ---------------------------------------------------------------------------
 
-def streamer_block(lines, username):
+def streamer_block(lines, username, platform=None):
     """
     Find the lines of one streamer's entry in the channel YAML text.
 
@@ -164,7 +169,8 @@ def streamer_block(lines, username):
             # A line that is not indented under an item: the list has ended.
             list_end = index
             break
-    # 3. Look for the wanted username inside each item.
+    # 3. Check the platform too, since two creators can share a login.
+    matches = []
     for number, start in enumerate(items):
         end = items[number + 1] if number + 1 < len(items) else list_end
         # Comment lines just above the next item belong to that next item, not to this one.
@@ -174,8 +180,13 @@ def streamer_block(lines, username):
             match = re.match(r'^\s*(?:-\s+)?username:\s*["\']?([A-Za-z0-9_-]+)["\']?', lines[index])
             if match and match.group(1).lower() == wanted:
                 # Keys of the entry line up two spaces in from the dash.
-                return start, end, item_indent + "  "
-    return None
+                item = yaml.safe_load("\n".join(lines[start:end]))[0]
+                if not platform or item.get("platform", "twitch") == platform:
+                    matches.append((start, end, item_indent + "  "))
+                break
+    if len(matches) > 1:
+        raise ValueError("This login appears more than once. Choose --platform twitch, kick or youtube.")
+    return matches[0] if matches else None
 
 
 def without_revocation(lines, block):
@@ -199,7 +210,28 @@ def without_revocation(lines, block):
     return kept
 
 
-def change_revocation(yaml_path, username, revoke, note="", when=None):
+@contextmanager
+def channel_lock(path):
+    """Hold a stable lock across a complete channel read, edit and atomic replacement."""
+    with Path(str(path) + ".lock").open("a") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+        yield
+
+
+def replace_channel(path, text):
+    """Write validated YAML beside the original and replace it atomically. Return nothing."""
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as temp:
+        temp.write(text)
+    os.replace(temp.name, path)
+
+
+def change_revocation(yaml_path, username, revoke, note="", when=None, platform=None):
+    """Lock a channel file and return a message for the selected platform and streamer."""
+    with channel_lock(yaml_path):
+        return edit_revocation(yaml_path, username, revoke, note, when, platform)
+
+
+def edit_revocation(yaml_path, username, revoke, note, when, platform):
     """
     Mark a streamer's permission as revoked (or restore it) in the channel YAML.
 
@@ -227,11 +259,11 @@ def change_revocation(yaml_path, username, revoke, note="", when=None):
 
     path = Path(yaml_path)
     lines = path.read_text(encoding="utf-8").split("\n")
-    block = streamer_block(lines, username)
+    block = streamer_block(lines, username, platform)
     if block is None:
         raise ValueError(f"'{username}' is not in {path.name}.")
     lines = without_revocation(lines, block)
-    block = streamer_block(lines, username)
+    block = streamer_block(lines, username, platform)
     if revoke:
         start, end, indent = block
         # Put the new lines right after the permission date, where the permission record is.
@@ -254,12 +286,10 @@ def change_revocation(yaml_path, username, revoke, note="", when=None):
     except ValueError as error:
         raise ValueError(f"The change was NOT saved because the file would not load afterwards: {error}") from error
     shutil.copyfile(path, str(path) + ".bak")
-    partial = Path(str(path) + ".part")
-    partial.write_text(text, encoding="utf-8")
-    os.replace(partial, path)
+    replace_channel(path, text)
     if revoke:
         return (f"Permission of '{username}' is marked revoked in {path.name}. Nothing new of theirs will be "
-                "fetched, rendered or posted. Also update the permissions table in CLAUDE.md.")
+                "fetched, rendered or posted. Also update the permissions table in docs/DECISIONS.md.")
     return f"Permission of '{username}' is restored in {path.name}."
 
 
@@ -276,13 +306,14 @@ def main(arguments=None):
     parser.add_argument("--channel", required=True, help="The clips channel, e.g. twitch_clips")
     parser.add_argument("command", nargs="?", choices=["list", "revoke", "restore"], default="list")
     parser.add_argument("streamer", nargs="?", help="revoke/restore: the streamer's login")
+    parser.add_argument("--platform", choices=["twitch", "kick", "youtube"])
     parser.add_argument("--note", default="", help="revoke: how you were told")
     options = parser.parse_args(arguments)
     if options.command in ("revoke", "restore"):
         if not options.streamer:
             parser.error("Give the streamer's login.")
         path = Path(CHANNEL_FOLDER) / f"{options.channel}.yaml"
-        print(change_revocation(path, options.streamer, options.command == "revoke", options.note))
+        print(change_revocation(path, options.streamer, options.command == "revoke", options.note, platform=options.platform))
         return
     for row in permission_rows(options.channel, channel_config(options.channel)):
         proof = "proof file found" if row["proof_exists"] else ("proof file MISSING" if row["proof"] else "no proof file")

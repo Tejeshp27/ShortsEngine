@@ -630,6 +630,7 @@ def main(arguments=None):
 
     from src.dashboard.settings import channel_config
     from src.generation.llm import LLMClient
+    from src.storage.finance import CostTracker
     from src.storage.database import create_tables
 
     parser = argparse.ArgumentParser(description="Phase 10.5: the weekly autopilot report.")
@@ -638,7 +639,7 @@ def main(arguments=None):
     load_dotenv()
     create_tables()
     config = channel_config(options.channel)
-    llm = LLMClient(max_calls=int((config.get("autopilot") or {}).get("max_judge_calls", 40)) + 1)
+    llm = LLMClient(cost_tracker=CostTracker(options.channel), max_calls=int((config.get("autopilot") or {}).get("max_judge_calls", 40)) + 1)
     result = run_weekly(options.channel, config, llm)
     print(result["report"])
     if result["proposal_diff"]:

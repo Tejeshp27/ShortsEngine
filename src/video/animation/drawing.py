@@ -1,18 +1,8 @@
-# =============================================================
-# src/video/animation/drawing.py — helpers for drawing text and shapes
-#
-# Pillow (the image library) can draw text, rectangles and
-# circles, but each call needs several lines of setup. The
-# functions here wrap those calls so the scene code in scenes.py
-# can say "draw this word, this big, centred here" in one line.
-#
-# Every function draws straight onto the current video frame,
-# which is a Pillow image 1080 pixels wide and 1920 pixels tall.
-# =============================================================
+# Fonts, text placement and colour conversion for vertical clips.
 
 import os
 
-from PIL import ImageDraw, ImageEnhance, ImageFont
+from PIL import ImageDraw, ImageFont
 
 
 # Video size for 9:16 portrait (TikTok / Instagram Reels).
@@ -125,29 +115,6 @@ def text_width(text, size, weight="black"):
     return get_font(size, weight).getlength(text)
 
 
-def fit_font_size(text, max_width, max_size, weight="black", min_size=36):
-    """
-    Find the biggest font size at which the text fits on one line.
-
-    Args:
-        text (str): The text that must fit.
-        max_width (int): The widest the text may be, in pixels.
-        max_size (int): The size to try first.
-        weight (str): "black" or "bold".
-        min_size (int): Never go smaller than this, even if it overflows.
-
-    Returns:
-        int: A font size between min_size and max_size.
-
-    Example:
-        fit_font_size("IMPEACHMENT", max_width=900, max_size=160)   # → 118
-    """
-    size = max_size
-    while size > min_size and text_width(text, size, weight) > max_width:
-        size -= 4
-    return max(size, min_size)
-
-
 def wrap_text(text, size, max_width, weight="black"):
     """
     Split text into lines that each fit within max_width.
@@ -227,75 +194,3 @@ def draw_text(frame, text, x, y, size, color, weight="black",
             (x, y), text, font=font, anchor=anchor,
             fill=(color[0], color[1], color[2], opacity),
         )
-
-
-def draw_panel(frame, left, top, right, bottom, color, alpha=1.0, radius=40):
-    """
-    Draw a rectangle with rounded corners.
-
-    Args:
-        frame (PIL.Image): The video frame to draw on.
-        left, top, right, bottom (float): The edges of the rectangle in pixels.
-        color (tuple): (red, green, blue).
-        alpha (float): 0.0 = invisible, 1.0 = solid.
-        radius (int): How round the corners are, in pixels.
-    """
-    if alpha <= 0.0 or right <= left or bottom <= top:
-        return
-
-    draw = ImageDraw.Draw(frame, "RGBA")
-    # The corner radius can never be more than half the shortest side.
-    radius = int(min(radius, (right - left) / 2, (bottom - top) / 2))
-    draw.rounded_rectangle(
-        [left, top, right, bottom],
-        radius=radius,
-        fill=(color[0], color[1], color[2], int(255 * min(alpha, 1.0))),
-    )
-
-
-def draw_circle(frame, center_x, center_y, radius, color, alpha=1.0):
-    """
-    Draw a filled circle.
-
-    Args:
-        frame (PIL.Image): The video frame to draw on.
-        center_x, center_y (float): The middle of the circle in pixels.
-        radius (float): The circle's radius in pixels.
-        color (tuple): (red, green, blue).
-        alpha (float): 0.0 = invisible, 1.0 = solid.
-    """
-    if alpha <= 0.0 or radius <= 0:
-        return
-
-    draw = ImageDraw.Draw(frame, "RGBA")
-    draw.ellipse(
-        [center_x - radius, center_y - radius,
-         center_x + radius, center_y + radius],
-        fill=(color[0], color[1], color[2], int(255 * min(alpha, 1.0))),
-    )
-
-
-def paste_image(frame, picture, center_x, center_y, alpha=1.0):
-    """
-    Place a picture with see-through areas (like an icon) on the frame.
-
-    Args:
-        frame (PIL.Image): The video frame to draw on.
-        picture (PIL.Image): An RGBA image, already at the size wanted.
-        center_x, center_y (float): Where the middle of the picture goes.
-        alpha (float): 0.0 = invisible, 1.0 = solid.
-    """
-    if picture is None or alpha <= 0.0:
-        return
-
-    left = int(center_x - picture.width / 2)
-    top = int(center_y - picture.height / 2)
-
-    # The picture's own alpha channel says which pixels are see-through.
-    mask = picture.getchannel("A")
-    if alpha < 1.0:
-        # Fade the whole picture by making every pixel more see-through.
-        # "Brightness" on a mask simply multiplies each value by alpha.
-        mask = ImageEnhance.Brightness(mask).enhance(alpha)
-
-    frame.paste(picture, (left, top), mask)

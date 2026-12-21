@@ -8,7 +8,7 @@
 #   /videos       → review queue (approve / reject in browser)
 #   /video/<id>   → detail view for one video
 #   /analytics    → views, likes, comments and shares
-# The control-center pages (money, library, new videos, jobs,
+# The control-center pages (money, library, jobs,
 # channel accounts) live in routes.py and are added in create_app().
 #
 # Privacy: every page is locked by default. A check runs before
@@ -28,7 +28,6 @@
 
 import json
 import os
-import secrets
 import sqlite3
 import threading
 from contextlib import asynccontextmanager
@@ -44,7 +43,7 @@ from starlette.middleware.sessions import SessionMiddleware
 
 from src.analytics.collector import get_metrics_summary
 from src.generation.llm import read_out_of_credits
-from src.dashboard.accounts import ACCOUNT_PLATFORMS, account_platforms_for
+from src.dashboard.accounts import account_platforms_for
 from src.dashboard.auth import (
     check_form_token,
     get_logged_in_user,
@@ -57,10 +56,9 @@ from src.dashboard.auth import (
 )
 from src.storage.database import create_tables
 from src.storage.queries import (
-    approve_video,
     get_video_by_id,
     get_videos_by_status,
-    reject_video,
+    review_video,
 )
 from src.storage.users import count_users
 from src.publishing.scheduler import PLATFORM_NAMES
@@ -84,14 +82,13 @@ PUBLIC_PREFIXES = ["/static/"]
 MINIMUM_SECRET_LENGTH = 32
 
 # The statuses a video can have, in the order the review page lists them.
-VIDEO_STATUSES = ["drafted", "approved", "posted", "failed"]
+VIDEO_STATUSES = ["drafted", "approved", "posted", "rejected", "failed"]
 
 # Jinja2 fills in the HTML templates. It is the standard template
 # engine for FastAPI, and it escapes text automatically, so a story
 # title containing HTML is shown as plain text instead of being run.
 templates = Jinja2Templates(directory=TEMPLATES_FOLDER)
 # Platform lists every page may use, so templates never hard-code them.
-templates.env.globals["account_platforms"] = ACCOUNT_PLATFORMS
 templates.env.globals["account_platforms_for"] = account_platforms_for
 templates.env.globals["platform_names"] = PLATFORM_NAMES
 # Every page checks this so an empty Anthropic balance is shown at once.
@@ -351,45 +348,6 @@ def read_text_file(path):
         return f.read()
 
 
-def load_visual_plan(script_path):
-    """
-    Load the saved visual plan that belongs to a script, if there is one.
-
-    Args:
-        script_path (str or None): Path to the script .md file.
-
-    Returns:
-        list[dict]: One dict per segment with "segment", "visual_type"
-                    and "query". Empty if there is no plan.
-    """
-    if not script_path:
-        return []
-    plan_path = os.path.splitext(script_path)[0] + "_visuals.json"
-    from src.dashboard.media import output_file
-    plan_path = output_file(plan_path, ".json")
-    if plan_path is None:
-        return []
-
-    try:
-        with open(plan_path, "r", encoding="utf-8") as f:
-            plan = json.load(f)
-    except (ValueError, OSError):
-        return []
-    if not isinstance(plan, list):
-        return []
-
-    rows = []
-    for item in plan:
-        if not isinstance(item, dict):
-            continue
-        rows.append({
-            "segment": item.get("segment", "")[:60],
-            "visual_type": item.get("visual_type", "text_card"),
-            "query": item.get("query", ""),
-        })
-    return rows
-
-
 def safe_web_link(url):
     """
     Return a web address only if it is an ordinary http(s) link.
@@ -489,8 +447,7 @@ def logout(request: Request, form_token: str = Form(default="")):
 def dashboard_home(request: Request):
     """Show the overview page for all channels together.
 
-    The page shows totals for every channel, follower and view history
-    charts, and the four most recent background jobs.
+    The page shows pending clips, active recordings and recent background jobs.
 
     Inputs:
         request: the incoming browser request.
@@ -500,12 +457,10 @@ def dashboard_home(request: Request):
     """
     # Imported here because data.py and jobs.py import from this file's
     # neighbours; importing them at the top would create an import loop.
-    from src.dashboard.data import history_chart, overview
+    from src.dashboard.data import studio_overview
     from src.dashboard.jobs import recent_jobs, recover_stale_jobs
     recover_stale_jobs()
-    context = overview()
-    context["followers_chart"] = history_chart("followers")
-    context["views_chart"] = history_chart("views")
+    context = studio_overview()
     context["jobs"] = recent_jobs(4)
     return render_page(request, "home.html", context)
 
@@ -525,41 +480,25 @@ def channels_page(request: Request):
 
 
 @router.get("/videos")
-def videos_page(request: Request, status: str = "drafted"):
+def videos_page(request: Request, status: str = "drafted", channel: str = ""):
     """Show the review queue: every video that has one chosen status.
 
     Inputs:
         request: the incoming browser request.
+        channel: optional channel key from the recording screen.
         status: which videos to list, taken from the address bar, for
             example /videos?status=approved. Defaults to "drafted".
 
     Returns:
         The rendered review queue page.
     """
+    videos = get_videos_by_status(status, channel)
     return render_page(request, "videos.html", {
-        "videos": get_videos_by_status(status),
+        "videos": videos,
+        "channel": channel,
         "status": status,
         "statuses": VIDEO_STATUSES,
     })
-
-
-def posting_destinations(channel):
-    """
-    List the platforms an approved video of this channel would be posted to.
-
-    Args:
-        channel (str): The channel, e.g. "news".
-
-    Returns:
-        list[str]: For example ["tiktok", "instagram", "facebook"]. Empty if
-                   the channel's settings can't be read.
-    """
-    from src.dashboard.settings import channel_config
-    from src.publishing.scheduler import channel_platforms
-    try:
-        return channel_platforms(channel_config(channel))
-    except ValueError:
-        return []
 
 
 def publishing_history(video_id):
@@ -584,28 +523,6 @@ def publishing_history(video_id):
     finally:
         connection.close()
     return public_posts, deliveries
-
-
-def render_estimates(channel):
-    """
-    Work out what re-rendering a video would cost, with each voice option.
-
-    Args:
-        channel (str): The video's channel.
-
-    Returns:
-        tuple: (free-voice allowance, channel-voice allowance) in dollars,
-               or (None, None) if the channel's settings are missing.
-    """
-    from src.dashboard.jobs import estimate_job
-    from src.dashboard.settings import channel_config
-    try:
-        config = channel_config(channel)
-        free_voice = estimate_job(config, "render", {"free_voice": True, "animated": True})
-        channel_voice = estimate_job(config, "render", {"free_voice": False, "animated": True})
-    except (ValueError, KeyError):
-        return None, None
-    return free_voice, channel_voice
 
 
 def clip_review_details(video):
@@ -652,8 +569,7 @@ def caption_to_paste(video, clip):
         from src.clips.metadata import publishing_caption
         return publishing_caption(clip, video["story_title"],
                                   config.get("publishing", {}).get("hashtags", []))
-    from src.publishing.tiktok import build_caption
-    return build_caption(video["story_title"], video["story_url"], config)
+    return ""
 
 
 def review_queue_position(video):
@@ -689,6 +605,37 @@ def review_queue_position(video):
     return place
 
 
+def next_waiting_clip(channel, after_id=None):
+    """
+    Pick the waiting clip to review next, for Review clips (/review) and after Post or Reject.
+
+    Clips below `after_id` in the queue come first (the queue is newest first), then the
+    ones above it, nearest first. Clips a job is still working on (a re-cut or a post in
+    progress) are skipped: their page would show an old video or a clip already sent.
+
+    Args:
+        channel (str): The channel.
+        after_id (int or None): The clip just decided; None starts at the top of the queue.
+
+    Returns:
+        int or None: The video ID, or None when nothing else is waiting.
+
+    Example:
+        Drafts 180, 179, 178 (newest first) and 179 was just posted → 178; then 180.
+    """
+    ids = []
+    for row in get_videos_by_status("drafted", channel):
+        ids.append(row["id"])
+    order = ids
+    if after_id in ids:
+        index = ids.index(after_id)
+        order = ids[index + 1:] + list(reversed(ids[:index]))
+    for video_id in order:
+        if video_id != after_id and active_job_for(video_id) is None:
+            return video_id
+    return None
+
+
 def active_job_for(video_id):
     """
     Find a job that is still working on a video (for example a re-cut).
@@ -717,6 +664,7 @@ SAVED_MESSAGES = {
     "approved": "Saved: you approved the last clip. This is the next one.",
     "approved_with_edits": "Saved: you approved the last clip with edits. This is the next one.",
     "rejected": "Saved: you rejected the last clip. This is the next one.",
+    "posting": "Posting the last clip. This is the next one.",
 }
 
 
@@ -774,6 +722,60 @@ def player_time_offset(clip, edit):
     return round(clip["start_seconds"] + trimmed_from_start, 2)
 
 
+def saved_moment_for_form(clip, start, end):
+    """
+    Turn re-cut form times the owner left as shown back into the saved moment.
+
+    The form shows the finished video's start and end (shown_clip_bounds). A time sent
+    back unchanged means "keep this side as it is", so the saved moment, with its trim
+    room, is kept for that side. Otherwise a layout-only re-cut would count as a trim edit.
+
+    Args:
+        clip (dict): The clips row before the re-cut.
+        start (float): Start from the form, in seconds of the saved footage.
+        end (float): End from the form.
+
+    Returns:
+        tuple[float, float]: The (start, end) to save.
+    """
+    from src.clips.decisions import shown_clip_bounds
+    edit = json.loads(clip.get("decision_json") or "{}").get("edit") or {}
+    shown_start, shown_end = shown_clip_bounds(clip, edit)
+    # The form shows hundredths of a second, so anything closer than that is unchanged.
+    if clip.get("start_seconds") is not None and abs(start - shown_start) < 0.006:
+        start = float(clip["start_seconds"])
+    if clip.get("end_seconds") is not None and abs(end - shown_end) < 0.006:
+        end = float(clip["end_seconds"])
+    return start, end
+
+
+def clip_group_streamers(video, clip):
+    """
+    List the other approved streamers named in what is said in a clip (src/clips/names.py).
+
+    The same group-stream moment is often recorded from several streams, and the transcript
+    cannot say who spoke, so the page asks the owner to check who the texts credit.
+
+    Args:
+        video (dict): The video row (its notes file).
+        clip (dict): Its clips row (whose stream it is).
+
+    Returns:
+        list[str]: For example ["Lacy", "Marlon"]; empty when unknown or a solo stream.
+    """
+    from src.clips.names import group_stream_names
+    from src.clips.settings import (StreamerNotApproved, display_name_for, find_approved_streamer,
+                                    load_clip_settings)
+    from src.dashboard.settings import channel_config
+    try:
+        settings = load_clip_settings(channel_config(video["channel"]))
+        streamer = find_approved_streamer(settings, clip["streamer"], platform=clip["platform"])
+    except (ValueError, StreamerNotApproved):
+        # A streamer removed from the list, or a broken channel file: show no notice.
+        return []
+    return group_stream_names(read_text_file(video["script_path"]) or "", settings, display_name_for(streamer))
+
+
 def clip_page_values(request, video, clip, clip_decision):
     """
     Work out the extra values only the clip review page (clip_detail.html) shows.
@@ -792,11 +794,16 @@ def clip_page_values(request, video, clip, clip_decision):
               in the saved footage, or None when pauses were cut out of the clip
               (then the two clocks do not run side by side), and
               "safety": the content safety filter's record ({} = never checked) and
-              "same_moment": other live videos that show the same moment.
+              "same_moment": other live videos that show the same moment,
+              "shown_bounds": the finished video's (start, end) in the saved footage, and
+              "posting_job_id": the job posting the previous clip ("" when none), and
+              "group_streamers": other approved streamers named in what is said (a group
+              stream: check who the title and caption credit).
     """
     from src.clips.duplicates import similar_videos
     from src.clips.maker import on_screen_text
 
+    from src.clips.decisions import shown_clip_bounds
     edit = clip_decision.get("edit") or {}
     player_offset = player_time_offset(clip, edit)
     from src.clips.metadata import mask_post_text
@@ -814,6 +821,11 @@ def clip_page_values(request, video, clip, clip_decision):
         "active_job_id": active_job_for(video["id"]),
         "on_screen_text": on_screen_text(clip),
         "clip_seconds": edit.get("final_seconds"),
+        # The re-cut form starts at the finished video's own start and end.
+        "shown_bounds": shown_clip_bounds(clip, edit),
+        "group_streamers": clip_group_streamers(video, clip),
+        # After Post, the next clip's page links to the posting job's progress.
+        "posting_job_id": request.query_params.get("job", "") if request.query_params.get("saved") == "posting" else "",
         "title_ideas": ideas,
         "player_offset": player_offset,
         # The content safety filter's four checks (src/clips/safety.py); {} = never checked.
@@ -839,9 +851,7 @@ LAYOUT_CHOICES = [
 def video_detail(request: Request, video_id: int):
     """Show everything about one video so it can be reviewed.
 
-    The page has the video player, the script, the source link, the
-    approve/reject buttons, cost estimates for rendering and the history
-    of uploads and public posts. A video made from a stream clip gets its
+    The page shows the player, source, notes and upload history. A clip gets its
     own page (clip_detail.html): previous/next clip, the decision next to
     the player, and forms to change the title, caption, timing, on-screen
     text and layout.
@@ -855,6 +865,7 @@ def video_detail(request: Request, video_id: int):
         The rendered video page, or a "not found" error (404).
     """
     from src.clips.decisions import clip_value_added
+    from src.clips.maker import credit_comment
     from src.dashboard.media import layout_sheet, relative_video
 
     video = get_video_by_id(video_id)
@@ -864,11 +875,6 @@ def video_detail(request: Request, video_id: int):
     relative = relative_video(video["video_path"])
     public_posts, deliveries = publishing_history(video_id)
     clip, clip_max_seconds = clip_review_details(video)
-    render_estimate, channel_estimate = None, None
-    if clip is None:
-        # Clip videos are re-cut (free) instead of re-rendered with a voice.
-        render_estimate, channel_estimate = render_estimates(video["channel"])
-
     clip_decision = json.loads(clip.get("decision_json", "{}") or "{}") if clip else {}
     template = "video_detail.html"
     extras = {}
@@ -876,6 +882,9 @@ def video_detail(request: Request, video_id: int):
         template = "clip_detail.html"
         extras = clip_page_values(request, video, clip, clip_decision)
 
+    from src.dashboard.routes import new_submission_id
+    from src.dashboard.review_post import post_options
+    from src.clips.eligibility import review_checks
     return render_page(request, template, dict({
         "video": video,
         "source_url": safe_web_link(video["story_url"]),
@@ -885,11 +894,10 @@ def video_detail(request: Request, video_id: int):
         "has_layout_sheet": bool(relative) and layout_sheet(video["video_path"]) is not None,
         "public_posts": public_posts,
         "deliveries": deliveries,
-        "submission_id": secrets.token_urlsafe(24),
-        "render_estimate": render_estimate,
-        "channel_estimate": channel_estimate,
-        "visual_plan": load_visual_plan(video["script_path"]),
+        "submission_id": new_submission_id(),
         "destinations": clip_posting_destinations(video),
+        "review_post": post_options(video, clip) if video["status"] in ("drafted", "rejected", "discarded") else None,
+        "review_checks": review_checks(clip) if clip else {},
         "clip": clip,
         "clip_metadata": json.loads(clip.get("metadata_json", "{}") or "{}") if clip else {},
         "clip_quality": json.loads(clip.get("quality_json", "{}") or "{}") if clip else {},
@@ -898,6 +906,7 @@ def video_detail(request: Request, video_id: int):
         "layout_choices": LAYOUT_CHOICES,
         "clip_max_seconds": clip_max_seconds,
         "post_caption": caption_to_paste(video, clip),
+        "credit_comment": credit_comment(clip) if clip else "",
     }, **extras))
 
 
@@ -920,9 +929,9 @@ def clip_posting_destinations(video):
 
 
 @router.post("/video/{video_id}/approve")
-def approve(request: Request, video_id: int, notes: str = Form(default=""),
+def approve(request: Request, video_id: int, notes: str = Form(default=""), revision: str = Form(""),
             form_token: str = Form(default="")):
-    """Approve a video (the queue's quick button) and go back to the review queue.
+    """Save a checked approval from the full review form and return to the queue.
 
     A drafted video can be approved, and so can one that was rejected
     earlier (a change of mind). Approving never publishes anything. The
@@ -940,7 +949,7 @@ def approve(request: Request, video_id: int, notes: str = Form(default=""),
         does not exist, is being rendered, or could not be changed.
     """
     require_form_token(request, form_token)
-    save_review(video_id, "approved", [], notes, [])
+    save_review(video_id, "approved", [], notes, [], revision)
     return RedirectResponse(url="/videos", status_code=303)
 
 
@@ -967,6 +976,7 @@ def reject(request: Request, video_id: int, notes: str = Form(default=""),
 
 @router.post("/video/{video_id}/decide")
 def decide(request: Request, video_id: int, decision: str = Form(...), notes: str = Form(default=""),
+           revision: str = Form(""),
            reasons: list[str] = Form(default=[]), edit_kinds: list[str] = Form(default=[]),
            form_token: str = Form(default="")):
     """Save a decision from the video page's review form: approve, approve with edits or reject.
@@ -990,15 +1000,14 @@ def decide(request: Request, video_id: int, decision: str = Form(...), notes: st
     video = get_video_by_id(video_id)
     next_id = None
     if video and video["status"] == "drafted":
-        place = review_queue_position(video)
-        next_id = place["next_id"] or place["previous_id"]
-    save_review(video_id, decision, reasons, notes, edit_kinds)
+        next_id = next_waiting_clip(video["channel"], video_id)
+    save_review(video_id, decision, reasons, notes, edit_kinds, revision)
     if next_id is not None:
         return RedirectResponse(url=f"/video/{next_id}?saved={decision}", status_code=303)
     return RedirectResponse(url="/videos", status_code=303)
 
 
-def save_review(video_id, decision, reasons, notes, edit_kinds):
+def save_review(video_id, decision, reasons, notes, edit_kinds, revision=""):
     """
     Check a review decision, change the video's status and save the decision.
 
@@ -1016,22 +1025,14 @@ def save_review(video_id, decision, reasons, notes, edit_kinds):
         HTTPException: 404 when the video does not exist.
         ValueError: A bad decision/reason, or the video cannot be reviewed now.
     """
-    from src.clips.reviews import check_decision, record_decision
+    from src.clips.reviews import check_decision
 
     if not get_video_by_id(video_id):
         raise HTTPException(status_code=404, detail="Video not found")
     check_decision(decision, reasons, edit_kinds)
     ensure_review_available(video_id)
-    if decision == "rejected":
-        changed = reject_video(video_id, notes=notes)
-    else:
-        changed = approve_video(video_id, notes=notes)
-    # approve_video()/reject_video() report False if the video could not be
-    # changed (for example a job started in the meantime). Say so instead of
-    # silently returning to the queue.
-    if not changed:
-        raise ValueError("This video could not be changed. Reload it and check its status.")
-    record_decision(video_id, decision, reasons, notes, edit_kinds)
+    if not review_video(video_id, decision, notes, reasons, edit_kinds, revision):
+        raise ValueError("This clip changed or failed a check. Reload and review the current version.")
 
 
 def ensure_review_available(video_id):
@@ -1068,7 +1069,7 @@ def analytics_page(request: Request, channel: str = None):
     """
     Analytics: views, likes, comments and shares per posted video.
 
-    Add ?channel=news to the address to show one channel only.
+    Add ?channel=twitch_clips to the address to show one channel only.
     """
     summary = get_metrics_summary(channel=channel)
     posting_times = posting_time_reports(channel)
@@ -1094,7 +1095,12 @@ def analytics_page(request: Request, channel: str = None):
             "date": (item["created_at"] or "")[:10],
         })
 
-    return render_page(request, "analytics.html", {"rows": rows, "posting_times": posting_times})
+    from src.dashboard.data import history_chart
+    return render_page(request, "analytics.html", {
+        "rows": rows, "posting_times": posting_times,
+        "followers_chart": history_chart("followers", channel),
+        "views_chart": history_chart("views", channel),
+    })
 
 
 def posting_time_reports(channel=None):
@@ -1154,6 +1160,8 @@ def create_app():
         )
 
     create_tables()
+    from src.analytics.collector import _ensure_metrics_table
+    _ensure_metrics_table()
     settings = load_login_settings()
 
     # The automatic API documentation pages are switched off: this is a
@@ -1191,9 +1199,22 @@ def create_app():
     app.include_router(health_router)
     from src.dashboard.review_routes import router as review_router
     app.include_router(review_router)
+    from starlette.exceptions import HTTPException as HTTPError
+    app.add_exception_handler(HTTPError, page_error)
     app.add_exception_handler(ValueError, input_error_page)
     app.add_exception_handler(sqlite3.IntegrityError, database_conflict_page)
     return app
+
+
+async def page_error(request, error):
+    """Render missing pages for browser navigation and keep JSON for status requests and APIs."""
+    from fastapi.exception_handlers import http_exception_handler
+
+    if (error.status_code == 404 and request.method == "GET"
+            and "text/html" in request.headers.get("accept", "")
+            and not request.url.path.endswith("/status")):
+        return render_page(request, "error.html", {"message": error.detail}, status_code=404)
+    return await http_exception_handler(request, error)
 
 
 async def input_error_page(request, error):

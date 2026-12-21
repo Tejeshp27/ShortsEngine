@@ -19,18 +19,18 @@ def save_video(channel, story_title, story_url, script_path, cost_usd):
     Insert a new video row with status 'drafted' and return its ID.
 
     Args:
-        channel (str): The channel key, e.g. "news".
-        story_title (str): The headline of the story.
-        story_url (str): The source article URL.
-        script_path (str): Path to the saved .md script file.
+        channel (str): The channel key, e.g. "twitch_clips".
+        story_title (str): The clip title.
+        story_url (str): The source link.
+        script_path (str): Path to the clip notes file.
         cost_usd (float): Total AI cost so far for this video.
 
     Returns:
         int: The new row's ID (useful for linking cost events later).
 
     Example:
-        video_id = save_video("news", "Big Story", "https://...",
-                              "output/news/2026-11-07-big-story.md", 0.0134)
+        video_id = save_video("twitch_clips", "Big Story", "https://...",
+                              "output/twitch_clips/2026-11-07-big-story.md", 0.0134)
     """
     conn = get_connection()
     cursor = conn.execute(
@@ -66,68 +66,53 @@ def set_video_path(video_id, video_path):
     conn.close()
 
 
+def review_video(video_id, decision, notes="", reasons=(), edit_kinds=(), revision=None, record=True):
+    """Save a checked decision and its reasons together. Return False if the video is locked or stale."""
+    from contextlib import closing
+    from src.clips.eligibility import review_checks
+    from src.clips.reviews import record_decision
+    from src.dashboard.review_post import post_options
+
+    rejected = decision == "rejected"
+    with closing(get_connection()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        video = conn.execute("SELECT * FROM videos WHERE id=?", (video_id,)).fetchone()
+        if not video or video["status"] not in ("drafted", "approved", "rejected", "discarded"):
+            return False
+        if conn.execute("""SELECT 1 FROM jobs WHERE video_id=? AND status IN ('queued','running')
+                           UNION ALL SELECT 1 FROM platform_posts WHERE video_id=?
+                           UNION ALL SELECT 1 FROM publishing_deliveries WHERE video_id=?""",
+                        (video_id, video_id, video_id)).fetchone():
+            return False
+        clip = conn.execute("SELECT * FROM clips WHERE video_id=?", (video_id,)).fetchone()
+        approved_revision = ""
+        if clip and not rejected:
+            state = review_checks(clip)["state"]
+            if state == "failed":
+                return False
+            options = post_options(dict(video), dict(clip))
+            if record or state == "flagged":
+                if not options or revision != options["revision"]:
+                    return False
+            if options:
+                approved_revision = options["revision"]
+        status = "rejected" if rejected else "approved"
+        conn.execute("""UPDATE videos SET status=?, reviewer_notes=?, approved_at=?, approved_revision=?
+                        WHERE id=?""", (status, notes, datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                                        approved_revision, video_id))
+        if record:
+            record_decision(video_id, decision, reasons, notes, edit_kinds, connection=conn)
+        return True
+
+
 def approve_video(video_id, notes=""):
-    """
-    Mark a video as approved and record the reviewer's notes.
-
-    A rejected video ("failed") may be approved again if you change your
-    mind. A posted video, or one a job is still writing/rendering, is
-    left unchanged.
-
-    Args:
-        video_id (int): The video row to approve.
-        notes (str): Any notes the reviewer left (optional).
-
-    Returns:
-        bool: True if the video was approved, False if it was left unchanged.
-    """
-    conn = get_connection()
-    cursor = conn.execute(
-        """
-        UPDATE videos
-        SET status = 'approved',
-            reviewer_notes = ?,
-            approved_at = ?
-        WHERE id = ? AND status IN ('drafted', 'approved', 'failed', 'discarded')
-          AND NOT EXISTS (SELECT 1 FROM jobs WHERE video_id = videos.id AND status IN ('queued', 'running'))
-        """,
-        (notes, datetime.now(timezone.utc).isoformat(timespec="seconds"), video_id),
-    )
-    conn.commit()
-    conn.close()
-    # rowcount is how many rows the UPDATE changed: 1 or 0 here.
-    return cursor.rowcount == 1
+    """Approve a clean video without recording an owner decision. Return whether it changed."""
+    return review_video(video_id, "approved", notes, record=False)
 
 
 def reject_video(video_id, notes=""):
-    """
-    Mark a video as rejected and record the reviewer's notes.
-
-    A posted video, or one a job is still writing/rendering, is left
-    unchanged.
-
-    Args:
-        video_id (int): The video row to reject.
-        notes (str): The reason for rejection (optional but helpful).
-
-    Returns:
-        bool: True if the video was rejected, False if it was left unchanged.
-    """
-    conn = get_connection()
-    cursor = conn.execute(
-        """
-        UPDATE videos
-        SET status = 'failed',
-            reviewer_notes = ?,
-            approved_at = ?
-        WHERE id = ? AND status != 'posted'
-          AND NOT EXISTS (SELECT 1 FROM jobs WHERE video_id = videos.id AND status IN ('queued', 'running'))
-        """,
-        (notes, datetime.now(timezone.utc).isoformat(timespec="seconds"), video_id),
-    )
-    conn.commit()
-    conn.close()
-    return cursor.rowcount == 1
+    """Mark an available video rejected and return whether the status changed."""
+    return review_video(video_id, "rejected", notes, record=False)
 
 
 def mark_posted(video_id):
@@ -155,14 +140,14 @@ def get_videos_by_status(status, channel=None):
     Fetch all videos with a given status, optionally filtered by channel.
 
     Args:
-        status (str): One of 'drafted', 'approved', 'posted', 'failed'.
+        status (str): One of 'drafted', 'approved', 'posted', 'rejected', 'failed'.
         channel (str or None): If given, only return videos for that channel.
 
     Returns:
         list[sqlite3.Row]: Matching rows. Each row behaves like a dict.
 
     Example:
-        drafted = get_videos_by_status("drafted", channel="news")
+        drafted = get_videos_by_status("drafted", channel="twitch_clips")
         for video in drafted:
             print(video["story_title"])
     """

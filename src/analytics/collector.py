@@ -97,6 +97,10 @@ LATEST_METRICS_JOIN = """
     AND m.id = (
         SELECT latest.id FROM metrics latest
         WHERE latest.video_id = m.video_id AND latest.platform = m.platform
+        AND (latest.platform_post_id IS NULL OR EXISTS (
+            SELECT 1 FROM platform_posts p WHERE p.video_id=latest.video_id
+            AND p.platform=latest.platform AND p.post_id=latest.platform_post_id
+        ))
         ORDER BY latest.collected_at DESC, latest.id DESC LIMIT 1
     )
 """

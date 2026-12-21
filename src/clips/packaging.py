@@ -472,7 +472,7 @@ def apply_packaging(metadata, titles, review, streamer, settings, packaging, tra
     Returns:
         dict: The updated metadata (also recorded under "packaging").
     """
-    from src.clips.titles import guessed_pronouns, unsupported_names
+    from src.clips.titles import allowed_pronouns, guessed_pronouns, unsupported_names
 
     options = packaging["options"]
     updated = dict(metadata)
@@ -489,7 +489,8 @@ def apply_packaging(metadata, titles, review, streamer, settings, packaging, tra
     # The question becomes the post caption, so it gets the same pronoun rule as
     # a title: "did she deserve that one?" guessed a gender the clip never said
     # (draft 151). Without a transcript there is nothing to check against.
-    question_guesses = guessed_pronouns(question, transcript) if transcript else []
+    allowed = allowed_pronouns(getattr(streamer, "pronouns", "") or "")
+    question_guesses = guessed_pronouns(question, transcript, allowed) if transcript else []
     if transcript and not question_guesses:
         # Same for a name or number the clip never mentions ("her birthday", "Bali").
         known = [streamer.username, getattr(streamer, "display_name", "") or ""]

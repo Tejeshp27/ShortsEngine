@@ -99,7 +99,7 @@ def post_reel(video_path, caption, token, account_id):
             Reel MAY be public, so check Instagram before trying again.
 
     Example:
-        media_id = post_reel("output/videos/news/story.mp4", "Big news #news",
+        media_id = post_reel("output/videos/twitch_clips/clip.mp4", "Clutch finish #gaming",
                              token, "17841400000000000")
     """
     if not os.path.isfile(video_path):

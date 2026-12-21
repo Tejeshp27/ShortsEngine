@@ -4,7 +4,7 @@
 #
 # The video is ONLY the real clip: no animations, no stock footage,
 # no channel logo. On top of it we draw three things:
-#   1. the hook title, during the first few seconds
+#   1. the hook title, throughout the clip when hook_title.seconds is zero
 #   2. word-by-word captions from the Whisper transcript
 #      (the word being spoken is highlighted)
 #   3. a small streamer credit tag in the top-left corner for the
@@ -23,9 +23,7 @@
 #   are uncompressed, so no quality is lost before the final encode.
 #
 # Why draw text in Python instead of FFmpeg's subtitle/text filters:
-# the FFmpeg installed on this Mac was built without them, and the
-# animated news videos already draw their text with Pillow, so both
-# video types share one text style and one set of fonts.
+# Pillow handles text even on FFmpeg builds without subtitle filters.
 # =============================================================
 
 import json
@@ -1081,7 +1079,7 @@ def render_clip_video(clip_path, start, end, words, hook_title, credit_text,
         end (float): The chosen moment's end.
         words (list[dict]): The WHOLE clip's timed words (from Whisper),
                             already masked where profanity is bleeped.
-        hook_title (str): Shown during the first seconds.
+        hook_title (str): Shown for the configured duration or throughout the clip.
         credit_text (str): For example "twitch.tv/streamer".
         settings (ClipChannelSettings): Layout, caption, title, credit, audio settings.
         output_path (str): Where to save the MP4.

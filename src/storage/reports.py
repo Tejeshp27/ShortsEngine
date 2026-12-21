@@ -3,7 +3,7 @@
 #
 # Reads from the database and prints summary tables to the
 # terminal. Run via:
-#   python -m src.main --channel news --report
+#   python -m src.main --channel twitch_clips --report
 #   python -m src.main --report           (all channels)
 # =============================================================
 

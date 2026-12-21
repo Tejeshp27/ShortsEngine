@@ -317,6 +317,9 @@ def check_tokens(settings, now=None):
             FROM accounts ORDER BY channel, platform""").fetchall()
     finally:
         connection.close()
+    from src.dashboard.settings import clip_channel_keys
+    configured = clip_channel_keys()
+    rows = [row for row in rows if row["channel"] in configured]
     accounts = []
     worst = "ok"
     problems = []

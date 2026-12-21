@@ -6,7 +6,7 @@
 # start of every run. The two tables are:
 #
 #   videos  — one row per video: title, script path, video path,
-#              status (drafted / approved / posted / failed),
+#              status (drafted / approved / posted / rejected / failed),
 #              and the total AI cost for that video.
 #
 #   cost_events — one row per individual AI call, so you can see

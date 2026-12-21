@@ -97,7 +97,7 @@ def test_weekly_report_is_written_once_per_week(clip_portal, guide_files, tmp_pa
     from src.clips import improve
     _, _, video_id = clip_portal
     monkeypatch.setattr(improve, "REPORT_FOLDER", tmp_path / "reports")
-    execute("UPDATE videos SET status='failed' WHERE id=?", (video_id,))
+    execute("UPDATE videos SET status='rejected' WHERE id=?", (video_id,))
     reviews.record_decision(video_id, "rejected", ["boring"], "nothing happens")
     execute("UPDATE review_decisions SET decided_at='2026-11-24T10:00:00+00:00'")
     config = {"models": {"clip_judge": "claude-haiku-4-5"}, "autopilot": {"mode": "shadow"}}
