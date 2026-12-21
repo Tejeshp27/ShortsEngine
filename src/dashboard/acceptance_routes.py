@@ -11,29 +11,12 @@ from fastapi import APIRouter, Form, Request
 from fastapi.responses import RedirectResponse
 
 from src.clips import autopilot, reviews, weekly
-from src.dashboard.settings import channel_config, list_channels
+from src.dashboard.settings import channel_config, clip_channel_keys
 
 router = APIRouter()
 
 # Width in pixels of a 100% bar on the page.
 BAR_WIDTH = 200
-
-
-def clips_channels():
-    """
-    List the clips channels (the only ones reviewed for acceptance).
-
-    Returns:
-        list[str]: Channel keys, e.g. ["twitch_clips"].
-    """
-    keys = []
-    for item in list_channels():
-        try:
-            if channel_config(item["key"]).get("type") == "clips":
-                keys.append(item["key"])
-        except ValueError:
-            continue
-    return keys
 
 
 def default_since(channel):
@@ -82,7 +65,7 @@ def acceptance_context(channel, since):
     Returns:
         dict: Template values.
     """
-    channels = clips_channels()
+    channels = sorted(clip_channel_keys())
     decisions = []
     every = []
     for key in channels:
@@ -223,7 +206,7 @@ def autopilot_alerts():
         list[dict]: {"channel", "reason"} per channel put back into shadow mode.
     """
     alerts = []
-    for key in clips_channels():
+    for key in sorted(clip_channel_keys()):
         reason = autopilot.forced_shadow(key)
         if reason:
             alerts.append({"channel": key, "reason": reason})
@@ -240,7 +223,7 @@ def acceptance_page(request: Request, channel: str = "", since: str = None):
     """
     from src.dashboard.app import render_page
 
-    channels = clips_channels()
+    channels = sorted(clip_channel_keys())
     if not channel and len(channels) == 1:
         channel = channels[0]
     if since is None:

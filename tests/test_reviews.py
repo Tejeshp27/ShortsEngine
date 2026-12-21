@@ -88,7 +88,7 @@ def test_old_decisions_are_imported_once_with_unknown_reasons(clip_portal):
     _, root, video_id = clip_portal
     from src.storage.queries import save_video
     approved_id = save_video("twitch_clips", "Old good one", "u", str(root / "output/twitch_clips/clip.md"), 0)
-    execute("UPDATE videos SET status='failed', reviewer_notes='not funny' WHERE id=?", (video_id,))
+    execute("UPDATE videos SET status='rejected', reviewer_notes='not funny' WHERE id=?", (video_id,))
     execute("UPDATE videos SET status='approved', approved_at='2026-11-21T10:00:00' WHERE id=?", (approved_id,))
     execute("""INSERT INTO jobs (id, channel, kind, status, payload, video_id, created_at, updated_at, heartbeat_at,
         submission_id) VALUES ('j1', 'twitch_clips', 'clip_render', 'succeeded', '{}', ?, 'x', 'x', 'x', 's1')""",
@@ -118,7 +118,7 @@ def test_review_page_saves_reasons_and_refuses_a_reasonless_reject(clip_portal):
     assert client.post(f"/video/{video_id}/decide", data=form, follow_redirects=False).status_code == 303
     row = execute("SELECT * FROM review_decisions WHERE video_id=?", (video_id,))[0]
     assert row["decision"] == "rejected" and json.loads(row["reasons_json"]) == ["boring", "too_long"]
-    assert execute("SELECT status FROM videos WHERE id=?", (video_id,))[0]["status"] == "failed"
+    assert execute("SELECT status FROM videos WHERE id=?", (video_id,))[0]["status"] == "rejected"
 
 
 def test_metadata_and_recut_changes_are_recorded_as_edits(clip_portal):
@@ -164,7 +164,7 @@ def test_reasons_report_waits_for_real_reasons_then_lists_examples(clip_portal):
     """With only 'unknown' reasons the report says so; with ticked reasons it lists them with the stage and fix area."""
     from src.clips.improve import reasons_report
     _, _, video_id = clip_portal
-    execute("UPDATE videos SET status='failed' WHERE id=?", (video_id,))
+    execute("UPDATE videos SET status='rejected' WHERE id=?", (video_id,))
     reviews.import_old_decisions()
     text, covered = reasons_report("twitch_clips")
     assert covered == [] and "No reject reasons recorded yet" in text
@@ -256,8 +256,9 @@ def test_changing_only_the_text_records_only_a_text_edit(clip_portal, monkeypatc
     monkeypatch.setattr(worker, "update_job", Mock())
     worker.recut_clip(recut_job(video_id, channel_config(), "Jason gets cooked"))
     execute("UPDATE jobs SET status='succeeded'")
+    execute("UPDATE clips SET render_unfinished=0 WHERE video_id=?", (video_id,))
     client.post(f"/video/{video_id}/decide", follow_redirects=False, data={
-        "decision": "approved", "notes": "better opener", "form_token": token(client)})
+        "decision": "approved", "revision": checked_revision(clip_portal), "notes": "better opener", "form_token": token(client)})
     row = execute("SELECT * FROM review_decisions WHERE video_id=?", (video_id,))[0]
     edits = json.loads(row["edits_json"])
     assert row["decision"] == "approved_with_edits" and row["note"] == "better opener"
@@ -324,7 +325,7 @@ def test_a_decision_opens_the_next_waiting_clip(clip_portal):
     client, root, video_id = clip_portal
     older = add_drafted_clip(root, "older", "2020-01-01T00:00:00+00:00")
     response = client.post(f"/video/{video_id}/decide", follow_redirects=False, data={
-        "decision": "approved", "notes": "", "form_token": token(client)})
+        "decision": "approved", "revision": checked_revision(clip_portal), "notes": "", "form_token": token(client)})
     assert response.headers["location"] == f"/video/{older}?saved=approved"
     page = client.get(response.headers["location"]).text
     assert "Saved: you approved the last clip" in page and "Clip 1 of 1" in page
@@ -398,8 +399,19 @@ def test_review_capacity_recovers_after_approval(clip_portal):
     from tests.test_clips import channel_config
     _, _, video_id = clip_portal
     settings = load_clip_settings(channel_config())
-    assert settings.automation.max_waiting_drafts == 20
+    assert settings.automation.max_waiting_drafts == 40
     settings.automation.max_waiting_drafts = 1
     assert queue_full("twitch_clips", settings)
     execute("UPDATE videos SET status='approved' WHERE id=?", (video_id,))
     assert not queue_full("twitch_clips", settings)
+
+
+def checked_revision(clip_portal):
+    """Give the fixture a rendered file and return the revision shown to the reviewer."""
+    from src.dashboard.review_post import post_options
+    from src.storage.queries import get_video_by_id
+    from tests.test_review_clips import give_video_file
+
+    _, root, video_id = clip_portal
+    give_video_file(root, video_id)
+    return post_options(get_video_by_id(video_id))["revision"]

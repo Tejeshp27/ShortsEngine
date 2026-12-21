@@ -92,31 +92,6 @@ def test_model_benchmark_counts_a_moment_found_by_overlap():
     assert model_settings("claude-haiku-4-5") == ("claude-haiku-4-5", None)
 
 
-def test_layout_study_classifies_pieces():
-    """No edges = full frame; a picture between fill = one on fill; two filled pictures = stacked."""
-    from src.clips.layout_research import classify_from_pieces
-    assert classify_from_pieces([{"top": 0.0, "bottom": 1.0, "detail": 1.0, "dark": False}])[0] == "full_frame"
-    on_fill = [{"top": 0.0, "bottom": 0.34, "detail": 0.1, "dark": False},
-               {"top": 0.34, "bottom": 0.66, "detail": 1.0, "dark": False},
-               {"top": 0.66, "bottom": 1.0, "detail": 0.1, "dark": False}]
-    assert classify_from_pieces(on_fill)[0] == "one_on_fill"
-    stacked = [{"top": 0.0, "bottom": 0.45, "detail": 0.8, "dark": False},
-               {"top": 0.45, "bottom": 1.0, "detail": 1.0, "dark": False}]
-    assert classify_from_pieces(stacked)[0] == "split_filled"
-
-
-def test_within_channel_comparison_counts_wins():
-    """Inside each channel, the layout with the higher median relative views wins."""
-    from src.clips.layout_research import within_channel_layouts
-    rows = []
-    for value in (2.0, 2.2, 1.8):
-        rows.append({"channel": "a", "layout": "split_filled", "relative_views": value})
-    for value in (0.8, 1.0, 0.9):
-        rows.append({"channel": "a", "layout": "one_on_fill", "relative_views": value})
-    result = within_channel_layouts(rows)
-    assert result["split_filled vs one_on_fill"] == {"split_filled": 1, "one_on_fill": 0, "channels": 1}
-
-
 def test_benchmark_holds_back_every_third_recording():
     """The editor is tuned on the train split and judged on recordings it never saw (every third one)."""
     from src.clips.model_benchmark import in_split

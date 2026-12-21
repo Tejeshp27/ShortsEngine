@@ -370,8 +370,8 @@ def test_a_streamer_can_have_several_approved_layouts(tmp_path):
     directory = settings.framing.profiles_directory
     gta = {"left": 0.8, "top": 0.3, "right": 1.0, "bottom": 0.7}
     valorant = {"left": 0.0, "top": 0.0, "right": 0.28, "bottom": 0.27}
-    facecam.save_profile(directory, {"username": "jasontheween", "facecam": gta, "approved": True, "found_by": "head"})
-    facecam.add_approved_box(directory, "jasontheween", valorant)
+    facecam.save_profile(directory, {"username": "jasontheween", "facecam": gta, "approved": True,
+                                     "found_by": "head", "other_facecams": [valorant]})
     profile = facecam.load_profile(directory, "jasontheween")
     assert profile["other_facecams"] == [pytest.approx(valorant)]
     top_left = steady_samples_at(webcam_face(x=0.10, y=0.08))

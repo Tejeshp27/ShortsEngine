@@ -4,7 +4,7 @@
 ShortsEngine uses a private dashboard, encrypted publishing accounts and a human review queue.
 
 ```text
-Official Twitch clips ──┐
+Approved live footage ──┐
 Completed OBS/creator  ─┴─► fingerprint ► Whisper ► speech/audio/frame signals
 recordings (both sites)                        │
                    ranked, diverse moments ◄───┘
@@ -82,7 +82,6 @@ Commands:
 python -m src.clips --channel twitch_clips decisions         # chosen and skipped moments, with reasons
 python -m src.clips --channel twitch_clips feedback          # performance by length/layout/title style
 python -m src.clips --channel twitch_clips feedback --write  # save a suggested v2 profile (never auto-active)
-python -m src.clips.research --channel twitch_clips          # refresh the YouTube research data (free quota)
 ```
 
 Improvement loop: `feedback` normalises views by age (per day) and by the channel's
@@ -203,9 +202,7 @@ python -m src.clips --channel twitch_clips cycle
 
 `record` and `cycle` use the same persistent job worker as the dashboard. The CLI
 waits and prints the job result. `--dry-run` skips ingestion, external requests,
-model downloads, rendering and publishing. The older `find`, `make`, `run`, `upload`
-commands remain available; `make`/`run` use the older per-clip Claude picker and
-can incur the configured existing API costs. Use `cycle` for the new free default.
+model downloads, rendering and publishing. Live runs can use the configured AI budget. Listing discovery is off.
 
 For already-exported short Kick clips, `upload FILE --streamer NAME --i-own-this`
 still works. Full recordings should use `record`, which produces multiple moments.
@@ -528,12 +525,7 @@ of a prior upload.
 ## Official API requirements (checked November 17, 2026)
 
 **Twitch:** create a developer app and set `TWITCH_CLIENT_ID`/
-`TWITCH_CLIENT_SECRET`. Public clip/live metadata uses an app token. Run
-`python -m src.clips --channel twitch_clips connect NAME` for the creator's
-`channel:manage:clips` authorization. Download links require broadcaster/editor
-authorization; written repurposing permission alone does not grant API access.
-VOD metadata is not unrestricted VOD download access. This integration fetches
-existing clips; owner-provided recordings cover complete broadcasts.
+`TWITCH_CLIENT_SECRET`. Live checks and optional public listings use an app token. Import authorized footage separately.
 [Twitch clips API](https://dev.twitch.tv/docs/api/reference/clips/),
 [live-status API](https://dev.twitch.tv/docs/api/reference/streams/).
 
@@ -651,7 +643,7 @@ labels such as "[MUSIC PLAYING]" are always removed.
 - **Permission taken back.** `python -m src.clips.permissions --channel twitch_clips revoke
   NAME --note "how you were told"` marks the streamer revoked in the YAML: nothing new of
   theirs is fetched, rendered or posted. `restore NAME` undoes it. Update the permissions
-  table in CLAUDE.md in the same change.
+  table in docs/DECISIONS.md in the same change.
 - **Same moment twice.** A clip is not uploaded to a platform that already has the same
   moment (same recording and overlapping time, or mostly the same words). The clip page
   says which other video it matches.

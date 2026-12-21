@@ -641,6 +641,10 @@ def produce_clip(config, settings, clip, moment, words, video_path, notes_path):
 
     # 7. Record everything, whatever the result.
     needs_review = list(layout["needs_review"]) + list(layout_report["problems"])
+    from src.clips.facecam import load_profile
+    profile = load_profile(settings.framing.profiles_directory, clip["streamer"])
+    if profile and not profile["approved"]:
+        needs_review.append(f"The layout for {clip['streamer']} has not been approved.")
     # A safety hit never rejects the clip: it goes to the owner with the reason written on it.
     needs_review += safety_module.review_reasons(safety_record)
     report = dict(export_report)
@@ -655,7 +659,7 @@ def produce_clip(config, settings, clip, moment, words, video_path, notes_path):
         report["safety"] = safety_record["status"]
         save_part(clip["id"], "safety", safety_record)
     for reason in needs_review:
-        # A warning also stops automatic approval (automation.py approves only warning-free clips).
+        # Autopilot accepts only clips with no review warnings.
         report["warnings"].append("Needs review: " + reason)
     if voice_note:
         report["voice_check"] = voice_note

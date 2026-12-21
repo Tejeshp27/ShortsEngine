@@ -19,6 +19,12 @@ approved_at: "2026-11-27"      # the day the owner approved this layout
 detected_from: "tests/golden/sources/stable_busy_game_faces.mp4"   # the video the box was measured on
 detected_at: "2026-11-27"      # the day it was measured
 source_size: "1920x1080"      # the picture size it was measured on
+proposed_facecam:                    # a NEW box seen in a later clip (not used); check with layout-preview --redetect
+  x: 0.0633
+  y: 0.0551
+  width: 0.1630
+  height: 0.2732
+proposed_from: "cache/clips/recordings/c15ff86a110ae08223d144042a7bfac3657a636981b9351753ed31bbbebcf4fc.mp4"   # the clip it was seen in
 previous_facecam:                    # the box used before the last automatic re-detection
   x: 0.7272
   y: 0.5682

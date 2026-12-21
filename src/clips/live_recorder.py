@@ -90,14 +90,13 @@ def media_duration(path):
     Returns:
         float: A positive duration in seconds. An unreadable file raises ValueError.
     """
-    result = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                             "-of", "default=noprint_wrappers=1:nokey=1", str(path)],
-                            capture_output=True, text=True)
+    from src.video.probe import duration_seconds
+
     try:
-        seconds = float(result.stdout.strip())
-    except ValueError:
+        seconds = duration_seconds(path)
+    except (ValueError, subprocess.CalledProcessError):
         seconds = 0
-    if result.returncode or not math.isfinite(seconds) or seconds <= 0:
+    if not math.isfinite(seconds) or seconds <= 0:
         raise ValueError(f"Could not measure the length of {path.name}. Keeping the recording.")
     return seconds
 

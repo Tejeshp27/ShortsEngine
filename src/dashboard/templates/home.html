@@ -11,7 +11,7 @@
   {% for label, value, url in [
     ('Recording',sessions|length,'#live-sessions'),
     ('In review',waiting,'/videos'),
-    ('Rejected',counts.get('failed',0),'/videos?status=failed'),
+    ('Rejected',counts.get('rejected',0),'/videos?status=rejected'),
     ('Posted',counts.get('posted',0),'/videos?status=posted')] %}
     <a href="{{ url }}"><span>{{ label }} <span aria-hidden="true">↗</span></span><b>{{ value }}</b></a>
   {% endfor %}

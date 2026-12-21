@@ -19,3 +19,9 @@ approved_at: "2026-11-27"      # the day the owner approved this layout
 detected_from: "tests/golden/sources/kai_left_border_with_chat.mp4"   # the video the box was measured on
 detected_at: "2026-11-27"      # the day it was measured
 source_size: "1920x1080"      # the picture size it was measured on
+proposed_facecam:                    # a NEW box seen in a later clip (not used); check with layout-preview --redetect
+  x: 0.0000
+  y: 0.0871
+  width: 0.2618
+  height: 0.6148
+proposed_from: "cache/clips/recordings/ff00e7728907d7a3754ff02dc29a9a2bbcfce8f173035a50e712acf1e38fee0b.mp4"   # the clip it was seen in

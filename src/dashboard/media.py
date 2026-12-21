@@ -131,11 +131,8 @@ def video_duration(path):
         if cache.exists():
             return json.loads(cache.read_text())["duration"]
 
-        result = subprocess.run(
-            ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "json", str(path)],
-            capture_output=True, text=True, timeout=10, check=True,
-        )
-        duration = float(json.loads(result.stdout)["format"]["duration"])
+        from src.video.probe import duration_seconds
+        duration = duration_seconds(path, timeout=10)
         cache.write_text(json.dumps({"duration": duration}), encoding="utf-8")
         return duration
     except (OSError, subprocess.SubprocessError, ValueError, KeyError):

@@ -11,6 +11,7 @@ import shutil
 from pathlib import Path
 
 from src.clips import maker, metadata, quality, recordings, store
+from src.clips.capacity import reserve_draft
 from src.clips.finder import file_fingerprint
 from src.clips.moments import clean_hook_title
 from src.clips.settings import credit_for, find_approved_streamer, load_clip_settings
@@ -111,11 +112,14 @@ def cut_recording(channel, config, path, streamer, platform, start, end, title, 
             ).fetchone()["id"]
         finally:
             connection.close()
-    store.update_clip(clip_id, recording_id=recording_id, file_path=recording["file_path"],
-                      status="picked", start_seconds=start, end_seconds=end, hook_title=hook,
-                      pick_reason="Exact timestamps selected for human review; no AI quality score implied.")
-    metadata.create_metadata(store.get_clip(clip_id), words, config, settings)
-    return maker.make_clip_video(channel, config, settings, store.get_clip(clip_id), None)
+    with reserve_draft(channel, settings, clip_id) as clip:
+        if clip["status"] != "found":
+            raise ValueError("This selection is already in the render queue.")
+        store.update_clip(clip_id, recording_id=recording_id, file_path=recording["file_path"],
+                          status="picked", start_seconds=start, end_seconds=end, hook_title=hook,
+                          pick_reason="Exact timestamps selected for human review; no AI quality score implied.")
+        metadata.create_metadata(store.get_clip(clip_id), words, config, settings)
+        return maker.make_clip_video(channel, config, settings, store.get_clip(clip_id), None)
 
 
 def export_item(channel, config, settings, video_id, platforms):
@@ -137,6 +141,8 @@ def export_item(channel, config, settings, video_id, platforms):
     if video is None or clip is None or video["channel"] != channel:
         raise ValueError(f"Video {video_id} is not a rendered clip in {channel}.")
     find_approved_streamer(settings, clip["streamer"], channel, clip["platform"])
+    if clip["render_unfinished"]:
+        raise ValueError("This re-cut is unfinished. Render it again before exporting.")
     if video["status"] not in ("drafted", "approved") or clip["status"] != "rendered":
         raise ValueError(f"Video {video_id} is not a current reviewable export.")
     connection = get_connection()

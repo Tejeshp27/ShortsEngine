@@ -218,12 +218,8 @@ def hard_rule_failures(video_id, config):
         if not clip_value_added(clip):
             failures.append("no value_added recorded (it would be a plain re-upload)")
         # 4. The full quality gate passed, with nothing flagged for review.
-        quality = json.loads(clip.get("quality_json") or "{}")
-        flagged = []
-        for warning in quality.get("warnings") or []:
-            if str(warning).startswith("Needs review"):
-                flagged.append(warning)
-        if not quality.get("passed") or flagged:
+        from src.clips.eligibility import review_checks
+        if review_checks(clip)["state"] != "clean":
             failures.append("the quality gate did not pass cleanly (failed or 'needs review')")
         framing = (json.loads(clip.get("decision_json") or "{}").get("framing") or {})
         if framing.get("needs_review") or framing.get("check_passed") is False:

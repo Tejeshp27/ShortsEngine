@@ -161,8 +161,9 @@ def claim_delivery(video_id, platform):
             if not config.get("enabled", True):
                 return False
             find_approved_streamer(settings, clip["streamer"], clip["channel"], clip["platform"])
-            quality = json.loads(clip["quality_json"] or "{}")
-            if quality and not quality.get("passed"):
+            from src.dashboard.review_post import approval_current
+            reviewed = conn.execute("SELECT * FROM videos WHERE id=?", (video_id,)).fetchone()
+            if not approval_current(dict(reviewed), dict(clip)):
                 return False
             from src.clips.decisions import clip_value_added
             if not clip_value_added(dict(clip)):
@@ -269,8 +270,9 @@ def delivery_block_reason(video_id, platform):
             config = channel_config(clip["channel"])
             if not config.get("enabled", True):
                 return "the clips channel is disabled in its YAML"
-            quality = json.loads(clip["quality_json"] or "{}")
-            if quality and not quality.get("passed"):
+            from src.dashboard.review_post import approval_current
+            reviewed = conn.execute("SELECT * FROM videos WHERE id=?", (video_id,)).fetchone()
+            if not approval_current(dict(reviewed), dict(clip)):
                 return "the clip failed its quality check"
             from src.clips.decisions import clip_value_added
             if not clip_value_added(dict(clip)):
@@ -339,22 +341,39 @@ def release_delivery(video_id, platform):
         conn.close()
 
 
-def record_public_post(video_id, platform, post_id):
-    """Save a confirmed public post ID so the daily collector finds its views.
+def confirm_post(conn, video_id, platform, post_id, confirmed_at):
+    """Link a verified post inside the caller's transaction and reconcile mistaken caption matches."""
+    import logging
+    from src.storage.control_schema import table_exists
 
-    Used for Instagram Reels and public YouTube uploads. (TikTok's inbox
-    upload ID and a private YouTube upload are not public posts.)
-    """
-    conn = get_connection()
-    try:
-        conn.execute(
-            "INSERT OR IGNORE INTO platform_posts (video_id, platform, post_id, confirmed_at) "
-            "VALUES (?, ?, ?, ?)",
-            (video_id, platform, post_id, datetime.now(timezone.utc).isoformat()),
-        )
-        conn.commit()
-    finally:
-        conn.close()
+    rows = conn.execute("""SELECT * FROM platform_posts WHERE platform=?
+                            AND (video_id=? OR post_id=?)""", (platform, video_id, post_id)).fetchall()
+    for row in rows:
+        if row["video_id"] == video_id and row["post_id"] == post_id:
+            continue
+        if row["video_id"] != video_id and not row["guessed"]:
+            raise ValueError("This confirmed post already belongs to another video. Check both links.")
+        logging.warning("Correcting %s post attribution for video %s (previous link on video %s)",
+                        platform, video_id, row["video_id"])
+        conn.execute("DELETE FROM platform_posts WHERE platform=? AND video_id=?", (platform, row["video_id"]))
+    conn.execute("""INSERT INTO platform_posts (video_id, platform, post_id, confirmed_at)
+                    VALUES (?, ?, ?, ?) ON CONFLICT(video_id,platform) DO UPDATE SET guessed=0""",
+                 (video_id, platform, post_id, confirmed_at))
+    if table_exists(conn, "metrics"):
+        # Keep the measurements. Park displaced IDs until their real video is known.
+        conn.execute("""UPDATE metrics SET video_id=NULL WHERE platform=? AND video_id=?
+                        AND platform_post_id IS NOT ?""", (platform, video_id, post_id))
+        conn.execute("UPDATE metrics SET video_id=? WHERE platform=? AND platform_post_id=?",
+                     (video_id, platform, post_id))
+
+
+def record_public_post(video_id, platform, post_id):
+    """Save a confirmed public ID and move any metrics collected against a guessed link."""
+    from contextlib import closing
+
+    with closing(get_connection()) as conn, conn:
+        conn.execute("BEGIN IMMEDIATE")
+        confirm_post(conn, video_id, platform, post_id, datetime.now(timezone.utc).isoformat())
 
 
 def channel_platforms(config):

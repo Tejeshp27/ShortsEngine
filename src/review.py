@@ -14,11 +14,10 @@
 # =============================================================
 
 
-from src.storage.queries import (
-    approve_video,
-    get_videos_by_status,
-    reject_video,
-)
+from src.clips.eligibility import review_checks
+from src.clips.store import get_clip_for_video
+from src.dashboard.review_post import post_options
+from src.storage.queries import get_videos_by_status, review_video
 
 
 def _print_divider():
@@ -68,7 +67,7 @@ def _prompt_decision(video_id):
         return "approve", notes
 
     if choice in ("r", "reject"):
-        notes = input("Reason for rejection (optional): ").strip()
+        notes = input("Reason for rejection: ").strip()
         return "reject", notes
 
     if choice in ("q", "quit"):
@@ -104,21 +103,28 @@ def run_review_queue(channel_key):
 
     for video in drafted:
         _print_video_summary(video)
+        clip = get_clip_for_video(video["id"])
+        options = post_options(video, clip) if clip else None
+        if clip:
+            print("Video:", video["video_path"])
+            for warning in review_checks(clip)["warnings"]:
+                print("Check:", warning)
+        revision = options["revision"] if options else ""
         action, notes = _prompt_decision(video["id"])
 
         if action == "approve":
-            if approve_video(video["id"], notes=notes):
+            if review_video(video["id"], "approved", notes, revision=revision):
                 print(f"  ✓ Approved (ID {video['id']})")
                 approved_count += 1
             else:
-                print(f"  ! Not changed (ID {video['id']}): a job is still working on it, or it was posted.")
+                print(f"  ! Not changed (ID {video['id']}): check for changes, failed checks or an active job.")
 
         elif action == "reject":
-            if reject_video(video["id"], notes=notes):
+            if review_video(video["id"], "rejected", notes, reasons=["other"]):
                 print(f"  ✗ Rejected (ID {video['id']})")
                 rejected_count += 1
             else:
-                print(f"  ! Not changed (ID {video['id']}): a job is still working on it, or it was posted.")
+                print(f"  ! Not changed (ID {video['id']}): check for changes, failed checks or an active job.")
 
         elif action == "quit":
             print("Exiting review queue.")

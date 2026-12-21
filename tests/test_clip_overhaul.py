@@ -505,16 +505,8 @@ def test_qa_records_failed_layout_checks_without_rejecting(monkeypatch):
 
 
 # ---------------------------------------------------------------------------
-# Research helpers and sound labels
+# Sound labels
 # ---------------------------------------------------------------------------
-
-def test_research_helpers_measure_titles_and_durations():
-    """YouTube durations and title style are measured simply."""
-    from src.clips import research
-    assert research.parse_duration("PT1M5S") == 65 and research.parse_duration("bad") == 0
-    features = research.title_features("Jason got BANNED 😭")
-    assert features["emoji"] == 1 and features["words"] == 4 and not features["all_lowercase"]
-
 
 def test_sound_labels_are_grouped_and_summarised():
     """Model labels map to laughter/speech groups; windows report peaks and marks."""
@@ -890,7 +882,8 @@ def test_tiktok_caption_matches_the_right_clip():
     assert tiktok_posts.match_score(hashtags_only, roast) == 0.0
 
 
-def test_link_tiktok_posts_saves_clear_matches_only(tmp_path, monkeypatch):
+@pytest.mark.parametrize("correct_first", [True, False])
+def test_link_tiktok_posts_saves_clear_matches_only(tmp_path, monkeypatch, correct_first):
     """Clear matches are saved once; ambiguous or unmatched posts are skipped."""
     from datetime import datetime, timezone
     from src.clips import tiktok_posts
@@ -916,6 +909,21 @@ def test_link_tiktok_posts_saves_clear_matches_only(tmp_path, monkeypatch):
     links = tiktok_posts.link_tiktok_posts("demo", "token")
     assert [(video, post) for video, post, score in links] == [(first, "900")]
     assert tiktok_posts.link_tiktok_posts("demo", "token") == []   # already linked
+
+    from src.analytics.collector import get_metrics_summary, save_metrics
+    from src.publishing.scheduler import record_public_post
+    save_metrics(first, "tiktok", views=314, platform_post_id="900")
+    if correct_first:
+        record_public_post(first, "tiktok", "901")
+        record_public_post(second, "tiktok", "900")
+    else:
+        record_public_post(second, "tiktok", "900")
+        record_public_post(first, "tiktok", "901")
+    with pytest.raises(ValueError, match="already belongs"):
+        record_public_post(first, "tiktok", "900")
+    assert tiktok_posts.link_tiktok_posts("demo", "token") == []
+    totals = {row["id"]: row["total_views"] for row in get_metrics_summary("demo")}
+    assert totals[second] == 314 and not totals[first]
 
 
 def test_keep_awake_follows_the_process(monkeypatch):

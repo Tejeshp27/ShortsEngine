@@ -59,6 +59,10 @@ def create_clip_automation_tables(connection):
         "recording_id": "INTEGER REFERENCES recordings(id)",
         "highlight_score": "REAL",
         "signals_json": "TEXT NOT NULL DEFAULT '{}'",
+        "review_version": "INTEGER NOT NULL DEFAULT 1",
+        "render_unfinished": "INTEGER NOT NULL DEFAULT 0",
+        "maker_pid": "INTEGER",
+        "maker_started": "TEXT",
         "quality_json": "TEXT NOT NULL DEFAULT '{}'",
         "metadata_json": "TEXT NOT NULL DEFAULT '{}'",
         "render_attempts": "INTEGER NOT NULL DEFAULT 0",
@@ -81,6 +85,50 @@ def create_clip_automation_tables(connection):
     for name, definition in fields.items():
         if name not in existing:
             connection.execute(f"ALTER TABLE clips ADD COLUMN {name} {definition}")
+    # Upgrade the earlier trigger for installations with archived non-clip videos.
+    trigger = connection.execute("SELECT sql FROM sqlite_master WHERE type='trigger' AND name='video_review_changed'").fetchone()
+    if trigger and "WHEN EXISTS" not in trigger[0]:
+        connection.execute("DROP TRIGGER IF EXISTS video_review_changed")
+    connection.executescript("""
+        CREATE INDEX IF NOT EXISTS clips_video_id ON clips(video_id);
+        CREATE INDEX IF NOT EXISTS clips_recording_id ON clips(recording_id);
+
+        -- Bump the version even if an edit is later reversed. An old tab stays stale.
+        CREATE TRIGGER IF NOT EXISTS clip_review_changed AFTER UPDATE OF
+            quality_json, decision_json, metadata_json, hook_title, credit_text, clipper,
+            platform, streamer, start_seconds, end_seconds, render_unfinished ON clips
+        WHEN NEW.video_id IS NOT NULL
+        BEGIN
+            UPDATE clips SET review_version=review_version+1 WHERE id=NEW.id;
+            UPDATE videos SET status='drafted', approved_at=NULL, approved_revision=''
+                WHERE id=NEW.video_id AND status='approved'
+                AND NOT EXISTS (SELECT 1 FROM publishing_deliveries WHERE video_id=NEW.video_id);
+        END;
+        CREATE TRIGGER IF NOT EXISTS video_review_changed AFTER UPDATE OF story_title, video_path ON videos
+        WHEN EXISTS (SELECT 1 FROM clips WHERE video_id=NEW.id)
+        BEGIN
+            UPDATE clips SET review_version=review_version+1 WHERE video_id=NEW.id;
+            UPDATE videos SET status='drafted', approved_at=NULL, approved_revision=''
+                WHERE id=NEW.id AND status='approved'
+                AND NOT EXISTS (SELECT 1 FROM publishing_deliveries WHERE video_id=NEW.id);
+        END;
+
+        -- Either the discovery or the timestamp/automatic cut can be linked first.
+        CREATE TRIGGER IF NOT EXISTS inherit_clipper AFTER UPDATE OF recording_id, clipper ON clips
+        WHEN NEW.recording_id IS NOT NULL AND NEW.external_id IS NULL AND NEW.clipper=''
+        BEGIN
+            UPDATE clips SET clipper=(SELECT clipper FROM clips WHERE recording_id=NEW.recording_id
+                AND external_id IS NOT NULL AND clipper<>'' LIMIT 1)
+            WHERE id=NEW.id AND EXISTS (SELECT 1 FROM clips WHERE recording_id=NEW.recording_id
+                AND external_id IS NOT NULL AND clipper<>'');
+        END;
+        CREATE TRIGGER IF NOT EXISTS share_clipper AFTER UPDATE OF recording_id, clipper ON clips
+        WHEN NEW.recording_id IS NOT NULL AND NEW.external_id IS NOT NULL AND NEW.clipper<>''
+        BEGIN
+            UPDATE clips SET clipper=NEW.clipper WHERE recording_id=NEW.recording_id
+                AND external_id IS NULL AND clipper<>NEW.clipper;
+        END;
+    """)
     # Preserve the identity of discoveries saved by the earlier clip finder.
     connection.execute("UPDATE clips SET external_id=source_clip_id WHERE source='twitch' AND external_id IS NULL")
     connection.execute("""UPDATE clips SET status='discovered'

@@ -20,7 +20,7 @@ from src.clips.automation import set_enabled
 from src.clips.permissions import channel_lock, replace_channel
 from src.clips.settings import find_approved_streamer, load_clip_settings
 from src.dashboard.app import render_page, require_form_token
-from src.dashboard.routes import queue, redirect
+from src.dashboard.routes import new_submission_id, queue, redirect
 from src.dashboard.settings import channel_config, list_channels
 from src.storage.database import get_connection
 
@@ -45,7 +45,7 @@ def raw_sources_page(request: Request, channel: str, page: int = Query(1, ge=1, 
     config = clip_config(channel)
     return render_page(request, "clip_sources.html", {
         "channel":channel, "config":config, "settings":load_clip_settings(config),
-        **source_library(channel, config, page, streamer), "submission_id":secrets.token_urlsafe(24),
+        **source_library(channel, config, page, streamer), "submission_id":new_submission_id(),
     })
 
 
@@ -275,13 +275,13 @@ def clips_index(request: Request):
     """
     channels = []
     for channel in list_channels():
-        if not channel["error"] and channel_config(channel["key"]).get("type") == "clips":
+        if not channel["error"]:
             channels.append(channel)
     return render_page(request, "clips_index.html", {"channels": channels})
 
 
 @router.get("/clips/{channel}")
-def clips_page(request: Request, channel: str):
+def clips_page(request: Request, channel: str, page: int = Query(1, ge=1, le=1000000)):
     """
     Show streamer status, scored clips, recordings and controls for a channel; return rendered HTML.
 
@@ -296,7 +296,8 @@ def clips_page(request: Request, channel: str):
     connection = get_connection()
     try:
         clips = []
-        for row in connection.execute("SELECT * FROM clips WHERE channel=? ORDER BY id DESC LIMIT 100", (channel,)):
+        for row in connection.execute("SELECT * FROM clips WHERE channel=? ORDER BY id DESC LIMIT 51 OFFSET ?",
+                                      (channel, (page - 1) * 50)):
             item = dict(row)
             item["signals"] = json.loads(item["signals_json"] or "{}")
             clips.append(item)
@@ -313,8 +314,9 @@ def clips_page(request: Request, channel: str):
     return render_page(request, "clips.html", {
         "draft_count": draft_count(channel),
         "channel": channel, "config": config, "settings": load_clip_settings(config),
-        "clips": clips, "recordings": recordings, "statuses": statuses, "automation": state,
-        "submission_id": secrets.token_urlsafe(24),
+        "clips": clips[:50], "page": page, "has_next": len(clips) > 50,
+        "recordings": recordings, "statuses": statuses, "automation": state,
+        "submission_id": new_submission_id(),
     })
 
 

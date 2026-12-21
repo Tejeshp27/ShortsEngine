@@ -149,7 +149,7 @@ def test_totals_use_latest_metrics_and_confirmed_posts(portal):
     totals = data.overview()["totals"]
     assert totals["views"] == 37
     assert totals["posted"] == 0
-    execute("INSERT INTO platform_posts VALUES (?, 'tiktok', '123456', ?)", (video_id, utc_now()))
+    execute("INSERT INTO platform_posts (video_id,platform,post_id,confirmed_at) VALUES (?, 'tiktok', '123456', ?)", (video_id, utc_now()))
     assert data.overview()["totals"]["posted"] == 1
 
 
@@ -286,7 +286,7 @@ def test_collection_once_a_day_and_real_post_ids_only(portal, monkeypatch):
     monkeypatch.setattr(collector, "fetch_post_metrics", fetch)
     collector.sync_channel("variety")
     fetch.assert_not_called()
-    execute("INSERT INTO platform_posts VALUES (?, 'tiktok', '12345', ?)", (video_id, utc_now()))
+    execute("INSERT INTO platform_posts (video_id,platform,post_id,confirmed_at) VALUES (?, 'tiktok', '12345', ?)", (video_id, utc_now()))
     collector.sync_channel("variety")
     collector.sync_channel("variety")
     fetch.assert_called_once_with("tiktok", "12345", "private-platform-token-123")
@@ -395,7 +395,7 @@ def test_previously_published_video_cannot_be_rerendered(portal):
     """A confirmed public post cannot have its local video replaced in a job."""
     _, root = portal
     video_id = draft(root)
-    execute("INSERT INTO platform_posts VALUES (?, 'tiktok', '123', ?)", (video_id, utc_now()))
+    execute("INSERT INTO platform_posts (video_id,platform,post_id,confirmed_at) VALUES (?, 'tiktok', '123', ?)", (video_id, utc_now()))
     with pytest.raises(ValueError, match="publishing history"):
         jobs.enqueue_job("variety", "clip_render", {"video_id": video_id}, False, "published")
     assert execute("SELECT * FROM jobs") == []
@@ -545,7 +545,7 @@ def test_rejected_video_can_be_approved_again(portal):
     _, root = portal
     video_id = draft(root)
     assert reject_video(video_id) is True
-    assert get_video_by_id(video_id)["status"] == "failed"
+    assert get_video_by_id(video_id)["status"] == "rejected"
     assert approve_video(video_id) is True
     assert get_video_by_id(video_id)["status"] == "approved"
 

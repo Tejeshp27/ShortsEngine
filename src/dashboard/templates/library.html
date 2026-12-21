@@ -6,7 +6,7 @@
 <h1>Video library</h1>
 <p>{{ total }} item{{ '' if total == 1 else 's' }} · Clips and files awaiting a record.</p>
 </div>
-<a class="btn btn-primary" href="/review">Fast review</a>
+<a class="btn btn-primary" href="/review">Review clips</a>
 </div>
 <form class="filter-form" method="get">
 <div class="form-group search">
@@ -21,7 +21,7 @@
 <div class="form-group">
 <label for="status">Status</label>
 <select id="status" name="status">
-<option value="">All statuses</option>{% for state in ['drafted','approved','posted','failed','untracked'] %}<option value="{{ state }}" {% if status == state %}selected{% endif %}>{{ 'Not in database' if state == 'untracked' else state|capitalize }}</option>{% endfor %}</select>
+<option value="">All statuses</option>{% for state in ['drafted','approved','posted','rejected','failed','untracked'] %}<option value="{{ state }}" {% if status == state %}selected{% endif %}>{{ 'Not in database' if state == 'untracked' else state|capitalize }}</option>{% endfor %}</select>
 </div>
 <button class="btn">Filter</button>
 </form>

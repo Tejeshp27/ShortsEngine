@@ -451,7 +451,7 @@ def test_posted_videos_lose_their_files_after_the_wait(space, monkeypatch):
     video_ids = {}
     for name, status, platforms in [("posted", "posted", ["youtube", "tiktok"]),
                                     ("half", "posted", ["youtube"]), ("draft", "drafted", []),
-                                    ("rejected", "failed", [])]:
+                                    ("rejected", "rejected", [])]:
         path = video_folder / f"{name}.mp4"
         path.write_bytes(b"video")
         (video_folder / f"{name}.transcript.json").write_text('{"words": []}')
@@ -471,7 +471,7 @@ def test_posted_videos_lose_their_files_after_the_wait(space, monkeypatch):
         update_clip(clip_id, recording_id=recording_id, video_id=video_id, status="rendered")
         video_ids[name] = (video_id, path)
     released = retention.release_published_videos("clips", config)
-    # Regression: "Reject" stores status "failed"; those files were never cleaned up.
+    # Owner rejections are eligible for cleanup, technical failures are not.
     assert sorted(released) == sorted([video_ids["posted"][0], video_ids["rejected"][0]])
     assert not video_ids["posted"][1].exists() and not video_ids["rejected"][1].exists()
     # The small review files stay for the autopilot judge (Phase 10); the sheet is shrunk.

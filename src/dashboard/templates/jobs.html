@@ -1,12 +1,12 @@
 {# Durable job activity, including failures and interrupted workers. #}
-{% extends 'base.html' %}{% block title %}Activity{% endblock %}{% block content %}
+{% extends 'base.html' %}{% import 'components.html' as ui %}{% block title %}Activity{% endblock %}{% block content %}
 <div class="page-heading">
 <div>
 <div class="eyebrow">Background work</div>
 <h1>Activity</h1>
-<p>Progress and outcomes stay here after you close the browser.</p>
+<p>Failed and interrupted jobs appear first.</p>
 </div>
-<a class="btn btn-primary" href="/review">Fast review</a>
+<a class="btn btn-primary" href="/review">Review clips</a>
 </div>
 <div class="table-wrap">
 <table>
@@ -34,4 +34,5 @@
 </tr>{% endfor %}</tbody>
 </table>
 </div>
+{{ ui.pages(request, page, has_next) }}
 {% endblock %}

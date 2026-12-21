@@ -255,7 +255,9 @@ def analyze_recording(recording_id, config, llm=None):
     streamer = find_approved_streamer(settings, recording["streamer"], recording["channel"], recording["platform"])
     if recording["status"] == "complete":
         return []
-    words = recording_words(recording, settings)
+    from src.clips.names import fix_word_names, people_list
+    # Misheard names ("Lacey", "Agers") are fixed before anyone reads the words (src/clips/names.py).
+    words = fix_word_names(recording_words(recording, settings), people_list(settings))
     media_path = Path(recording["file_path"]).with_suffix(".signals.json")
     if media_path.is_file():
         media = json.loads(media_path.read_text())
@@ -395,11 +397,17 @@ def rank_moments(recording, words, media, engagement, config, settings, streamer
     pictures = picture_labels(tracks, len(shortlist), streamer_layout(settings, streamer),
                               settings.framing.full_camera_face_height, webcam_boxes(settings, streamer))
     reviews = []
+    from src.clips.names import fix_review_names, people_list, people_note, streamers_named
+    people = people_list(settings)
     if settings.ranking.use_editor_model and llm is not None:
         from src.clips.taste import taste_block
+        # Who is who, and which other approved streamers are named here (a group stream).
+        spoken_text = " ".join(word["word"] for word in words)
+        people_text = people_note(people, name, streamers_named(spoken_text, people, name))
         reviews = review_candidates(shortlist, words, sounds, engagement, duration, name, config, settings, llm,
                                     taste_block(recording["channel"], recording["streamer"]), volume=media.get("volume_db", []),
-                                    faces=faces, pictures=pictures)
+                                    faces=faces, pictures=pictures, pronouns=streamer.pronouns,
+                                    people_text=people_text)
     result = decide_candidates(shortlist, reviews, words, duration, settings, profile)
     recent = recent_titles(recording["channel"])
     hashtags = config.get("publishing", {}).get("hashtags", [])
@@ -415,14 +423,16 @@ def rank_moments(recording, words, media, engagement, config, settings, streamer
                 spoken.append(word["word"])
         transcript = " ".join(spoken)
         candidate["transcript"] = transcript
-        review = candidate.get("review") or {}
+        # The model can still write a name it saw before the list fixed it; fix its texts too.
+        review = fix_review_names(candidate.get("review") or {}, people)
         others = []
         for part in str(review.get("who", "")).replace(" and ", ",").split(","):
             if part.strip():
                 others.append(part.strip())
         from src.clips.editor import current_topic_names
         titles = choose_titles(review, transcript, name, streamer.username, streamer.platform, others,
-                               recent, settings.titles, hashtags, topic_names=current_topic_names(config))
+                               recent, settings.titles, hashtags, topic_names=current_topic_names(config),
+                               pronouns=streamer.pronouns)
         recent.append(titles["youtube_title"])
         from src.clips.metadata import mask_post_text
         youtube_title = mask_post_text(titles["youtube_title"])

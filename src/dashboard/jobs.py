@@ -82,12 +82,14 @@ def job_record(job_id):
         connection.close()
 
 
-def recent_jobs(limit=20):
+def recent_jobs(limit=20, offset=0, failures_first=False):
     """
     List the newest jobs for the jobs page (without their private options).
 
     Args:
         limit (int): The most jobs to return.
+        offset (int): Number of earlier rows to skip.
+        failures_first (bool): Put failed and interrupted jobs above routine activity.
 
     Returns:
         list[dict]: Each with id, channel, kind, status, stage, progress,
@@ -99,9 +101,9 @@ def recent_jobs(limit=20):
         for row in connection.execute("""
             SELECT id, channel, kind, status, stage, progress, dry_run, created_at
             FROM jobs
-            ORDER BY created_at DESC, rowid DESC
-            LIMIT ?
-        """, (limit,)):
+            ORDER BY (? AND status IN ('failed', 'interrupted')) DESC, created_at DESC, rowid DESC
+            LIMIT ? OFFSET ?
+        """, (failures_first, limit, offset)):
             rows.append(dict(row))
         return rows
     finally:

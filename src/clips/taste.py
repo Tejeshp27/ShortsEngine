@@ -60,7 +60,7 @@ def review_verdicts(channel, limit=8):
         rows = connection.execute("""
             SELECT v.id, v.status, v.story_title, v.reviewer_notes, c.decision_json, c.start_seconds, c.end_seconds
             FROM videos v JOIN clips c ON c.video_id = v.id
-            WHERE v.channel = ? AND v.status IN ('approved', 'posted', 'failed')
+            WHERE v.channel = ? AND v.status IN ('approved', 'posted', 'rejected')
             ORDER BY v.id DESC LIMIT 200
         """, (channel,)).fetchall()
     finally:
@@ -98,7 +98,7 @@ def review_verdicts(channel, limit=8):
                 line += " — liked only after the owner changed: " + ("; ".join(changes)[:400] or "something")
         if row["reviewer_notes"]:
             line += " — owner's note: " + row["reviewer_notes"][:200]
-        if row["status"] == "failed":
+        if row["status"] == "rejected":
             if len(disliked) < limit:
                 disliked.append("DISLIKED: " + line)
         elif len(liked) < limit:

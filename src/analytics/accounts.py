@@ -204,6 +204,7 @@ def posts_missing_today(account):
               AND NOT EXISTS (
                   SELECT 1 FROM metrics m
                   WHERE m.video_id = p.video_id AND m.platform = p.platform
+                    AND m.platform_post_id = p.post_id
                     AND substr(m.collected_at, 1, 10) = ?
               )
         """, (account["channel"], account["platform"], today)).fetchall()

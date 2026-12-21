@@ -290,10 +290,6 @@ small,.meta {
   min-width:0;
 }
 
-.panel+.panel.stack {
-  margin-top:20px;
-}
-
 .channel-grid {
   display:grid;
   grid-template-columns:repeat(auto-fit,minmax(290px,1fr));
@@ -809,18 +805,6 @@ details[open]>summary {
   margin-top:32px;
 }
 
-.visually-hidden {
-  position:absolute;
-  width:1px;
-  height:1px;
-  padding:0;
-  margin:-1px;
-  overflow:hidden;
-  clip:rect(0,0,0,0);
-  white-space:nowrap;
-  border:0;
-}
-
 @media(min-width:1600px) {
   .container {
     padding-top:48px;
@@ -1171,7 +1155,6 @@ tbody tr:hover { background:#f6fbfa }
 .filters a[aria-current=page] { color:white; background:#102729 }
 .login-container { min-height:100vh; background:radial-gradient(ellipse at top right,#225453,#102729 65%); padding:24px }
 .login-box { border-top:5px solid #b6ff74; padding:32px; max-width:100% }
-.fr-top { box-shadow:0 3px 15px #1027290d }
 @media(max-width:1150px) {
   .sidebar { padding:18px 10px }
   .brand { font-size:15px }

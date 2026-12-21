@@ -179,7 +179,8 @@ def link_tiktok_posts(channel, token, minimum_score=0.6):
         best = scored[0][1]
         connection = get_connection()
         try:
-            cursor = connection.execute("INSERT OR IGNORE INTO platform_posts VALUES (?, 'tiktok', ?, ?)",
+            cursor = connection.execute("INSERT OR IGNORE INTO platform_posts "
+                                        "(video_id,platform,post_id,confirmed_at,guessed) VALUES (?, 'tiktok', ?, ?, 1)",
                                         (best["video_id"], post["id"], post["created"].isoformat()))
             connection.commit()
         finally:

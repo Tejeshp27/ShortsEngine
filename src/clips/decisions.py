@@ -172,3 +172,43 @@ def clip_value_added(clip):
     if (record.get("captions") or {}).get("captioned_words"):
         added.append("word-by-word captions")
     return added
+
+
+def shown_clip_bounds(clip, edit):
+    """
+    Work out where the finished video starts and ends, in seconds of the saved footage.
+
+    The clip row keeps the chosen moment, which includes trim room on both sides; the
+    render then trims quiet off both ends. The re-cut form shows the finished video's
+    own start and end. As in player_time_offset(), the decision log may count from the
+    whole recording, so only the amounts trimmed off each end are taken from it.
+
+    Args:
+        clip (dict): The clips row.
+        edit (dict): The "edit" part of the clip's decision log.
+
+    Returns:
+        tuple[float, float]: (start, end) rounded to hundredths of a second. The chosen
+        moment itself when the log has no trim record or describes an older moment.
+
+    Example:
+        Chosen moment 33.67–68.41 s, render trimmed 5.0 s off each end → (38.67, 63.41).
+    """
+    start = float(clip.get("start_seconds") or 0)
+    end = clip.get("end_seconds")
+    if end is None:
+        end = clip.get("duration_seconds") or 0
+    end = float(end)
+    for key in ("chosen_start", "chosen_end", "final_start", "final_end"):
+        if edit.get(key) is None:
+            return round(start, 2), round(end, 2)
+    # A log written for another moment (a re-cut saved but not yet rendered) has a
+    # different length; its trim amounts would land in the wrong place.
+    logged_length = edit["chosen_end"] - edit["chosen_start"]
+    if abs(logged_length - (end - start)) > 0.05:
+        return round(start, 2), round(end, 2)
+    shown_start = start + max(0.0, edit["final_start"] - edit["chosen_start"])
+    shown_end = end - max(0.0, edit["chosen_end"] - edit["final_end"])
+    if shown_end <= shown_start:
+        return round(start, 2), round(end, 2)
+    return round(shown_start, 2), round(shown_end, 2)

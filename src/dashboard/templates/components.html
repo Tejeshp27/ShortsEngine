@@ -114,3 +114,13 @@
 </table>
 </div>
 {% endmacro %}
+
+{% macro pages(request, page, has_next, anchor='') %}
+{% if page > 1 or has_next %}
+<nav class="actions" aria-label="Pages">
+  {% if page > 1 %}<a class="btn" href="?{{ request.url.include_query_params(page=page-1).query }}{{ anchor }}">Previous page</a>{% endif %}
+  <span class="meta">Page {{ page }}</span>
+  {% if has_next %}<a class="btn" href="?{{ request.url.include_query_params(page=page+1).query }}{{ anchor }}">Next page</a>{% endif %}
+</nav>
+{% endif %}
+{% endmacro %}

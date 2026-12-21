@@ -24,10 +24,9 @@ import subprocess
 from datetime import datetime, timezone
 
 from src.clips.moments import clean_hook_title, pick_moment
-from src.clips.settings import StreamerNotApproved, find_approved_streamer, load_clip_settings
-from src.clips.store import clips_with_status, get_clip, get_clip_for_video, update_clip
-from src.clips.transcribe import TranscriptionError, transcribe_clip
-from src.generation.llm import CallLimitReached, LLMError
+from src.clips.settings import find_approved_streamer, load_clip_settings
+from src.clips.store import get_clip, get_clip_for_video, update_clip
+from src.clips.transcribe import transcribe_clip
 from src.storage.database import get_connection
 from src.storage.finance import CostTracker
 from src.storage.queries import get_video_by_id, set_video_path
@@ -255,7 +254,23 @@ def recheck_permission(clip, settings):
 
 def words_for(clip, settings):
     """
-    Get the clip's timed words (Whisper runs only the first time).
+    Get the clip's timed words (Whisper runs only the first time), with misheard names fixed.
+
+    Args:
+        clip (dict): The clip row.
+        settings (ClipChannelSettings): The transcription settings and the people list.
+
+    Returns:
+        list[dict]: The timed words; "Lacey" is already "Lacy" (src/clips/names.py), so the
+        captions, the safety checks and the titles all see the right spelling.
+    """
+    from src.clips.names import fix_word_names, people_list
+    return fix_word_names(raw_words_for(clip, settings), people_list(settings))
+
+
+def raw_words_for(clip, settings):
+    """
+    Get the clip's timed words exactly as speech recognition wrote them.
 
     Args:
         clip (dict): The clip row.
@@ -522,10 +537,15 @@ def make_clip_video(channel_key, config, settings, clip, llm, dry_run=False):
     Returns:
         int or None: The new video's ID, or None in a dry run.
     """
-    from src.clips.capacity import queue_full
+    import os
+    from src.clips.capacity import draft_count
+
     recheck_permission(clip, settings)
-    if not dry_run and queue_full(channel_key, settings):
-        raise ValueError("Review queue full. Review drafts before making more.")
+    if not dry_run:
+        clip = get_clip(clip["id"])
+        if clip["maker_pid"] != os.getpid() or clip["video_id"]:
+            raise ValueError("Reserve this clip before preparing a draft.")
+        recheck_permission(clip, settings)
     words = words_for(clip, settings)
 
     tracker = None
@@ -558,10 +578,12 @@ def make_clip_video(channel_key, config, settings, clip, llm, dry_run=False):
     connection = get_connection()
     try:
         connection.execute("BEGIN IMMEDIATE")
-        existing = connection.execute("SELECT video_id FROM clips WHERE id=?", (clip["id"],)).fetchone()
+        existing = connection.execute("SELECT video_id, maker_pid FROM clips WHERE id=?", (clip["id"],)).fetchone()
         if existing["video_id"]:
             return existing["video_id"]
-        if queue_full(channel_key, settings, connection):
+        if existing["maker_pid"] != os.getpid():
+            raise ValueError("The draft reservation expired.")
+        if draft_count(channel_key, connection) >= settings.automation.max_waiting_drafts:
             raise ValueError("Review queue filled during rendering. Review drafts before retrying.")
         cursor = connection.execute("""
             INSERT INTO videos (channel, story_title, story_url, script_path, video_path, created_at)
@@ -576,52 +598,6 @@ def make_clip_video(channel_key, config, settings, clip, llm, dry_run=False):
     if tracker is not None:
         tracker.attach_video(video_id)
     return video_id
-
-
-def make_videos(channel_key, config, llm, only_streamer=None, dry_run=False, limit=None):
-    """
-    Run steps L.4-L.6 for every clip that is downloaded or picked.
-
-    One clip's problem (no Whisper, an AI error, a removed streamer)
-    is recorded on that clip and the others continue.
-
-    Args:
-        channel_key (str): The channel.
-        config (dict): The channel's YAML settings.
-        llm (LLMClient): The run's AI client.
-        only_streamer (str or None): Just this streamer's clips.
-        dry_run (bool): True = no paid calls, nothing saved.
-        limit (int or None): Make at most this many videos.
-
-    Returns:
-        list[int]: The IDs of the new drafted videos.
-    """
-    settings = load_clip_settings(config)
-    if only_streamer:
-        find_approved_streamer(settings, only_streamer, channel_key)
-
-    waiting = clips_with_status(channel_key, "picked", only_streamer)
-    waiting += clips_with_status(channel_key, "downloaded", only_streamer)
-    if limit is not None:
-        waiting = waiting[:limit]
-
-    video_ids = []
-    for clip in waiting:
-        print(f"  clip {clip['id']} · {clip['streamer']} · {clip['title'][:50]}")
-        try:
-            video_id = make_clip_video(channel_key, config, settings, clip, llm, dry_run)
-        except CallLimitReached:
-            print("    STOPPED: this run reached its AI call limit (llm.max_calls_per_run).")
-            break
-        except (LLMError, TranscriptionError, StreamerNotApproved, RuntimeError, ValueError) as error:
-            print(f"    NOT MADE: {error}")
-            if not dry_run:
-                update_clip(clip["id"], last_error=str(error)[:500])
-            continue
-        if video_id is not None:
-            print(f"    drafted video {video_id} — waiting for your review")
-            video_ids.append(video_id)
-    return video_ids
 
 
 def on_screen_text(clip):
@@ -708,6 +684,8 @@ def save_new_moment(video_id, start, end, hook_title, config, layout="auto"):
         raise ValueError(f"Choose a layout from: {', '.join(REVIEW_LAYOUTS)}.")
     settings = load_clip_settings(config)
     moment = check_new_moment(clip, start, end, hook_title, settings)
+    # Keep the old file unavailable from the first edit until the new render finishes.
+    update_clip(clip["id"], render_unfinished=1)
     metadata = json.loads(clip.get("metadata_json") or "{}")
     if layout == "auto":
         metadata.pop("layout_override", None)
@@ -764,4 +742,5 @@ def rerender_clip(video_id, config):
     notes_path = video["script_path"] or new_notes_path
     render_and_save(config, settings, clip, saved_moment(clip), words, video_path, notes_path)
     set_video_path(video_id, video_path)
+    update_clip(clip["id"], render_unfinished=0)
     return video_path

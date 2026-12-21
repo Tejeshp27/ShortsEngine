@@ -29,7 +29,7 @@ another machine. `DATABASE_PATH` selects the database; Docker uses `/app/data/`.
 | Video library | Search titles, filter channels/status, play private MP4s, see cached thumbnails and durations |
 | Review queue | Watch drafts and approve or reject clips |
 | Money | Record USD payouts and expenses; see monthly totals, profit and the cost ledger |
-| Fast review | Review one clip at a time and save reasons for rejection |
+| Review clips | Review one clip after another on the full clip page; Post or Reject opens the next |
 | Activity | Persistent progress, outcomes, saved drafts and errors for background jobs |
 
 A dash means no statistics have been collected. A numeric zero means a real
@@ -46,7 +46,7 @@ outside `output/` cannot be served through these routes.
 ## Prepare clips
 
 Open **Stream clips** to manage approved sources and import complete recordings.
-Inspect the result in **Fast review**. On the clip page you can correct the
+Inspect the result in **Review clips**. On the clip page you can correct the
 title, caption, layout or timing. A re-cut returns to the review queue.
 Every final caption includes source credit. The same text is available for a
 comment. TikTok drafts need the caption pasted into the app.

@@ -1,7 +1,9 @@
 # ShortsEngine restart plan (2026-12-19)
 
 Written by Claude Code for the owner, reviewed by GPT-6.3 Astra through Council.
-Nothing in this plan has been done yet. Work starts only when the owner says "go".
+**Historical plan.** The December reset was completed once. Do not rerun it.
+Section 7b records the later decisions. The owner raised the queue limit to 40
+on December 20. See [current decisions](DECISIONS.md) for operating rules.
 
 **Review status:** 3 of 3 rounds used, last verdict REVISE (not approved). Astra: the fixes can
 start after the owner's go; the reset must wait until its findings R51-R55 are handled. This

@@ -21,15 +21,17 @@ Protect the project
 - Keep this file for lasting rules. Put setup instructions in the README and session history elsewhere.
 
 ## Current phase
-Pause new recordings and drafts at 20 waiting reviews per channel. Preserve
+Pause new recordings and drafts at 40 waiting reviews per channel. Preserve
 saved review edits and use approved examples for streamer-specific editing.
 ShortsEngine is a streamer clips app. Keep streamer and known clipper credit in
 the post text. The review page also provides a copyable comment. The on-screen
 credit is optional. Keep live autopilot off until the safety work in
 `docs/AUTOPILOT_PLAN.md` is complete and the owner approves enabling it.
 
-The dashboard groups Studio, Insights and Manage. Preserve mobile navigation
-and the separate full-screen review workflow. Keep Twitch listing discovery
+The dashboard groups Studio, Insights and Manage. Preserve mobile navigation.
+Review clips (/review) is the owner's main review flow: it opens the full clip
+page and moves to the next waiting clip after each Post or Reject. The review
+queue list is for browsing the queue. Keep Twitch listing discovery
 off. The December restart tool is for that snapshot only. Never run it as
 recurring maintenance.
 
@@ -43,3 +45,7 @@ the suggested moment so the owner can trim in review.
 
 The dashboard permits two heavy jobs so a manual re-cut can run beside clip
 analysis. Keep per-video duplicate render protection in place.
+
+See [owner decisions and permission dates](docs/DECISIONS.md). Preserve draft
+reservations and review versions. Block delivery of unfinished re-cuts or failed
+checks. Show warnings on the full clip page. Keep rejections separate from errors.

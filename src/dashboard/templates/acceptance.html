@@ -20,15 +20,20 @@
 <div class="cards">
 <div class="card">
 <div class="card-label">Acceptance rate</div>
-<div class="card-value">{{ ('%.0f'|format(100 * accepted / numbers.reviewed)) ~ '%' if numbers.reviewed else '—' }}</div>
-<div class="card-detail">all accepted clips ÷ reviewed</div>
+{% if numbers.reviewed < 20 %}
+<p>Too few decisions yet</p>
+<div class="card-detail">{{ numbers.reviewed }} of 20 reviews · {{ accepted }} accepted</div>
+{% else %}
+<div class="card-value">{{ '%.0f'|format(100 * accepted / numbers.reviewed) }}%</div>
+<div class="card-detail">All accepted clips ÷ reviewed</div>
+{% endif %}
 </div>
 {{ ui.metric('Reviewed', numbers.reviewed, 'clips with a decision' + (' since ' + since if since else '')) }}
 {{ ui.metric('Accepted', accepted, 'including edited clips') }}
 {{ ui.metric('With edits', numbers.with_edits, 'No-edit rate · ' ~ rate_text) }}
 {{ ui.metric('Rejected', numbers.rejected, '') }}
 </div>
-{% if since %}<p class="meta">All time: {{ all_time.accepted + all_time.with_edits }} of {{ all_time.reviewed }} accepted{% if all_time.reviewed %} ({{ '%.0f'|format((all_time.accepted + all_time.with_edits) / all_time.reviewed * 100) }}%){% endif %}.</p>{% endif %}
+{% if since %}<p class="meta">All time: {{ all_time.accepted + all_time.with_edits }} of {{ all_time.reviewed }} accepted{% if all_time.reviewed >= 20 %} ({{ '%.0f'|format((all_time.accepted + all_time.with_edits) / all_time.reviewed * 100) }}%){% endif %}.</p>{% endif %}
 
 <section class="panel">
 <h2>Why clips are rejected</h2>

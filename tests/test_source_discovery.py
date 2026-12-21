@@ -9,7 +9,7 @@ import httpx
 import pytest
 import yaml
 
-from src.clips import acquisition, automation, discovery, finder, monitor, recordings, store
+from src.clips import acquisition, automation, discovery, monitor, recordings, store
 from src.clips.demo import demo_config
 from src.clips.settings import load_clip_settings
 from src.dashboard import jobs, worker
@@ -26,8 +26,7 @@ def offline_twitch(monkeypatch):
     monkeypatch.setattr(twitch, "_app_token_cache", {})
     monkeypatch.setattr(httpx, "get", Mock(side_effect=AssertionError("Unexpected HTTP GET")))
     monkeypatch.setattr(httpx, "post", Mock(side_effect=AssertionError("Unexpected HTTP POST")))
-    monkeypatch.setattr(twitch, "get_download_links", Mock(side_effect=AssertionError("No download API")))
-    monkeypatch.setattr(twitch, "download_file", Mock(side_effect=AssertionError("No media downloads")))
+    monkeypatch.setattr(httpx, "stream", Mock(side_effect=AssertionError("No media downloads")))
 
 
 def configure_discovery(root):
@@ -365,12 +364,12 @@ def test_discovery_worker_dry_run_makes_no_requests(portal):
     assert not execute("SELECT * FROM clips")
 
 
-def test_pipeline_no_longer_calls_download_finder(portal, monkeypatch):
-    """Run an acquisition-only inbox cycle; assert the legacy downloader is never called."""
+def test_inbox_cycle_never_downloads_video(portal, monkeypatch):
+    """Run an acquisition-only inbox cycle; assert the streaming download API is never called."""
     _, root = portal
     config = configure_discovery(root)
     downloader = Mock(side_effect=AssertionError("must not download"))
-    monkeypatch.setattr(finder, "find_and_download", downloader)
+    monkeypatch.setattr(httpx, "stream", downloader)
     monkeypatch.setattr(monitor, "check_live_sources", Mock(return_value=[]))
     monkeypatch.setattr(recordings, "scan_inboxes", Mock(return_value=[]))
     assert automation.run_pipeline("clips_demo", config, None)["video_ids"] == []

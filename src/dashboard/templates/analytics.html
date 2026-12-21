@@ -62,7 +62,7 @@
 <td>{{ slot.slot }}</td>
 <td>{{ slot.posts }}{% if not slot.enough %} <span class="note">(too few to judge)</span>{% endif %}</td>
 <td>{{ "{:,.0f}".format(slot.median_views) }}</td>
-<td>{% if slot.vs_usual is not none %}{{ slot.vs_usual }}x{% else %}—{% endif %}</td>
+<td>{% if slot.vs_usual is not none %}{{ slot.vs_usual }}x{% else %}Not enough posts to compare{% endif %}</td>
 </tr>{% endfor %}</tbody>
 </table>
 </div>{% endif %}

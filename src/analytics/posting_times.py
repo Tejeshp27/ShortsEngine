@@ -29,6 +29,9 @@ from zoneinfo import ZoneInfo
 
 from src.storage.database import get_connection
 
+# A near-zero median can turn a handful of views into a huge, misleading multiplier.
+MIN_COMPARISON_VIEWS = 10
+
 DEFAULTS = {"min_posts_per_slot": 3, "min_posts_total": 15, "measure_after_hours": 36, "block_hours": 3}
 
 
@@ -146,7 +149,7 @@ def slot_table(posts, settings):
     for (day_type, slot), views in groups.items():
         median_views = statistics.median(views)
         slots.append({"day_type": day_type, "slot": slot, "posts": len(views), "median_views": median_views,
-                      "vs_usual": round(median_views / usual, 2) if usual else None,
+                      "vs_usual": round(median_views / usual, 2) if usual >= MIN_COMPARISON_VIEWS else None,
                       "enough": len(views) >= int(settings["min_posts_per_slot"])})
     # Slots with enough posts come first, then the better ones.
     slots.sort(key=lambda item: (not item["enough"], -(item["vs_usual"] or 0), -item["posts"]))
@@ -186,6 +189,8 @@ def suggest(channel, config, settings=None):
         if not table["enough_overall"]:
             message = (f"Not enough posts to suggest a time yet: {count} measured, {options['min_posts_total']} "
                        f"needed (and {options['min_posts_per_slot']} in a slot). The table shows what exists so far.")
+        elif table["usual_views"] < MIN_COMPARISON_VIEWS:
+            message = "Not enough posts to compare reliably. Typical early views are below ten."
         elif not suggestions:
             message = "No slot with enough posts did better than the channel's usual. Keep the current times."
         else:
@@ -220,8 +225,11 @@ def report_text(report):
         lines.append("  " + platform["message"])
         for slot in platform["slots"]:
             mark = "" if slot["enough"] else "  (too few posts to judge)"
+            comparison = "not enough posts to compare"
+            if slot["vs_usual"] is not None:
+                comparison = f"{slot['vs_usual']}x"
             lines.append(f"  {slot['day_type']:<9} {slot['slot']}  {slot['posts']} post(s), usual early views "
-                         f"{slot['median_views']:.0f} = {slot['vs_usual']}x{mark}")
+                         f"{slot['median_views']:.0f} · {comparison}{mark}")
     return "\n".join(lines)
 
 

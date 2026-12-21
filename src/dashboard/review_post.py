@@ -5,11 +5,12 @@ import json
 import secrets
 from contextlib import closing
 
+from src.clips.eligibility import review_checks
 from src.storage.database import get_connection
 from src.storage.finance import utc_now
 
 
-def post_options(video):
+def post_options(video, clip=None):
     """Return a one-use form ID, review fingerprint and readable destinations for a saved video."""
     from src.clips.store import get_clip_for_video
     from src.dashboard.app import clip_posting_destinations
@@ -19,19 +20,22 @@ def post_options(video):
     file = output_file(path, ".mp4")
     if not file:
         return None
-    clip = get_clip_for_video(video["id"])
+    clip = clip or get_clip_for_video(video["id"])
     destinations = clip_posting_destinations(video)
     if not clip or not destinations:
+        return None
+    checks = review_checks(clip)
+    if checks["state"] == "failed":
         return None
     try:
         info = file.stat()
     except FileNotFoundError:
         return None
-    version = [video["id"], video["story_title"], path, info.st_mtime_ns, info.st_size,
+    version = [clip["review_version"], clip["id"], info.st_ino, info.st_ctime_ns, video["id"], video["story_title"], path, info.st_mtime_ns, info.st_size,
                clip["metadata_json"], clip["start_seconds"], clip["end_seconds"], destinations]
     labels = {"tiktok": "TikTok inbox", "youtube": "YouTube", "instagram": "Instagram", "facebook": "Facebook"}
     return {"revision": hashlib.sha256(json.dumps(version).encode()).hexdigest(),
-            "submission_id": secrets.token_urlsafe(24),
+            "submission_id": secrets.token_urlsafe(24), "flagged": checks["state"] == "flagged",
             "targets": ", ".join(labels.get(key, key) for key in destinations)}
 
 
@@ -51,15 +55,16 @@ def publish_review(job):
 
     payload = job["payload"]
     video_id = payload["video_id"]
-    require_current(get_video_by_id(video_id), payload["revision"])
     # The scheduler requires human authorization. The job lock excludes edits and other senders.
     with closing(get_connection()) as db, db:
+        db.execute("BEGIN IMMEDIATE")
+        require_current(get_video_by_id(video_id), payload["revision"])
         changed = db.execute("""
-            UPDATE videos SET status='approved', approved_at=?, reviewer_notes=?
+            UPDATE videos SET status='approved', approved_at=?, reviewer_notes=?, approved_revision=?
             WHERE id=? AND status='drafted' AND EXISTS (
                 SELECT 1 FROM jobs WHERE id=? AND video_id=? AND status='running' AND kind='publish'
             )
-        """, (utc_now(), payload["notes"], video_id, job["id"], video_id))
+        """, (utc_now(), payload["notes"], payload["revision"], video_id, job["id"], video_id))
         if not changed.rowcount:
             raise ValueError("The post job or draft changed. Reload the review queue.")
 
@@ -99,3 +104,14 @@ def finish_review(video_id):
     payload = json.loads(row["payload"])
     decision = "approved_with_edits" if payload["edit_kinds"] else "approved"
     record_decision(video_id, decision, note=payload["notes"], edit_kinds=payload["edit_kinds"])
+
+
+def approval_current(video, clip):
+    """Check that the stored approval still covers the file, checks, post text and destinations."""
+    checks = review_checks(clip)
+    if checks["state"] == "failed":
+        return False
+    if not video["approved_revision"]:
+        return checks["state"] == "clean"
+    options = post_options(video, clip)
+    return bool(options and options["revision"] == video["approved_revision"])

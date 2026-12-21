@@ -1,0 +1,140 @@
+# December restart review files
+
+This list includes additions, edits and removals from the initial fixes
+(97cc900 through 0b03628) and the final work after 7e6a26d, including the
+pending review, name and profile changes. For the intervening reset and
+news retirement, see the commits between 0b03628 and 7e6a26d.
+
+The offline suite passed 1,006 tests. The separate layout run passed all 23
+golden cases. The service was already processing fresh recordings when the
+final pass began. The December reset must stay a one-time operation.
+
+## Changed paths
+
+- `.gitignore`
+- `AGENTS.md`
+- `AUTOMATION_STATUS.md`
+- `CLAUDE.md`
+- `README.md`
+- `channels/twitch_clips.yaml`
+- `config/runtime.yaml`
+- `docs/DECISIONS.md`
+- `docs/OVERNIGHT_LOG.md`
+- `docs/OVERNIGHT_REPORT.md`
+- `docs/PROJECT_HISTORY.md`
+- `docs/RESTART_FILES.md`
+- `docs/RESTART_PLAN.md`
+- `docs/control-center.md`
+- `docs/live-recording.md`
+- `docs/resume.md`
+- `docs/stream-clips.md`
+- `src/analytics/accounts.py`
+- `src/analytics/collector.py`
+- `src/analytics/posting_times.py`
+- `src/clips/__init__.py`
+- `src/clips/__main__.py`
+- `src/clips/automation.py`
+- `src/clips/autopilot.py`
+- `src/clips/capacity.py`
+- `src/clips/decisions.py`
+- `src/clips/duplicates.py`
+- `src/clips/editor.py`
+- `src/clips/eligibility.py`
+- `src/clips/facecam.py`
+- `src/clips/finder.py`
+- `src/clips/improve.py`
+- `src/clips/judge.py`
+- `src/clips/launch.py`
+- `src/clips/layout_preview.py`
+- `src/clips/layout_research.py`
+- `src/clips/live_recorder.py`
+- `src/clips/maker.py`
+- `src/clips/model_benchmark.py`
+- `src/clips/monitor.py`
+- `src/clips/names.py`
+- `src/clips/packaging.py`
+- `src/clips/permissions.py`
+- `src/clips/production.py`
+- `src/clips/recordings.py`
+- `src/clips/research.py`
+- `src/clips/retention.py`
+- `src/clips/retitle.py`
+- `src/clips/reviews.py`
+- `src/clips/runtime.py`
+- `src/clips/schema.py`
+- `src/clips/settings.py`
+- `src/clips/store.py`
+- `src/clips/supply.py`
+- `src/clips/taste.py`
+- `src/clips/taste_test.py`
+- `src/clips/tiktok_content_research.py`
+- `src/clips/tiktok_posts.py`
+- `src/clips/tiktok_research.py`
+- `src/clips/tiktok_watch_research.py`
+- `src/clips/titles.py`
+- `src/clips/twitch_login.py`
+- `src/clips/weekly.py`
+- `src/dashboard/acceptance_routes.py`
+- `src/dashboard/app.py`
+- `src/dashboard/clip_routes.py`
+- `src/dashboard/jobs.py`
+- `src/dashboard/media.py`
+- `src/dashboard/retries.py`
+- `src/dashboard/review_post.py`
+- `src/dashboard/review_routes.py`
+- `src/dashboard/routes.py`
+- `src/dashboard/static/review.css`
+- `src/dashboard/static/review.js`
+- `src/dashboard/static/style.css`
+- `src/dashboard/templates/acceptance.html`
+- `src/dashboard/templates/analytics.html`
+- `src/dashboard/templates/base.html`
+- `src/dashboard/templates/clip_detail.html`
+- `src/dashboard/templates/clips.html`
+- `src/dashboard/templates/components.html`
+- `src/dashboard/templates/home.html`
+- `src/dashboard/templates/jobs.html`
+- `src/dashboard/templates/library.html`
+- `src/dashboard/templates/money.html`
+- `src/dashboard/templates/review.html`
+- `src/dashboard/templates/video_detail.html`
+- `src/dashboard/templates/videos.html`
+- `src/dashboard/worker.py`
+- `src/main.py`
+- `src/publishing/scheduler.py`
+- `src/publishing/verification.py`
+- `src/review.py`
+- `src/sources/twitch.py`
+- `src/storage/control_schema.py`
+- `src/storage/database.py`
+- `src/storage/finance.py`
+- `src/storage/queries.py`
+- `src/video/clip_render.py`
+- `src/video/probe.py`
+- `streamers/ddg.yaml`
+- `streamers/ishowspeed.yaml`
+- `streamers/kaicenat.yaml`
+- `streamers/lacy.yaml`
+- `streamers/stableronaldo.yaml`
+- `tests/test_clip_automation.py`
+- `tests/test_clip_overhaul.py`
+- `tests/test_clip_runtime.py`
+- `tests/test_clips.py`
+- `tests/test_control_center.py`
+- `tests/test_database.py`
+- `tests/test_fast_review.py`
+- `tests/test_golden_tools.py`
+- `tests/test_layout_detection.py`
+- `tests/test_live_recorder.py`
+- `tests/test_names.py`
+- `tests/test_post_text.py`
+- `tests/test_reliability.py`
+- `tests/test_restart_safety.py`
+- `tests/test_review_clips.py`
+- `tests/test_reviews.py`
+- `tests/test_source_discovery.py`
+- `tests/test_supply_permissions.py`
+- `tests/test_tiktok_content_research.py`
+- `tests/test_tiktok_research.py`
+- `tests/test_tiktok_watch_research.py`
+- `tests/test_weekly.py`

@@ -422,7 +422,7 @@ def test_daily_cap_and_revocation_block_new_uploads(workspace):
         video_id = save_video("clips_demo", "Demo", "source", "notes.md", 0)
         clip_id = store.save_found_clip("clips_demo", {"source": "upload", "source_clip_id": str(number),
                 "streamer": "shortsengine_demo", "platform": "kick", "credit_text": "kick.com/shortsengine_demo"})
-        store.update_clip(clip_id, video_id=video_id, hook_title="Demo moment")
+        store.update_clip(clip_id, video_id=video_id, hook_title="Demo moment", quality_json='{"passed":true}')
         approve_video(video_id)
         videos.append(video_id)
     assert scheduler.claim_delivery(videos[0], "youtube")
@@ -795,11 +795,13 @@ def test_a_clip_that_adds_nothing_to_the_stream_is_never_uploaded(workspace):
     video_id = save_video("clips_demo", "Demo", "source", "notes.md", 0)
     clip_id = store.save_found_clip("clips_demo", {"source": "upload", "source_clip_id": "bare",
             "streamer": "shortsengine_demo", "platform": "kick", "credit_text": "kick.com/shortsengine_demo"})
-    store.update_clip(clip_id, video_id=video_id)
-    approve_video(video_id)
+    store.update_clip(clip_id, video_id=video_id, quality_json='{"passed":true}')
+    assert approve_video(video_id)
     assert not scheduler.claim_delivery(video_id, "youtube")
     assert "nothing added to the raw stream" in scheduler.delivery_block_reason(video_id, "youtube")
     store.update_clip(clip_id, hook_title="Streamer finds out the truth")
+    assert not scheduler.claim_delivery(video_id, "youtube")
+    assert approve_video(video_id)
     assert scheduler.claim_delivery(video_id, "youtube")
 
 

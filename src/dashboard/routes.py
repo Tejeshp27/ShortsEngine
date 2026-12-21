@@ -23,7 +23,7 @@ import time
 from datetime import date
 from urllib.parse import urlencode
 
-from fastapi import APIRouter, Form, HTTPException, Request
+from fastapi import APIRouter, Form, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse, RedirectResponse, Response
 
 from src.dashboard import accounts, data, jobs, media
@@ -72,9 +72,9 @@ def new_submission_id():
     return secrets.token_urlsafe(24)
 
 
-def queue(channel, kind, payload, dry_run, submission_id):
+def start_job(channel, kind, payload, dry_run, submission_id):
     """
-    Save a job, start its worker, and send the browser to its progress page.
+    Save a job and start its worker; return the job's ID.
 
     Args:
         channel (str): The channel.
@@ -84,13 +84,25 @@ def queue(channel, kind, payload, dry_run, submission_id):
         submission_id (str): The form's random ID.
 
     Returns:
-        RedirectResponse: To /jobs/<job_id>.
+        str: The job ID (the existing job's ID when the form was sent twice).
     """
     job_id, created = jobs.enqueue_job(channel, kind, payload, dry_run, submission_id)
     # A repeated form submission returns the existing job; don't start it twice.
     if created:
         jobs.launch_job(job_id)
-    return redirect(f"/jobs/{job_id}")
+    return job_id
+
+
+def queue(channel, kind, payload, dry_run, submission_id):
+    """
+    Save a job, start its worker, and send the browser to its progress page.
+
+    Args: the same as start_job().
+
+    Returns:
+        RedirectResponse: To /jobs/<job_id>.
+    """
+    return redirect(f"/jobs/{start_job(channel, kind, payload, dry_run, submission_id)}")
 
 
 def check_platform(platform):
@@ -348,7 +360,7 @@ def oauth_callback(request: Request, platform: str, state: str = "", code: str =
 # ---------------------------------------------------------------------------
 
 @router.get("/money")
-def money_page(request: Request, channel: str = ""):
+def money_page(request: Request, channel: str = "", page: int = Query(1, ge=1, le=1000000)):
     """Show money made and money spent.
 
     Inputs:
@@ -357,10 +369,13 @@ def money_page(request: Request, channel: str = ""):
             /money?channel=twitch_clips. Empty means "all channels".
 
     Returns:
-        The rendered money page with monthly totals and the full ledger.
+        The selected ledger page and totals across every page.
     """
     context = money_summary(channel or None)
+    start = (page - 1) * 50
     context.update({
+        "page": page, "has_next": len(context["entries"]) > start + 50,
+        "entries": context["entries"][start:start + 50],
         "channel": channel,
         "channels": list_channels(),
         "today": date.today().isoformat(),
@@ -635,8 +650,9 @@ def recut_clip(request: Request, video_id: int, start: float = Form(...), end: f
     Inputs:
         request: the incoming browser request.
         video_id: the clip video's number in the database.
-        start: where the moment starts in the original clip, in seconds.
-        end: where it ends, in seconds.
+        start: where the moment starts in the saved footage, in seconds (the form
+            shows the finished video's start; sent back unchanged, the saved one is kept).
+        end: where it ends, in seconds (the same rule).
         hook_title: the title shown during the first seconds.
         layout: "auto" (detect again) or the layout to use: split, fit, full or face_crop.
         submission_id: a one-time number so a double click starts one job.
@@ -649,6 +665,7 @@ def recut_clip(request: Request, video_id: int, start: float = Form(...), end: f
     from src.clips.maker import REVIEW_LAYOUTS, check_new_moment
     from src.clips.settings import load_clip_settings
     from src.clips.store import get_clip_for_video
+    from src.dashboard.app import saved_moment_for_form
 
     require_form_token(request, form_token)
     video = get_video_by_id(video_id)
@@ -660,6 +677,8 @@ def recut_clip(request: Request, video_id: int, start: float = Form(...), end: f
     if video["status"] == "posted":
         raise ValueError("Create a new draft instead of changing a posted video.")
     settings = load_clip_settings(channel_config(video["channel"]))
+    # The form shows the finished video's times; a side left as shown keeps the saved moment.
+    start, end = saved_moment_for_form(clip, start, end)
     moment = check_new_moment(clip, start, end, hook_title, settings)
     if layout not in REVIEW_LAYOUTS:
         raise ValueError(f"Choose a layout from: {', '.join(REVIEW_LAYOUTS)}.")
@@ -795,11 +814,8 @@ def record_public_post(request: Request, video_id: int, platform: str = Form(...
     try:
         connection.execute("BEGIN IMMEDIATE")
         check_video_may_be_marked_posted(connection, video_id)
-        connection.execute("""
-            INSERT INTO platform_posts (video_id, platform, post_id, confirmed_at) VALUES (?, ?, ?, ?)
-            ON CONFLICT(video_id, platform) DO UPDATE SET
-                post_id = excluded.post_id, confirmed_at = excluded.confirmed_at
-        """, (video_id, platform, post_id.strip(), now))
+        from src.publishing.scheduler import confirm_post
+        confirm_post(connection, video_id, platform, post_id.strip(), now)
         # COALESCE keeps the first posting time if the video was already posted elsewhere.
         connection.execute(
             "UPDATE videos SET status = 'posted', posted_at = COALESCE(posted_at, ?) WHERE id = ?",
@@ -816,7 +832,7 @@ def record_public_post(request: Request, video_id: int, platform: str = Form(...
 # ---------------------------------------------------------------------------
 
 @router.get("/jobs")
-def jobs_page(request: Request):
+def jobs_page(request: Request, page: int = Query(1, ge=1, le=1000000)):
     """List the most recent background jobs.
 
     Jobs whose worker stopped sending heartbeats are marked as interrupted
@@ -829,7 +845,8 @@ def jobs_page(request: Request):
         The rendered jobs page.
     """
     jobs.recover_stale_jobs()
-    return render_page(request, "jobs.html", {"jobs": jobs.recent_jobs()})
+    rows = jobs.recent_jobs(limit=21, offset=(page - 1) * 20, failures_first=True)
+    return render_page(request, "jobs.html", {"jobs": rows[:20], "page": page, "has_next": len(rows) > 20})
 
 
 @router.get("/jobs/{job_id}")

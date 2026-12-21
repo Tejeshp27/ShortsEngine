@@ -125,10 +125,14 @@ def test_text_that_breaks_a_platform_rule_is_not_uploaded(clip_portal):
     good_title = execute("SELECT story_title FROM videos WHERE id=?", (video_id,))[0]["story_title"]
     execute("UPDATE videos SET story_title=? WHERE id=?", (good_title + " <3", video_id))
     assert scheduler.claim_delivery(video_id, "youtube") is False
+    assert approve_video(video_id)
+    assert scheduler.claim_delivery(video_id, "youtube") is False
     reason = scheduler.delivery_block_reason(video_id, "youtube")
     assert "breaks a platform rule" in reason and "<" in reason and "clip's page" in reason
     assert execute("SELECT COUNT(*) AS count FROM publishing_deliveries")[0]["count"] == 0
     execute("UPDATE videos SET story_title=? WHERE id=?", (good_title, video_id))
+    assert not scheduler.claim_delivery(video_id, "youtube")
+    assert approve_video(video_id)
     assert scheduler.claim_delivery(video_id, "youtube") is True
 
 

@@ -212,7 +212,7 @@ def owner_rejected_moments():
     try:
         rows = connection.execute(
             "SELECT c.recording_id, c.start_seconds, c.end_seconds, v.reviewer_notes FROM videos v "
-            "JOIN clips c ON c.video_id = v.id WHERE v.status = 'failed' AND c.recording_id IS NOT NULL "
+            "JOIN clips c ON c.video_id = v.id WHERE v.status = 'rejected' AND c.recording_id IS NOT NULL "
             "AND c.start_seconds IS NOT NULL").fetchall()
     finally:
         connection.close()

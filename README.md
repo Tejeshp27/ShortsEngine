@@ -69,7 +69,18 @@ cp .env.example .env
 
 ## Drafts and feedback
 
-The Clips page shows how many drafts are waiting. At 20 per channel, new
+[Owner decisions and permissions](docs/DECISIONS.md) cover the current clips-only setup.
+The December reset is complete. Preserve the golden sources and the post archive.
+Build a new taste test after 100 new decisions with reasons.
+
+Review clips opens the newest draft. A failed or missing check or incomplete re-cut
+blocks posting. Check warnings on the clip page and reload it after a change to the
+file, checks, text, credit or destinations. Rejections have their own status.
+A renderer reserves one place before making a draft. The context line stays visible
+throughout the clip. Streamer and known clipper credit go in the post text.
+
+
+The Clips page shows how many drafts are waiting. At 40 per channel, new
 recordings and draft production pause. Existing recordings can finish. Review
 drafts to get below the limit. Automation must also be enabled to resume.
 
@@ -116,29 +127,14 @@ python -m src.clips --channel twitch_clips feedback           # performance by l
 python -m src.clips --channel twitch_clips layout-preview jasontheween   # picture of a streamer's layout (detects their webcam box)
 python -m src.clips --channel twitch_clips layout-approve jasontheween   # approve that webcam box after checking the picture
 python -m src.clips --channel twitch_clips tag-report         # every 2 weeks: which layouts/hooks/lengths win, A/B proposals
-python -m src.clips.golden sources && pytest -m golden        # golden layout test set (real clips with known layouts)
-python -m src.clips.research --channel twitch_clips           # refresh the YouTube Shorts research data
+pytest -m golden        # golden layout test set (real clips with known layouts)
 ```
 
-**Layouts never crop the stream.** Every clip shows the complete stream picture
-with its shape kept: `split` puts the streamer's webcam (found automatically, saved
-per streamer in `streamers/<username>.yaml`) enlarged on top and the full gameplay
-(1080x608 for 16:9) below, with the hook and captions in the band between; `fit`
-(camera only) and `full` (gameplay without a webcam) show the whole frame on a
-blurred copy. A clip can switch layout part-way through (on a real scene cut). The
-layout maths refuses any plan that would crop, stretch or cut the face. After every
-render, `src/clips/layout_check.py` compares the finished frames with the source
-(whole picture shown, shape kept, the face whole and uncovered about 4 times a
-second, text inside the platforms' safe zone) and saves a contact sheet next to the
-video (`<video>.layout.png`, also on the video page) plus `<video>.qa.json`; any
-failure marks the clip "needs review". A golden test set of 23 cases cut from real clips with
-known correct layouts (`tests/golden/`, `pytest -m golden`) proves it, and a
-deliberately broken render fails it. Since 2026-11-27 every streamer uses the
-research layouts ([docs/LAYOUT_RESEARCH.md](docs/LAYOUT_RESEARCH.md)): gameplay
-fills the screen with the facecam big on top ("stack"), and IRL parts follow the
-main person full-screen, as the most-viewed clips do. The face is never cut. The plan behind this is
-[docs/CLIP_MASTER_PLAN.md](docs/CLIP_MASTER_PLAN.md). Details:
-[layouts](docs/stream-clips.md#layouts--the-whole-stream-is-never-cropped-2026-11-27).
+The default layout stacks the webcam above gameplay and follows the main person
+in camera-only shots. IShowSpeed uses the full frame for in-car footage. Preview
+a changed webcam with layout-preview --redetect. Use the printed approval command
+with its proposal code only after checking the preview. Every render saves layout
+checks and a contact sheet. See [layout research](docs/LAYOUT_RESEARCH.md).
 
 Editing rules (ranking weights, framing, trimming, caption style, titles, QA) are
 in the `ranking`, `framing`, `trimming`, `titles`, `qa` and `captions` sections of
@@ -150,10 +146,8 @@ account's breakouts with its own flops: [CLIP_PLAYBOOK.md](docs/CLIP_PLAYBOOK.md
 
 Add approved streamers in the dashboard or `channels/twitch_clips.yaml`. Public
 Twitch clip/VOD discovery uses app credentials and never calls Get Clips Download.
-The older explicit `find`/`run` commands retain their broadcaster/editor-only
-download workflow; the supervisor no longer calls that finder. Kick uses
-creator-supplied recordings or a completed-recording inbox; its published API has
-no clip/VOD-download endpoint. Neither platform grants arbitrary footage access.
+Listing discovery is off. Use approved recordings or supplied files with the
+upload command. The cycle command processes those uploads.
 
 The approved streamers are listed in `channels/twitch_clips.yaml`: **Kai Cenat, StableRonaldo, Adapt, Marlon, Lacy,
 JasonTheWeen, DDG and DUB on Twitch, Adin Ross on Kick and IShowSpeed on YouTube**
@@ -166,7 +160,6 @@ every clip before it can be posted (`automation.require_approval: true`), and
 scheduled clip publishing is a dry run (`automation.publish_dry_run: true`).
 
 ```bash
-python -m src.clips --channel twitch_clips connect TWITCH_USERNAME
 python -m src.clips --channel twitch_clips record /path/session.mp4 \
   --streamer APPROVED_NAME --platform kick --i-own-this
 python -m src.clips --channel twitch_clips cycle --dry-run   # no external requests/paid calls
@@ -245,13 +238,33 @@ and next login. No reboot test or always-on cloud operation is implied.
 Docker Compose includes a separate `clips_runtime` service and healthcheck;
 its build still needs validation on a Docker host. No paid resources were provisioned.
 
-The older `find`, `make`, `run`, `upload`, `list` commands still work; `make`/`run`
-use the older per-clip Claude picker and its configured API costs. Use `record` and
-`cycle` for the newer path. Semantic gameplay recognition is not implemented (the
+Use record for full recordings and upload for short clips. Semantic gameplay recognition is not implemented (the
 picker works from speech, sound, faces, chat and motion). Live Twitch chat activity is counted by the rolling
 live recorder ([docs/live-recording.md](docs/live-recording.md)).
 
 [Complete Mac/server setup, API research, configuration, recovery, demo and limitations](docs/stream-clips.md).
+
+### Names, pronouns and captions (added 2026-12-20)
+
+- **Names list** (`people:` in `channels/twitch_clips.yaml`, code in `src/clips/names.py`).
+  Each person has the right spelling and the ways speech recognition mishears it
+  (`heard_as`; `heard_as_capitalized` for mishearings that are also ordinary words,
+  like "Clicks" for Clix). Misheard names are fixed in the transcript the editor model
+  reads, in titles and captions, and in the words on screen. Entries marked
+  `confirmed: false` are guesses for the owner to check.
+- **Group streams.** When other approved streamers are named in a recording, the editor
+  is told it is probably a group stream and must not credit everything to the stream's
+  owner. The clip page shows a "Group stream" notice so you check who the texts credit:
+  the transcript cannot tell voices apart.
+- **Pronouns** (`pronouns: "he"` on a streamer). Titles and captions may then say he/his
+  for that streamer; without it a pronoun the clip never says still counts as a guess.
+- **Captions.** When the editor's caption sentence fails the fact checks, its one-line
+  summary is tried before the title is reused.
+- **Re-title waiting drafts:** `python -m src.clips.retitle --channel twitch_clips --dry-run`,
+  then without `--dry-run` (about 0.7 cent a draft, at most `llm.max_calls_per_run` per run).
+  Drafts whose title, caption or on-screen text you edited are skipped, the current title
+  competes with the new ideas, and the replaced texts are kept in the decision log. The
+  words on screen are not changed; the command prints a suggestion for a re-cut.
 
 ### Autopilot (Phase 10): learning the owner's taste
 
@@ -307,10 +320,10 @@ part, an AI second opinion for hate speech, is off by default).
 - **Frozen taste test** (`src/clips/taste_test.py`, `tests/taste/`). A locked set of
   the owner's past decisions; the judge is scored on it (agreement and precision)
   and the command exits with code 1 when agreement is lower than the last saved result.
-- **Fast review page** (`/review`). One clip at a time, built for a phone: swipe
-  right or tap Post to confirm destinations, swipe left for the reject reasons, one tap per reason,
-  keyboard shortcuts on a desktop. It saves through the same function as the normal
-  clip page, so every review rule holds.
+- **Review clips** (`/review`). Opens the newest waiting clip on the full clip page
+  (re-cut, title, caption, checks). After Post or Reject the next waiting clip opens;
+  clips a re-cut or a post is still working on are skipped. The review queue list
+  (`/videos`) is for looking at the queue.
 - **Health page** (`/health`) and a banner on every page: supervisor heartbeat, disk,
   power, failed jobs, spending, backups, account tokens, stuck uploads, posting
   pauses, clip supply, streamer permissions, safety filter.
@@ -358,7 +371,7 @@ python -m src.clips.cleanup                                      # preview the c
 | `config/safety.yaml` | — | slurs, hateful phrases, casual words, private-message markers |
 | `config/platform_rules.yaml` | — | each platform's text limits |
 | `config/runtime.yaml` | `retries:` `backups:` `cleanup:` `health:` `account_health:` | the reliability features |
-| `config/review_reasons.yaml` | `short:` per reason | the fast review page's button labels |
+| `config/review_reasons.yaml` | `short:` per reason | short reason labels (not shown since Review clips uses the full clip page) |
 
 ---
 
@@ -375,8 +388,9 @@ connections, daily statistics, a private searchable video library with playback,
 a review queue, stream monitoring, payouts and spending.
 
 - Open **Stream clips** to manage permissions, import recordings and check sources.
-- Open **Fast review** to review one draft at a time. Open its detail page for
-  re-cuts, post text and the copyable credit comment. A full-length context line
+- Open **Review clips** to review one draft after another on the full clip page,
+  with re-cuts, post text and the copyable credit comment. The re-cut times start
+  at the finished clip's own start and end. A full-length context line
   stays visible. The streamer credit overlay stays off. Post text credits the
   approved streamer and any known clipper. TikTok inbox uploads contain video
   only. Paste the caption in the app and add a comment manually if desired.
@@ -422,12 +436,11 @@ The login rules are in `src/dashboard/auth.py`, with tests in `tests/test_dashbo
 ```bash
 pytest -v                       # fast offline tests
 pytest -m golden                # golden layout tests: renders 23 cases from real clips (about 6 minutes)
-python -m src.clips.taste_test run   # frozen taste test: fails if the judge agrees with the owner less than before
 ```
 
 Tests cover the whole pipeline offline (database, captions, layouts, detection,
 quality gate, publishing safeguards, dashboard). The golden tests need their
-source videos, made once from saved footage with `python -m src.clips.golden sources`.
+15 preserved source videos in tests/golden/sources. Restore them from the local golden backup if missing.
 GitHub Actions runs the suite automatically on every push.
 
 ---
@@ -494,8 +507,8 @@ part of the code.
 ## Dashboard
 
 Open the [local dashboard](http://127.0.0.1:8000). Overview shows how many clips
-need a decision. Use Stream clips to manage recording, Review queue to edit,
-and Fast review to swipe through drafts. On a phone, use Menu to open the full
+need a decision. Use Stream clips to manage recording, Review clips to go
+through drafts one after another, and Review queue to see the whole queue. On a phone, use Menu to open the full
 navigation. Insights groups analytics, acceptance and costs. Manage contains
 channel accounts, activity and health.
 

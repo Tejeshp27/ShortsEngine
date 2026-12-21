@@ -1445,29 +1445,6 @@ def approve_profile(directory, username, proposed=None):
     return save_profile(directory, profile)
 
 
-def add_approved_box(directory, username, box):
-    """
-    Add another approved webcam box to a streamer's profile (a second stream layout).
-
-    Args:
-        directory (str): The profiles folder.
-        username (str): The streamer's login.
-        box (dict): {"left", "top", "right", "bottom"} fractions.
-
-    Returns:
-        Path: The updated profile file.
-
-    Raises:
-        ValueError: When the streamer has no approved profile yet.
-    """
-    profile = load_profile(directory, username)
-    if profile is None or not profile["approved"] or profile["facecam"] is None:
-        raise ValueError(f"Approve {username}'s main webcam box first (layout-preview, layout-approve).")
-    profile["other_facecams"] = list(profile.get("other_facecams") or []) + [box]
-    profile["proposed_facecam"] = None
-    return save_profile(directory, profile)
-
-
 def new_profile(username, detection, source, source_width, source_height, old_profile=None):
     """
     Build a profile from a fresh detection (not approved yet).

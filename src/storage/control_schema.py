@@ -144,6 +144,8 @@ CONTROL_TABLES_SQL = """
 # Columns added after the first release. Each entry is
 # (table, column name, column definition).
 ADDED_COLUMNS = [
+    ("platform_posts", "guessed", "INTEGER NOT NULL DEFAULT 0"),
+    ("videos", "approved_revision", "TEXT NOT NULL DEFAULT ''"),
     ("cost_events", "job_id", "TEXT"),
     ("cost_events", "state", "TEXT NOT NULL DEFAULT 'recorded'"),
     ("cost_events", "units", "INTEGER NOT NULL DEFAULT 0"),
