@@ -415,16 +415,16 @@ def test_free_jobs_work_after_daily_spending_limit(portal):
     assert jobs.job_record(job_id)["budget_usd"] == 0
 
 
-def test_concurrent_requests_reserve_only_one_worker_slot(portal):
-    """Two simultaneous heavy jobs cannot bypass the capacity guard."""
+def test_concurrent_recuts_of_one_clip_start_only_one_render(portal):
+    """Two simultaneous re-cuts of the same clip cannot both slip past the duplicate guard."""
     from concurrent.futures import ThreadPoolExecutor
     _, root = portal
-    video_ids = [draft(root), draft(root)]
+    video_id = draft(root)
 
     def submit(number):
         """Attempt a uniquely named request and return whether it was accepted."""
         try:
-            jobs.enqueue_job("variety", "clip_render", {"video_id": video_ids[number - 1]},
+            jobs.enqueue_job("variety", "clip_render", {"video_id": video_id},
                              True, f"parallel-{number}")
             return True
         except ValueError:
@@ -739,3 +739,27 @@ def test_manual_recut_can_run_beside_pipeline(portal):
     assert created
     assert jobs.job_record(pipeline_id)["kind"] == "clip_pipeline"
     assert jobs.job_record(render_id)["kind"] == "clip_render"
+
+
+def test_owner_recuts_never_wait_for_a_free_slot(portal):
+    """Re-cuts start even when every heavy slot is busy; the same clip still can't render twice."""
+    _, root = portal
+    first = draft(root, title="First clip")
+    second = draft(root, title="Second clip")
+    # max_in_progress is 1 here, and the pipeline takes that slot.
+    jobs.enqueue_job("variety", "clip_pipeline", {}, False, "pipeline-busy")
+    _, created = jobs.enqueue_job("variety", "clip_render", {"video_id": first}, True, "recut-first")
+    assert created
+    _, created = jobs.enqueue_job("variety", "clip_render", {"video_id": second}, True, "recut-second")
+    assert created
+    with pytest.raises(ValueError, match="already being re-cut"):
+        jobs.enqueue_job("variety", "clip_render", {"video_id": first}, True, "recut-first-again")
+
+
+def test_pipeline_waits_while_owner_recuts_render(portal):
+    """Automatic clip analysis yields to the owner's re-cuts instead of the other way round."""
+    _, root = portal
+    video_id = draft(root)
+    jobs.enqueue_job("variety", "clip_render", {"video_id": video_id}, True, "owner-recut")
+    with pytest.raises(ValueError, match="already being rendered"):
+        jobs.enqueue_job("variety", "clip_pipeline", {}, True, "pipeline-later")

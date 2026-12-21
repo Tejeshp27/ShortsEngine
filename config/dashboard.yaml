@@ -24,7 +24,7 @@ login:
 # Background work launched from the browser. All dollar amounts are estimates.
 jobs:
   daily_limit_usd: 2.00       # maximum recorded spend plus active reservations per UTC day
-  max_in_progress: 2         # allow one analysis cycle and one manual re-cut at the same time
+  max_in_progress: 2         # heavy automatic jobs at once; the owner's re-cuts are never refused (one per clip)
   max_job_minutes: 60        # stop an unresponsive job after this many minutes
   stale_after_seconds: 90    # mark a stopped worker interrupted after its heartbeat disappears
   quiet: true                # run every job at low priority on the Mac's efficiency cores: the fan stays quiet, renders take longer
