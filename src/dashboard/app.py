@@ -38,6 +38,7 @@ from fastapi import APIRouter, FastAPI, Form, HTTPException, Request
 from fastapi.responses import PlainTextResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
+from markupsafe import Markup, escape
 from starlette.middleware.base import BaseHTTPMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 
@@ -131,6 +132,32 @@ def health_banner_alerts():
     return banner_alerts()
 
 
+def code_spans(text):
+    """
+    Show `backtick` parts of a message (usually a command to run) as code.
+
+    Check warnings are plain text written for the terminal, for example
+    "check it with `layout-preview ddg`". The text is escaped first, so only
+    the <code> tags this adds are real HTML.
+
+    Returns:
+        Markup: The escaped text with each `...` part wrapped in <code>.
+    """
+    parts = str(escape(text)).split("`")
+    pieces = []
+    for index, part in enumerate(parts):
+        # Odd-numbered parts sit between a pair of backticks. A lone backtick
+        # at the end (no closing pair) is kept as it was.
+        if index % 2 == 1 and index < len(parts) - 1:
+            pieces.append(f"<code>{part}</code>")
+        elif index % 2 == 1:
+            pieces.append("`" + part)
+        else:
+            pieces.append(part)
+    return Markup("".join(pieces))
+
+
+templates.env.filters["code_spans"] = code_spans
 templates.env.globals["health_alerts"] = health_banner_alerts
 templates.env.globals["review_reason_config"] = review_reason_config
 templates.env.globals["pending_review_edits"] = pending_review_edits

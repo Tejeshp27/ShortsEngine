@@ -100,7 +100,7 @@ def test_post_opens_the_next_clip_and_links_to_its_progress(clip_portal):
     give_video_file(root, first)
     newer = second_draft(root, first, "Newer clip")
     page = client.get(f"/video/{newer}").text
-    assert 'name="next_clip" value="true"' in page and "The next waiting clip opens." in page
+    assert 'name="next_clip" value="true"' in page and "then the next waiting clip opens." in page
     response = client.post(f"/review/{newer}/post", data=post_form(client, newer, next_clip="true"),
                            follow_redirects=False)
     job_id = execute("SELECT id FROM jobs WHERE kind='publish'")[0]["id"]

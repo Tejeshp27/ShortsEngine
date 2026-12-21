@@ -15,8 +15,11 @@ These are the standing choices after the December 2026 restart. See
 - Use approved public live streams and authorized imports. Count live chat
   anonymously. Keep the personal information and music checks enabled and
   preserve the existing settings for speech and adult-content checks.
-- Use stacked gameplay and camera-only face framing except for fixed profiles.
-  Keep IShowSpeed in full view. Only the owner can approve a new webcam box.
+- Use stacked gameplay except for fixed profiles. Camera-only parts (a streamer
+  at their desk or IRL with nothing on screen) show the whole picture, not a
+  face crop (owner, 2026-12-20). DDG streams a room camera, so DDG always shows
+  the whole picture. Keep IShowSpeed in full view. Only the owner can approve a
+  new webcam box.
 - Choose models by benchmark. Keep ranking profile v4 with v3 available for
   rollback. Review real edits and reasons before changing selection. Freeze a
   fresh taste set after 100 new decisions with reasons.

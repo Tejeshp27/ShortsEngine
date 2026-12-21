@@ -56,9 +56,8 @@
 {% endmacro %}
 {% macro channel_card(channel) %}
 <article class="panel channel-card">
-<div class="eyebrow">Channel</div>
 <h3>
-<a href="/channels/{{ channel.key }}">{{ channel.name }} ↗</a>
+<a href="/channels/{{ channel.key }}">{{ channel.name }}</a>
 </h3>
 <p class="niche">{{ channel.niche }}</p>
 <div class="channel-stats">{% for label,key in [('Followers','followers'),('Views','views'),('Videos','made'),('Published','posted')] %}<div>
