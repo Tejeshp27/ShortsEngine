@@ -174,7 +174,8 @@ def record_edit(video_id, kind, before, after):
 
     Args:
         video_id (int): The video.
-        kind (str): "trim", "hook", "layout", "title" or "post_caption" (the post text).
+        kind (str): "trim", "hook", "layout", "title", "post_caption" (the post text)
+            or "credit" (the streamer credit).
         before: The old value (any type; saved as text).
         after: The new value.
 

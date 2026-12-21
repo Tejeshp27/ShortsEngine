@@ -42,8 +42,8 @@ MAX_HASHTAGS = 5
 HASHTAG_PATTERN = re.compile(r"#\w+")
 
 
-def credit_comment(clip):
-    """Return the streamer link and known clipper for a clip's caption or first comment."""
+def standard_credit(clip):
+    """Return the automatic credit line: the streamer's link and the known clipper ("" without a credit)."""
     credit = (clip.get("credit_text") or "").strip()
     if not credit:
         return ""
@@ -53,6 +53,45 @@ def credit_comment(clip):
     if clipper:
         credit_line += f"\n✂️ Clipped by {clipper}"
     return credit_line
+
+
+def credit_comment(clip):
+    """
+    Return the credit for a clip's first comment and the end of its caption.
+
+    The owner may rewrite it on the review page (saved as metadata "credit");
+    otherwise it is standard_credit().
+    """
+    metadata = json.loads(clip.get("metadata_json") or "{}")
+    edited = (metadata.get("credit") or "").strip()
+    if edited:
+        return edited
+    return standard_credit(clip)
+
+
+def credit_problem(clip, credit):
+    """
+    Check an edited credit still names the streamer and the known clipper.
+
+    Args:
+        clip (dict): The clip row ("credit_text", "streamer", "clipper").
+        credit (str): The text the owner typed.
+
+    Returns:
+        str: What is missing, or "" when the credit is fine.
+    """
+    text = credit.lower()
+    streamer_names = [clip.get("credit_text") or "", clip.get("streamer") or ""]
+    named = False
+    for name in streamer_names:
+        if name and name.lower() in text:
+            named = True
+    if not named:
+        return f"The credit must name the streamer ({clip.get('credit_text') or clip.get('streamer')})."
+    clipper = clip.get("clipper") or ""
+    if clipper and clipper.lower() not in text:
+        return f"The credit must also name the clipper ({clipper})."
+    return ""
 
 
 def build_post_caption(hook_title, clip, hashtags):

@@ -535,9 +535,16 @@ def test_review_page_shows_recut_form_and_caption(clip_portal):
     client, _, video_id = clip_portal
     page = client.get(f"/video/{video_id}").text
     assert "Change the video: timing, text on screen, layout" in page
-    assert "Post title and caption" in page and "Final caption" in page
+    assert "Post title and caption" in page
     assert "https://twitch.tv/coolstreamer" in page
     assert "Make an animated video" not in page
+
+
+def final_caption(video_id):
+    """Return the caption a clip will be posted with (YouTube description, TikTok text to paste)."""
+    from src.clips.metadata import publishing_caption
+    video = get_video_by_id(video_id)
+    return publishing_caption(store.get_clip_for_video(video_id), video["story_title"], [])
 
 
 def test_caption_box_sits_between_on_screen_title_and_credit(clip_portal):
@@ -548,13 +555,49 @@ def test_caption_box_sits_between_on_screen_title_and_credit(clip_portal):
     assert client.post(f"/video/{video_id}/metadata", data=form, follow_redirects=False).status_code == 303
     page = client.get(f"/video/{video_id}").text
     assert "Your caption" not in page and "Caption" in page
-    final = page.split('aria-label="Final caption">', 1)[1].split("</textarea>", 1)[0]
-    assert final.startswith("Chat was NOT ready\n\nHe was NOT ready for this 😭\n\n🎥 Clip: twitch.tv/coolstreamer")
+    assert final_caption(video_id).startswith(
+        "Chat was NOT ready\n\nHe was NOT ready for this 😭\n\n🎥 Clip: twitch.tv/coolstreamer")
     # Starting the caption with the title does not repeat it.
     form["description"] = "Chat was NOT ready and neither was he"
     client.post(f"/video/{video_id}/metadata", data=form)
-    final = client.get(f"/video/{video_id}").text.split('aria-label="Final caption">', 1)[1]
-    assert final.startswith("Chat was NOT ready and neither was he\n\n🎥 Clip:")
+    assert final_caption(video_id).startswith("Chat was NOT ready and neither was he\n\n🎥 Clip:")
+
+
+def test_draft_page_shows_each_post_field_once_and_all_are_editable(clip_portal):
+    """Owner 2026-12-20: one title box, one caption box, one credit box; no second copy of the post text."""
+    client, _, video_id = clip_portal
+    page = client.get(f"/video/{video_id}").text
+    assert page.count('name="title"') == 1 and page.count('name="description"') == 1
+    assert page.count('name="credit"') == 1
+    credit_box = page.split('name="credit"', 1)[1].split(">", 1)[0]
+    assert "readonly" not in credit_box
+    assert "See the whole post text" not in page and 'aria-label="Final caption"' not in page
+
+
+def test_an_edited_credit_is_saved_and_used_in_the_post(clip_portal):
+    """The credit saved on the review page is the comment to paste and the credit at the end of the caption."""
+    client, _, video_id = clip_portal
+    form = {"title": "Chat was NOT ready", "description": "", "youtube": "true", "tiktok": "true",
+            "credit": "All credit to twitch.tv/coolstreamer, go follow!", "credit_box": "true",
+            "form_token": token(client)}
+    assert client.post(f"/video/{video_id}/metadata", data=form, follow_redirects=False).status_code == 303
+    assert maker.credit_comment(store.get_clip_for_video(video_id)) == "All credit to twitch.tv/coolstreamer, go follow!"
+    assert "All credit to twitch.tv/coolstreamer, go follow!" in final_caption(video_id)
+    assert "All credit to twitch.tv/coolstreamer, go follow!" in client.get(f"/video/{video_id}").text
+    # An empty box goes back to the standard credit.
+    form["credit"] = ""
+    client.post(f"/video/{video_id}/metadata", data=form)
+    assert maker.credit_comment(store.get_clip_for_video(video_id)).startswith("🎥 Clip: twitch.tv/coolstreamer")
+
+
+def test_a_credit_without_the_streamer_is_refused(clip_portal):
+    """Every post must credit the streamer, so an edited credit has to name them."""
+    client, _, video_id = clip_portal
+    form = {"title": "Chat was NOT ready", "description": "", "youtube": "true", "tiktok": "true",
+            "credit": "great clip lol", "credit_box": "true", "form_token": token(client)}
+    page = client.post(f"/video/{video_id}/metadata", data=form).text
+    assert "must name the streamer" in page
+    assert maker.credit_comment(store.get_clip_for_video(video_id)).startswith("🎥 Clip: twitch.tv/coolstreamer")
 
 
 def test_recut_form_queues_a_free_clip_render_job(clip_portal):

@@ -132,22 +132,23 @@
 {% endfor %}</div>{% endif %}
 </div>
 <div class="form-group">
-<label for="post-caption">Caption (the streamer credit and hashtags are added for you)</label>
+<label for="post-caption">Caption for YouTube and TikTok</label>
 <textarea id="post-caption" name="description" maxlength="1500" rows="3">{{ clip_metadata.get('description','') }}</textarea>
+<p class="note">Posted after the title. The credit below and the hashtags are added at the end{% if 'tiktok' in destinations %}; TikTok drafts arrive without text, so the whole caption is ready to copy after posting{% endif %}.</p>
+</div>
+<div class="form-group">
+<label for="post-credit">Streamer credit (paste as the first comment)</label>
+<input type="hidden" name="credit_box" value="true">
+<textarea id="post-credit" name="credit" maxlength="300" rows="2">{{ credit_comment }}</textarea>
+<p class="note">Must name the streamer{% if clip.clipper %} and the clipper{% endif %}. Leave it empty for the standard credit.</p>
 </div>
 <div class="inline-checks">
 <label class="checkbox"><input type="checkbox" name="youtube" value="true" {% if 'youtube' in destinations %}checked{% endif %}> YouTube Shorts</label>
 <label class="checkbox"><input type="checkbox" name="tiktok" value="true" {% if 'tiktok' in destinations %}checked{% endif %}> TikTok inbox</label>
 </div>
-<p><button class="btn">Save title and caption</button>
+<p><button class="btn">Save post text</button>
 <span class="note">Saved at once; the video itself does not change.{% if video.status == 'approved' %} The clip goes back to the review queue.{% endif %}</span></p>
 </form>
-{% if post_caption and not show_posting %}<details class="fold">
-<summary>See the whole post text (title, caption, credit, hashtags)</summary>
-<p class="note">At most 5 hashtags (TikTok's limit). Swear words are starred out.{% if 'tiktok' in destinations %} TikTok drafts arrive without a caption, so you paste this into the TikTok app.{% endif %}</p>
-<textarea readonly rows="7" aria-label="Final caption">{{ post_caption }}</textarea>
-{% include "credit_comment.html" %}
-</details>{% endif %}
 </section>
 
 {# 4. The video itself: a free re-cut that takes a few minutes #}

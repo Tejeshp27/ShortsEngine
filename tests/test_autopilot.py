@@ -342,7 +342,7 @@ def test_credit_comment_and_caption_include_the_clipper(clip_portal, monkeypatch
     config["credit"]["enabled"] = False
     assert autopilot.hard_rule_failures(video_id, config) == []
     page = client.get(f"/video/{video_id}").text
-    comment = page.split('id="credit-comment"', 1)[1].split("</textarea>", 1)[0]
+    comment = page.split('id="post-credit"', 1)[1].split("</textarea>", 1)[0]
     assert "https://twitch.tv/coolstreamer" in comment and "Clipped by Viewer123" in comment
     monkeypatch.setattr(scheduler, "clip_caption", lambda video, config: "🎥 Clip: twitch.tv/coolstreamer — follow them at https://twitch.tv/coolstreamer")
     assert any("clipper" in reason for reason in autopilot.hard_rule_failures(video_id, config))
