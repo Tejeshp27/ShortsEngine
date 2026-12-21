@@ -41,6 +41,8 @@ MIN_KEPT_SPEECH_SHARE = 0.7
 MAX_PUNCHLINE_EXTENSION_SECONDS = 4.0
 # How far ahead a full stop is looked for before a pause is taken as the sentence's end.
 SENTENCE_SEARCH_SECONDS = 8.0
+# A clip may run this much past its planned end to finish the sentence being said.
+MAX_FINISH_SENTENCE_SECONDS = 4.0
 # Music near the start: speech-to-text writes sung lyrics between "♪" marks.
 # A song this long that begins this soon after the start is cut off the opening
 # (draft 171 opened on 24 s of a song before anyone talked about the pizza).
@@ -398,6 +400,108 @@ def ending_end(start, end, spoken, sounds, payoff_time, tail_seconds, max_tail_s
     return round(new_end, 2), f"Ending trimmed {end - new_end:.1f}s {reason}"
 
 
+def is_finished(words, index):
+    """
+    Check whether words[index] ends a sentence.
+
+    Unlike ends_sentence(), the transcript running out does not count as a
+    pause: "push it to the" at the very end of the footage is unfinished.
+
+    Args:
+        words (list[dict]): Timed words, in order.
+        index (int): Which word.
+
+    Returns:
+        bool: True after . ! ? (or …), or when a real pause follows before the next word.
+    """
+    if has_end_mark(words[index]):
+        return True
+    following = index + 1
+    if following >= len(words):
+        return False
+    return words[following]["start"] - words[index]["end"] >= SENTENCE_PAUSE_SECONDS
+
+
+def end_after_word(words, index, tail_seconds):
+    """
+    Return an end time a moment after words[index], stopping before the next word starts.
+
+    Args:
+        words (list[dict]): Timed words, in order.
+        index (int): The last word to keep.
+        tail_seconds (float): Reaction time to keep after it.
+
+    Returns:
+        float: Seconds in source time.
+    """
+    end = words[index]["end"] + tail_seconds
+    following = index + 1
+    if following < len(words):
+        # Stop just before the next word. Whisper often gives back-to-back
+        # words (no gap): then end exactly on the last kept word.
+        end = min(end, words[following]["start"] - 0.05)
+        end = max(end, words[index]["end"])
+    return round(end, 2)
+
+
+def finish_on_sentence(start, end, words, tail_seconds, earliest_end, latest_end, allow_shorten=True):
+    """
+    Move a clip's end so it never stops in the middle of a sentence (owner, 2026-12-20).
+
+    The last word that starts before the end must finish a sentence and must
+    not be cut off. When it doesn't, the clip first runs on to finish that
+    sentence, up to MAX_FINISH_SENTENCE_SECONDS later; when the sentence goes
+    on longer than that, it ends after the last finished sentence instead
+    (at most MAX_SENTENCE_BACKTRACK_SECONDS earlier; else the end stays).
+
+    Args:
+        start (float): The clip's start in source seconds.
+        end (float): The planned end.
+        words (list[dict]): Every timed word (source time).
+        tail_seconds (float): Reaction time kept after the last word.
+        earliest_end (float): Never end before this (shortest length, punchline).
+        latest_end (float): Never end after this (longest length).
+        allow_shorten (bool): False for an end the owner set: it may only move later.
+
+    Returns:
+        tuple: (new end, note or "" when nothing changed).
+    """
+    words = sorted(words, key=lambda word: word["start"])
+    last = None
+    for index, word in enumerate(words):
+        if start <= word["start"] < end - 0.05:
+            last = index
+    if last is None:
+        return end, ""
+    cut_off = words[last]["end"] > end + 0.05
+    if not cut_off and is_finished(words, last):
+        return end, ""
+
+    # Run on to finish the sentence, when that is close.
+    for index in range(last, len(words)):
+        if words[index]["end"] - end > MAX_FINISH_SENTENCE_SECONDS:
+            break
+        if is_finished(words, index):
+            new_end = min(end_after_word(words, index, tail_seconds), latest_end)
+            if new_end >= words[index]["end"]:
+                return new_end, f"Ending moved {new_end - end:.1f}s later to finish the sentence"
+            break
+    if not allow_shorten:
+        return end, ""
+
+    # Otherwise end after the last sentence that was finished, unless that
+    # would throw away more than MAX_SENTENCE_BACKTRACK_SECONDS of the clip.
+    for index in range(last - 1, -1, -1):
+        if words[index]["end"] < earliest_end or words[index]["start"] < start:
+            break
+        if end - words[index]["end"] > MAX_SENTENCE_BACKTRACK_SECONDS:
+            break
+        if is_finished(words, index):
+            new_end = end_after_word(words, index, tail_seconds)
+            return new_end, f"Ending moved {end - new_end:.1f}s earlier to the last finished sentence"
+    return end, ""
+
+
 def song_end_time(spoken, start):
     """
     Find the end of a song that plays right at the start of a clip.
@@ -471,7 +575,7 @@ def after_opening_song(start, end, spoken, punchline_time, lead_seconds, minimum
 
 
 def plan_trim(start, end, words, sounds, motion, payoff_time, trim_settings, minimum_length, volume=None,
-              punchline=None):
+              punchline=None, maximum_length=None):
     """
     Work out the tightened clip: new start/end and which parts to keep.
 
@@ -487,6 +591,7 @@ def plan_trim(start, end, words, sounds, motion, payoff_time, trim_settings, min
         volume (list[float]): Per-second loudness in dB (optional); loud gaps are kept.
         punchline (str or None): The editor model's word-for-word quote of the
             punchline; the clip then ends just after it (see punchline_end()).
+        maximum_length (float or None): Never make the clip longer than this.
 
     Returns:
         dict: {"start", "end", "ranges" (kept parts from the new start; one part
@@ -530,6 +635,20 @@ def plan_trim(start, end, words, sounds, motion, payoff_time, trim_settings, min
     if new_end - new_start < minimum_length:
         new_start, new_end = start, max(end, start + minimum_length)
         notes = ["Kept as chosen (trimming would make it too short)"]
+    # Last: never stop in the middle of a sentence, and never cut the punchline.
+    earliest_end = new_start + minimum_length
+    if punchline_time is not None:
+        earliest_end = max(earliest_end, punchline_time)
+    elif payoff_time is not None and payoff_time < new_end:
+        earliest_end = max(earliest_end, payoff_time)
+    latest_end = new_end + MAX_FINISH_SENTENCE_SECONDS + trim_settings.reaction_tail_seconds
+    if maximum_length is not None:
+        latest_end = min(latest_end, new_start + maximum_length)
+    finished_end, note = finish_on_sentence(new_start, new_end, words, trim_settings.reaction_tail_seconds,
+                                            earliest_end, latest_end)
+    if note:
+        new_end = finished_end
+        notes.append(note)
     spoken = words_inside(words, new_start, new_end)
 
     # The typical loudness while people talk, to recognise loud reaction gaps.

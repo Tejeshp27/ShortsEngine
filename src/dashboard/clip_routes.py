@@ -566,10 +566,10 @@ def retry_failed(request: Request, channel: str, item_id: int = Form(...), kind:
 
 @router.post("/video/{video_id}/metadata")
 def edit_metadata(request: Request, video_id: int, title: str = Form(...), description: str = Form(""),
-                  youtube: bool = Form(False), tiktok: bool = Form(False),
-                  form_token: str = Form("")):
+                  youtube: bool = Form(False), tiktok: bool = Form(False), credit: str = Form(""),
+                  credit_box: bool = Form(False), form_token: str = Form("")):
     """
-    Save editable clip title/description from a checked form, returning approval to draft; return its review page.
+    Save the post title, caption and credit from the review page, returning approval to draft.
 
     Args:
         request: The current logged-in browser request.
@@ -578,12 +578,17 @@ def edit_metadata(request: Request, video_id: int, title: str = Form(...), descr
         description: The editable publishing description, before automatic attribution.
         youtube: Whether this clip should be sent to the configured YouTube account.
         tiktok: Whether this clip should be delivered to the configured TikTok inbox.
+        credit: The streamer credit to paste as a comment (also ends the caption);
+            empty means the standard credit.
+        credit_box: True when the form had the credit box; forms without it
+            leave the saved credit as it is.
         form_token: The secret form token used to reject cross-site submissions.
 
     Returns:
         A redirect to the video, now returned to review.
     """
     require_form_token(request, form_token)
+    from src.clips.maker import credit_comment, credit_problem, standard_credit
     from src.clips.metadata import mask_post_text
     from src.clips.store import get_clip_for_video
 
@@ -615,6 +620,18 @@ def edit_metadata(request: Request, video_id: int, title: str = Form(...), descr
             raise ValueError("Choose at least one publishing destination.")
         old_title = metadata.get("youtube_title") or video["story_title"] or ""
         old_description = metadata.get("description", "")
+        old_credit = credit_comment(clip)
+        new_credit = old_credit
+        if credit_box:
+            new_credit = credit.strip()
+            # The standard credit unchanged is not an edit: keep it automatic.
+            if new_credit and new_credit != standard_credit(clip):
+                problem = credit_problem(clip, new_credit)
+                if problem:
+                    raise ValueError(problem)
+                metadata["credit"] = new_credit
+            else:
+                metadata.pop("credit", None)
         metadata.update({"youtube_title": title.strip(), "description": description.strip(), "platforms": destinations})
         connection.execute("UPDATE clips SET metadata_json=? WHERE id=?", (json.dumps(metadata), clip["id"]))
         if metadata.get("hook_text"):
@@ -631,4 +648,5 @@ def edit_metadata(request: Request, video_id: int, title: str = Form(...), descr
     from src.clips.reviews import record_edit
     record_edit(video_id, "title", old_title, title.strip())
     record_edit(video_id, "post_caption", old_description, description.strip())
+    record_edit(video_id, "credit", old_credit, new_credit or standard_credit(clip))
     return redirect(f"/video/{video_id}")

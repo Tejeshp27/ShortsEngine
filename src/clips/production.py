@@ -505,10 +505,11 @@ def plan_clip_trim(settings, moment, words, sounds, motion, payoff, punchline, s
     """
     Decide which part of the moment the clip keeps.
 
-    A moment the owner set by hand in review is kept exactly as set: the
-    automatic trimmer once cut a 46-second re-cut down to 21 seconds because
-    it found a punchline early on (owner, 2026-12-20). Other moments are
-    tightened by trimming.plan_trim when trimming is on.
+    A moment the owner set by hand in review is kept as set: the automatic
+    trimmer once cut a 46-second re-cut down to 21 seconds because it found a
+    punchline early on (owner, 2026-12-20). Its end may only move a few
+    seconds later, to finish a sentence the owner's end cut into. Other
+    moments are tightened by trimming.plan_trim when trimming is on.
 
     Args:
         settings (ClipSettings): The channel's clip settings.
@@ -523,16 +524,24 @@ def plan_clip_trim(settings, moment, words, sounds, motion, payoff, punchline, s
     Returns:
         dict: {"start", "end", "ranges", "removed_seconds", "cuts", "notes"}.
     """
-    from src.clips.trimming import plan_trim
+    from src.clips.trimming import finish_on_sentence, plan_trim
     start, end = moment["start"], moment["end"]
+    longest = settings.clips.moment_max_seconds
     if settings.trimming.enabled and not moment.get("hand_picked"):
         volume = volume_for(source) if source else None
         # The editor's quoted punchline: the clip ends right after it (trimming.punchline_end).
         return plan_trim(start, end, words, sounds, motion, payoff, settings.trimming,
-                         settings.clips.moment_min_seconds, volume=volume, punchline=punchline)
+                         settings.clips.moment_min_seconds, volume=volume, punchline=punchline,
+                         maximum_length=longest)
     notes = []
     if moment.get("hand_picked"):
-        notes = ["Kept exactly as set in review (no automatic trimming)"]
+        notes = ["Kept as set in review (no automatic trimming)"]
+        finished_end, note = finish_on_sentence(start, end, words, settings.trimming.reaction_tail_seconds,
+                                                earliest_end=end, latest_end=start + longest,
+                                                allow_shorten=False)
+        if note:
+            end = finished_end
+            notes.append(note)
     return {"start": start, "end": end, "ranges": [(0.0, round(end - start, 3))], "removed_seconds": 0.0,
             "cuts": 0, "notes": notes}
 

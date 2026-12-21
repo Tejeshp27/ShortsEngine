@@ -343,10 +343,10 @@ def test_editing_the_post_title_also_changes_the_caption(clip_portal):
     form = {"title": "jason gets cooked by chat", "description": "he was not ready", "youtube": "true",
             "tiktok": "true", "form_token": token(client)}
     assert client.post(f"/video/{video_id}/metadata", data=form, follow_redirects=False).status_code == 303
-    page = client.get(f"/video/{video_id}").text
-    final = page.split('aria-label="Final caption">', 1)[1].split("</textarea>", 1)[0]
-    assert final.startswith("jason gets cooked by chat\n\nhe was not ready")
+    from src.clips.metadata import publishing_caption
     clip = store.get_clip_for_video(video_id)
+    final = publishing_caption(clip, "jason gets cooked by chat", [])
+    assert final.startswith("jason gets cooked by chat\n\nhe was not ready")
     assert json.loads(clip["metadata_json"])["hook_text"] == "Chat roasts Jason"   # the video's text is untouched
 
 

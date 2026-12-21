@@ -1036,8 +1036,69 @@ def test_a_moment_set_by_hand_in_review_is_kept_exactly():
     assert moment["hand_picked"]
     plan = plan_clip_trim(settings, moment, words, [], [], None, None)
     assert (plan["start"], plan["end"], plan["cuts"]) == (0.0, 46.0, 0)
-    assert plan["ranges"] == [(0.0, 46.0)]
+    assert plan["ranges"] == [(0.0, 46.0)]  # the last word ends a sentence
     # An automatically picked moment is still tightened as before.
     auto = saved_moment(dict(clip, pick_reason="Big reaction from chat."))
     assert not auto["hand_picked"]
     assert plan_clip_trim(settings, auto, words, [], [], None, None)["end"] < 46.0
+
+
+# ---------------------------------------------------------------------------
+# Endings (owner 2026-12-20: a clip must not stop in the middle of a sentence)
+# ---------------------------------------------------------------------------
+
+def test_an_ending_that_starts_a_new_sentence_finishes_it():
+    """Clip 391 ended on "He's puny gay. I'm" - the short next sentence is finished instead."""
+    words = make_words("he is puny gay.", 0) + make_words("I'm here.", 2.0) + make_words("so anyway we", 4.0)
+    # The planned end lands just after "I'm" (2.0-2.4 s).
+    end, note = trimming.finish_on_sentence(0, 2.45, words, tail_seconds=1.0, earliest_end=1.0, latest_end=60)
+    assert end == pytest.approx(2.9 + 0.1 - 0.05 + 0.5, abs=0.6)  # just after "here.", before "so"
+    assert end < 4.0 and end > 2.9
+    assert "finish the sentence" in note
+
+
+def test_an_unfinishable_sentence_goes_back_to_the_last_finished_one():
+    """Clip 392 ended on "meant to push it to the": with no end in reach, end after the last full sentence."""
+    words = make_words("that was crazy.", 0) + make_words("I meant to push it to the left side of the map and then", 1.6)
+    end, note = trimming.finish_on_sentence(0, 4.0, words, tail_seconds=1.0, earliest_end=1.0, latest_end=60)
+    assert 1.4 <= end < 1.6  # after "crazy." and before "I"
+    assert "earlier" in note
+
+
+def test_a_cut_word_counts_as_unfinished():
+    """An end that falls inside a word ("40. | Nice." cut mid-word) is moved off it."""
+    words = make_words("come on last one.", 0) + make_words("nice.", 2.0)
+    end, _ = trimming.finish_on_sentence(0, 2.2, words, tail_seconds=1.0, earliest_end=0.5, latest_end=60)
+    assert end >= 2.4
+
+
+def test_a_finished_ending_is_left_alone():
+    """Nothing moves when the clip already ends after a full stop."""
+    words = make_words("that was crazy.", 0) + make_words("next thing", 5.0)
+    assert trimming.finish_on_sentence(0, 2.4, words, 1.0, 1.0, 60) == (2.4, "")
+
+
+def test_endings_respect_the_shortest_and_longest_lengths():
+    """It never goes back past earliest_end (the punchline) or forward past latest_end (90 s cap)."""
+    words = make_words("that was crazy.", 0) + make_words("I meant to push it to the left side", 1.6)
+    end, _ = trimming.finish_on_sentence(0, 4.0, words, 1.0, earliest_end=3.0, latest_end=60)
+    assert end == 4.0
+    words = make_words("one two three four", 0) + make_words("five six.", 2.0)
+    end, _ = trimming.finish_on_sentence(0, 1.5, words, 1.0, earliest_end=1.0, latest_end=2.0)
+    assert end <= 2.0
+
+
+def test_a_hand_set_ending_may_finish_its_sentence_but_never_gets_shorter():
+    """The owner's end is only ever moved later, a few seconds at most, to finish the words."""
+    words = make_words("that was crazy.", 0) + make_words("I meant to push it to the left side of the map and then", 1.6)
+    assert trimming.finish_on_sentence(0, 4.0, words, 1.0, 1.0, 60, allow_shorten=False) == (4.0, "")
+    words = make_words("he is puny gay.", 0) + make_words("I'm here.", 2.0)
+    end, _ = trimming.finish_on_sentence(0, 2.45, words, 1.0, 1.0, 60, allow_shorten=False)
+    assert end > 2.9
+
+
+def test_back_to_back_words_end_exactly_on_the_last_word():
+    """Transcripts with no gaps between words ("here.[61.45-62.43] I'm[62.43-63.06]") never let the next word in."""
+    words = [{"word": "I'm", "start": 61.05, "end": 61.45}, {"word": "here.", "start": 61.45, "end": 62.43},
+             {"word": "I'm", "start": 62.43, "end": 63.06}]
+    assert trimming.end_after_word(words, 1, tail_seconds=1.0) == 62.43
