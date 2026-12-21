@@ -1,48 +1,51 @@
-{# templates/videos.html — the review queue: videos with one status. #}
+{# templates/videos.html — the review queue: videos with one status.
+   Review clips (/review) is the main way to review; this list is for looking at the queue. #}
 {% extends "base.html" %}
-{% block title %}Review Queue{% endblock %}
+{% set status_names = {"drafted":"In review","approved":"Pending delivery","posted":"Posted","rejected":"Rejected","failed":"Failed"} %}
+{% block title %}Review queue{% endblock %}
 {% block content %}
-<h1>Review Queue</h1>
-{% if channel %}<p>Channel · {{ channel }} &nbsp; <a href="/videos?status={{ status|urlencode }}">Show all channels</a></p>{% endif %}
-{# Review clips: the full clip page, one clip after another (this list is for looking at the queue). #}
-{% if status == 'drafted' and videos %}<p><a class="btn btn-primary" href="/review{% if channel %}?channel={{ channel|urlencode }}{% endif %}">Review clips: one after another</a> <span class="note">Opens the full clip page. After you post or reject, the next clip opens.</span></p>{% endif %}
-<p class="filters">
+<div class="page-heading">
+<div>
+<h1>Review queue</h1>
+{% if channel %}<p>Channel: {{ channel }} · <a href="/videos?status={{ status|urlencode }}">Show all channels</a></p>{% endif %}
+</div>
+{% if status == 'drafted' and videos %}<div class="heading-actions"><a class="btn btn-primary" href="/review{% if channel %}?channel={{ channel|urlencode }}{% endif %}">Review clips one by one</a></div>{% endif %}
+</div>
+<nav class="filters" aria-label="Clip status">
   {% for name in statuses %}
-  <a href="/videos?status={{ name }}{% if channel %}&amp;channel={{ channel|urlencode }}{% endif %}" {% if status == name %}aria-current="page"{% endif %}>{{ {"drafted":"In review","approved":"Pending delivery","posted":"Posted","rejected":"Rejected","failed":"Failed"}.get(name, name) }}</a>
+  <a href="/videos?status={{ name }}{% if channel %}&amp;channel={{ channel|urlencode }}{% endif %}" {% if status == name %}aria-current="page"{% endif %}>{{ status_names.get(name, name) }}</a>
   {% endfor %}
-</p>
+</nav>
 <div class="table-wrap">
 <table>
   <thead>
 <tr>
 <th>Clip</th>
-<th>Channel</th>
-<th>Status</th>
-<th>Cost</th>
-<th>Actions</th>
+<th class="hide-narrow">Channel</th>
+<th class="hide-narrow">Status</th>
+<th class="hide-narrow numeric">Cost</th>
+<th><span class="sr-only">Actions</span></th>
 </tr>
 </thead>
   <tbody>
     {% for video in videos %}
     <tr>
-      <td>
-<a href="/video/{{ video.id }}">{{ video.story_title[:55] }}</a>
-</td>
-      <td>{{ video.channel }}</td>
-      <td>
-<span class="badge badge-{{ video.status }}">{{ video.status }}</span>
-</td>
-      <td>${{ "%.4f"|format(video.total_cost_usd) }}</td>
+      <td><a class="cell-title" href="/video/{{ video.id }}" title="{{ video.story_title }}">{{ video.story_title }}</a></td>
+      <td class="hide-narrow">{{ video.channel }}</td>
+      <td class="hide-narrow"><span class="badge badge-{{ video.status }}">{{ status_names.get(video.status, video.status) }}</span></td>
+      <td class="hide-narrow numeric">${{ "%.2f"|format(video.total_cost_usd or 0) }}</td>
       <td>
         {% if video.status == "drafted" %}
-        <a class="btn btn-primary" href="/video/{{ video.id }}">Review clip</a>
-        <a class="btn btn-red" href="/video/{{ video.id }}#review">Reject…</a>
+        <div class="row-actions">
+        <a class="btn btn-small" href="/video/{{ video.id }}">Review</a>
+        <a class="btn btn-small btn-red" href="/video/{{ video.id }}#review">Reject</a>
+        </div>
         {% endif %}
       </td>
     </tr>
     {% else %}
     <tr>
-<td colspan="5" class="empty">No videos with status "{{ status }}"</td>
+<td colspan="5" class="empty">No clips here: nothing is {{ status_names.get(status, status)|lower }}.</td>
 </tr>
     {% endfor %}
   </tbody>

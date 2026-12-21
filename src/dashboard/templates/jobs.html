@@ -2,7 +2,6 @@
 {% extends 'base.html' %}{% import 'components.html' as ui %}{% block title %}Activity{% endblock %}{% block content %}
 <div class="page-heading">
 <div>
-<div class="eyebrow">Background work</div>
 <h1>Activity</h1>
 <p>Failed and interrupted jobs appear first.</p>
 </div>
@@ -21,7 +20,7 @@
 </thead>
 <tbody>{% for job in jobs %}<tr>
 <td>
-<a href="/jobs/{{ job.id }}">{{ job.kind|capitalize }}{% if job.dry_run %} · dry run{% endif %}</a>
+<a href="/jobs/{{ job.id }}">{{ job.kind|replace('_', ' ')|capitalize }}{% if job.dry_run %} · dry run{% endif %}</a>
 </td>
 <td>{{ job.channel }}</td>
 <td>{{ job.stage }}</td>

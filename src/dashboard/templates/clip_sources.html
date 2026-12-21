@@ -2,7 +2,7 @@
 {% extends 'base.html' %}
 {% block title %}Source videos — {{ config.name }}{% endblock %}
 {% block content %}
-<div class="page-heading"><div><div class="eyebrow"><a href="/clips/{{ channel }}">{{ config.name }}</a></div><h1>Source videos</h1><p>{{ stored_count }} stored locally on this page · {{ listed_count }} sources listed of {{ total_count }} matching sources (100 per type per page).</p></div></div>
+<div class="page-heading"><div><div class="crumb"><a href="/clips/{{ channel }}">{{ config.name }}</a></div><h1>Source videos</h1><p>{{ stored_count }} stored locally on this page · {{ listed_count }} sources listed of {{ total_count }} matching sources (100 per type per page).</p></div></div>
 <form method="get" class="panel"><label>Filter by creator <select name="streamer"><option value="">All creators</option>{% for creator in settings.streamers %}<option value="{{ creator.username|lower }}" {% if selected_streamer == creator.username|lower %}selected{% endif %}>{{ creator.username }}</option>{% endfor %}</select></label> <button class="btn">Filter sources</button></form>
 <p>Page {{ page }} {% if page > 1 %}<a class="btn" href="?page={{ page - 1 }}&amp;streamer={{ selected_streamer|urlencode }}">Previous sources</a>{% endif %} {% if has_next %}<a class="btn" href="?page={{ page + 1 }}&amp;streamer={{ selected_streamer|urlencode }}">Next sources</a>{% endif %}</p>
 {% if config.get('acquisition',{}).get('only') %}<section class="panel"><h2>Acquisition phase</h2><p>Automatic discovery saves public metadata only. Upload authorized footage below. Transcription, editing and scheduled posting are paused.</p></section>{% endif %}

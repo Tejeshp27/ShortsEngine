@@ -1,15 +1,15 @@
 {# Live progress and durable outcomes. Polling is in the local dashboard.js. #}
-{% extends 'base.html' %}{% block title %}{{ job.kind|capitalize }} progress{% endblock %}{% block content %}
+{% extends 'base.html' %}{% block title %}{{ job.kind|replace('_', ' ')|capitalize }} progress{% endblock %}{% block content %}
 <div class="page-heading">
 <div>
-<div class="eyebrow">
+<div class="crumb">
 <a href="/jobs">Activity</a> / {{ job.channel }}</div>
-<h1>{{ job.kind|capitalize }}{% if job.dry_run %} · dry run{% endif %}</h1>
+<h1>{{ job.kind|replace('_', ' ')|capitalize }}{% if job.dry_run %} · dry run{% endif %}</h1>
 <p>The work continues if you leave this page. Refresh to check progress if JavaScript is disabled.</p>
 </div>
 <span class="badge badge-{{ job.status }}">{{ job.status }}</span>
 </div>
-{% if job.kind == 'publish' %}<p><a class="btn" href="/review">Continue reviewing →</a></p>{% endif %}
+{% if job.kind == 'publish' %}<p><a class="btn" href="/review">Continue reviewing</a></p>{% endif %}
 <section class="panel" data-job-id="{{ job.id }}" data-job-status="{{ job.status }}">
 <h2 id="job-stage" aria-live="polite">{{ job.stage }}</h2>
 <progress id="job-progress" class="progress" max="100" value="{{ job.progress }}" aria-label="Job progress">{{ job.progress }}%</progress>

@@ -49,16 +49,16 @@
 <p class="meta">
 <span class="badge badge-{{ video.status }}">{{ status_names.get(video.status, video.status) }}</span>
 · {{ clip.streamer }}{% if clip_seconds %} · {{ '%.0f'|format(clip_seconds) }} seconds{% endif %} · clip number {{ video.id }}
-{% if source_url %} · <a href="{{ source_url }}" target="_blank" rel="noopener noreferrer">Watch the original clip ↗</a>{% endif %}
+{% if source_url %} · <a href="{{ source_url }}" target="_blank" rel="noopener noreferrer">Original clip ↗</a>{% endif %}
 </p>
 </div>
 
 {% if saved_message %}<p class="notice" role="status">{{ saved_message }}{% if posting_job_id %} <a href="/jobs/{{ posting_job_id }}">See its posting progress</a>{% endif %}</p>{% endif %}
 {% if active_job_id %}<p class="notice">This clip is being re-cut right now, so the video here is still the old one. <a href="/jobs/{{ active_job_id }}">See the progress</a></p>{% endif %}
 
-{% if review_checks.warnings %}<div class="notice check-list">
-<strong>{{ 'Posting blocked' if review_checks.state == 'failed' else 'Needs review: check these before posting' }}</strong>
-<ul>{% for warning in review_checks.warnings %}<li>{{ warning }}</li>{% endfor %}</ul>
+{% if review_checks.warnings %}<div class="notice check-list{% if review_checks.state == 'failed' %} is-blocked{% endif %}">
+<strong>{{ 'Posting is blocked' if review_checks.state == 'failed' else 'Check these before posting' }}</strong>
+<ul>{% for warning in review_checks.warnings %}<li>{{ warning|code_spans }}</li>{% endfor %}</ul>
 </div>{% endif %}
 {# Another live video shows the same moment (src/clips/duplicates.py): post only one. #}
 {% if same_moment %}<div class="notice check-list"><strong>Same moment as another clip: post only one</strong>
@@ -87,10 +87,11 @@
 {% if video.status == 'drafted' %}
 <input type="hidden" name="submission_id" value="{{ review_post.submission_id }}">
 <input type="hidden" name="next_clip" value="true">
-<p><button type="submit" class="btn btn-primary btn-large" formaction="/review/{{ video.id }}/post" name="confirmed" value="true" data-post-targets="{{ review_post.targets }}">Post</button>
-<span class="note">{{ review_post.targets }} · Counts as accepted after delivery. The next waiting clip opens.</span></p>
+<div class="decision-row"><button type="submit" class="btn btn-primary btn-large" formaction="/review/{{ video.id }}/post" name="confirmed" value="true" data-post-targets="{{ review_post.targets }}">Post</button>
+<span class="note">To {{ review_post.targets }}. Counts as accepted once delivered, then the next waiting clip opens.</span></div>
 {% else %}<p><button class="btn" name="decision" value="approved">Restore approval</button></p>{% endif %}
-{% elif review_checks.state != 'failed' %}<p class="note">Posting needs a rendered file and a destination.</p>{% endif %}
+{% elif review_checks.state == 'failed' %}<p class="note">This clip can't be posted until the problem above is fixed. Re-cut it below, or reject it.</p>
+{% else %}<p class="note">Posting needs a rendered file and a destination.</p>{% endif %}
 <fieldset class="form-group reasons">
 <legend>Or reject it: tick every reason that fits</legend>
 {% for reason in reason_config.reasons %}<label class="checkbox"><input type="checkbox" name="reasons" value="{{ reason.code }}"> {{ reason.label }}</label>

@@ -3,7 +3,7 @@
 {% block title %}{{ config.name }}{% endblock %}{% block content %}
 <div class="page-heading">
 <div>
-<div class="eyebrow">
+<div class="crumb">
 <a href="/channels">Channels</a> / {{ channel }}</div>
 <h1>{{ config.name }}</h1>
 <p>{{ config.niche }}</p>
@@ -76,7 +76,7 @@
 </div>{{ ui.video_table(best_videos) }}
 <div class="section-heading">
 <h2>Recent content</h2>
-<a href="/library?channel={{ channel }}">All content →</a>
+<a href="/library?channel={{ channel }}">All content</a>
 </div>{{ ui.video_table(recent_videos) }}
 <details class="panel">
 <summary>Channel settings</summary>

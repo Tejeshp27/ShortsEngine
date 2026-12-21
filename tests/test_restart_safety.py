@@ -53,7 +53,10 @@ def test_failed_clip_can_only_be_rejected_or_recut(clip_portal, quality):
     execute("UPDATE clips SET quality_json=? WHERE video_id=?", (json.dumps(quality), video_id))
     assert not approve_video(video_id)
     assert not post_options(get_video_by_id(video_id))
-    assert "Posting blocked" in client.get(f"/video/{video_id}").text
+    page = client.get(f"/video/{video_id}").text
+    assert "Posting is blocked" in page
+    # The decision panel says why there is no Post button and what to do instead.
+    assert "can't be posted until the problem above is fixed" in page
     assert review_video(video_id, "rejected", reasons=["bad_end"])
     assert get_video_by_id(video_id)["status"] == "rejected"
 
@@ -195,3 +198,13 @@ def test_retitle_cannot_overwrite_a_new_review_edit(clip_portal):
     assert not result
     assert get_video_by_id(video_id)["story_title"] == video["story_title"]
     assert "owner caption" in store.get_clip_for_video(video_id)["metadata_json"]
+
+
+def test_check_warnings_show_commands_as_code():
+    """Show `backtick` commands in a check warning as code, and escape everything else."""
+    from src.dashboard.app import code_spans
+
+    shown = str(code_spans("Approve it with `layout-approve ddg` <b>now</b>"))
+    assert shown == "Approve it with <code>layout-approve ddg</code> &lt;b&gt;now&lt;/b&gt;"
+    # A lone backtick has no pair, so it stays as typed.
+    assert str(code_spans("one ` only")) == "one ` only"

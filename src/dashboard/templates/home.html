@@ -5,7 +5,7 @@
 {% set waiting = counts.get('drafted', 0) %}
 <div class="overview-title">
   <h1>Overview</h1>
-  <a class="btn btn-primary" href="{{ '/review' if waiting else recordings_url }}">{{ 'Start reviewing' if waiting else 'Manage recordings' }} →</a>
+  <a class="btn btn-primary" href="{{ '/review' if waiting else recordings_url }}">{{ 'Start reviewing' if waiting else 'Manage recordings' }}</a>
 </div>
 <nav class="status-strip" aria-label="Clip status">
   {% for label, value, url in [
@@ -13,32 +13,30 @@
     ('In review',waiting,'/videos'),
     ('Rejected',counts.get('rejected',0),'/videos?status=rejected'),
     ('Posted',counts.get('posted',0),'/videos?status=posted')] %}
-    <a href="{{ url }}"><span>{{ label }} <span aria-hidden="true">↗</span></span><b>{{ value }}</b></a>
+    <a href="{{ url }}">{{ label }}<b>{{ value }}</b></a>
   {% endfor %}
 </nav>
 <div class="studio-layout">
   <div>
     <section class="work-list">
-      <header><h2>Review queue</h2><a href="/videos">View all →</a></header>
+      <header><h2>Review queue</h2><a href="/videos">View all</a></header>
       {% for draft in drafts %}
       <a class="work-row" href="/video/{{ draft.id }}">
-        <span class="clip-index">▶</span>
         <span><b>{{ draft.story_title }}</b><small>{{ draft.streamer or draft.channel }}{% if draft.duration %} · {{ draft.duration|round|int }}s{% endif %}</small></span>
-        <span>Review ›</span>
+        <span class="go">Review</span>
       </a>
       {% else %}
       <div class="queue-empty">
         <b>Nothing to review yet</b>
         <p>{% if sessions %}{{ sessions|length }} stream{{ 's' if sessions|length != 1 }} recording now. {% if chunk_minutes %}Clips are picked from each {{ chunk_minutes }}-minute segment once it finishes.{% else %}New clips appear here after processing.{% endif %}{% else %}New clips appear here after a recording is processed.{% endif %}</p>
-        <a href="{{ recordings_url }}#recordings">Check recordings →</a>
+        <a href="{{ recordings_url }}#recordings">Check recordings</a>
       </div>
       {% endfor %}
     </section>
     <section class="work-list">
-      <header><h2>Recent activity</h2><a href="/jobs">All activity →</a></header>
+      <header><h2>Recent activity</h2><a href="/jobs">All activity</a></header>
       {% for job in jobs %}
       <a class="work-row" href="/jobs/{{ job.id }}">
-        <span class="job-state {{ job.status }}" aria-hidden="true">{{ '✓' if job.status == 'succeeded' else '!' if job.status == 'failed' else '•' }}</span>
         <span><b>{{ job.kind|replace('_',' ')|capitalize }}</b><small>{{ job.stage }} · <time datetime="{{ job.created_at }}">{{ job.created_at[:16] }}</time></small></span>
         <span class="badge badge-{{ job.status }}">{{ job.status }}</span>
       </a>
@@ -46,10 +44,9 @@
     </section>
   </div>
   <section class="work-list" id="live-sessions">
-    <header><h2>Recordings</h2><a href="{{ recordings_url }}">Manage →</a></header>
+    <header><h2>Recordings</h2><a href="{{ recordings_url }}">Manage</a></header>
     {% for session in sessions %}
     <a class="work-row" href="/clips/{{ session.channel }}#streamer-{{ session.platform }}-{{ session.streamer|lower }}">
-      <span class="initial">{{ session.streamer[:2]|upper }}</span>
       <span><b>{{ session.streamer }}</b><small>{{ session.platform|title }}</small></span>
       <span class="elapsed" data-start="{{ session.started_at }}">Recording</span>
     </a>
