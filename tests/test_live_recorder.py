@@ -321,6 +321,7 @@ def test_chunks_become_overlapping_recordings_and_files_are_cleared(space):
     settings = load_clip_settings(config)
     folder = space / "recordings/live/twitch/teststreamer/session"
     record_fake_stream(folder, 52, 25)
+    (folder / "process.log").write_text("Recorder started")
     # Chat burst 30 s into the stream; clock maps stream time to clock time 1:1.
     (folder / "clock.jsonl").write_text(json.dumps({"wall": 5000, "stream": 0}) + "\n")
     (folder / "chat.jsonl").write_text(json.dumps({"wall": 5034, "count": 40}) + "\n")

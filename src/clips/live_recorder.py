@@ -1231,7 +1231,7 @@ def finalize_session(channel, config, settings, session):
             return result
         # A crash can leave media that FFmpeg never added to the segment list.
         # Only capture metadata may remain when we remove the session directory.
-        metadata = {CLOCK_FILE, CHAT_FILE, SEGMENT_LIST, DONE_FILE, "capture.log"}
+        metadata = {CLOCK_FILE, CHAT_FILE, SEGMENT_LIST, DONE_FILE, "capture.log", "process.log"}
         for path in folder.iterdir():
             if path.name not in metadata or path.is_symlink() or not path.is_file():
                 result["errors"].append(f"Keeping unprocessed recording file: {path.name}")
