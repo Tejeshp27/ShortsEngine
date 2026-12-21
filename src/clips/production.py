@@ -501,6 +501,42 @@ def run_safety_filter(config, settings, clip, source, start, end, words, sounds,
     return record, spans
 
 
+def plan_clip_trim(settings, moment, words, sounds, motion, payoff, punchline, source=None):
+    """
+    Decide which part of the moment the clip keeps.
+
+    A moment the owner set by hand in review is kept exactly as set: the
+    automatic trimmer once cut a 46-second re-cut down to 21 seconds because
+    it found a punchline early on (owner, 2026-12-20). Other moments are
+    tightened by trimming.plan_trim when trimming is on.
+
+    Args:
+        settings (ClipSettings): The channel's clip settings.
+        moment (dict): {"start", "end", "hand_picked", ...} in source seconds.
+        words (list[dict]): Timed words (source time).
+        sounds (list[dict]): Per-second sound chances (may be empty).
+        motion (list[float]): Per-second picture change (may be empty).
+        payoff (float or None): When the payoff happens.
+        punchline (str or None): The editor's quoted punchline.
+        source (str or None): The source video, for loudness; None skips it.
+
+    Returns:
+        dict: {"start", "end", "ranges", "removed_seconds", "cuts", "notes"}.
+    """
+    from src.clips.trimming import plan_trim
+    start, end = moment["start"], moment["end"]
+    if settings.trimming.enabled and not moment.get("hand_picked"):
+        volume = volume_for(source) if source else None
+        # The editor's quoted punchline: the clip ends right after it (trimming.punchline_end).
+        return plan_trim(start, end, words, sounds, motion, payoff, settings.trimming,
+                         settings.clips.moment_min_seconds, volume=volume, punchline=punchline)
+    notes = []
+    if moment.get("hand_picked"):
+        notes = ["Kept exactly as set in review (no automatic trimming)"]
+    return {"start": start, "end": end, "ranges": [(0.0, round(end - start, 3))], "removed_seconds": 0.0,
+            "cuts": 0, "notes": notes}
+
+
 def produce_clip(config, settings, clip, moment, words, video_path, notes_path):
     """
     Make one finished clip with the new editing path; save it and its records.
@@ -531,7 +567,6 @@ def produce_clip(config, settings, clip, moment, words, video_path, notes_path):
     from src.clips.qa import QARejected, evaluate
     from src.clips.quality import check_export
     from src.clips.ranking import DEFAULT_PROFILE, load_profile
-    from src.clips.trimming import plan_trim
     from src.video.clip_render import probe_video, render_clip_video
 
     began = time.time()
@@ -555,16 +590,9 @@ def produce_clip(config, settings, clip, moment, words, video_path, notes_path):
     motion = motion_for(source)
 
     # 1. Trim.
-    start, end = moment["start"], moment["end"]
-    payoff = payoff_time_for(signals, start, end)
-    if settings.trimming.enabled:
-        # The editor's quoted punchline: the clip ends right after it (trimming.punchline_end).
-        trim = plan_trim(start, end, words, sounds, motion, payoff, settings.trimming,
-                         settings.clips.moment_min_seconds, volume=volume_for(source),
-                         punchline=review.get("punchline") or None)
-    else:
-        trim = {"start": start, "end": end, "ranges": [(0.0, round(end - start, 3))], "removed_seconds": 0.0,
-                "cuts": 0, "notes": []}
+    payoff = payoff_time_for(signals, moment["start"], moment["end"])
+    trim = plan_clip_trim(settings, moment, words, sounds, motion, payoff, review.get("punchline") or None,
+                          source=source)
     start, end = trim["start"], trim["end"]
 
     # 2. Captions (source time).
