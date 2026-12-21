@@ -311,3 +311,18 @@ def test_revoking_works_whatever_order_the_keys_are_in(tmp_path):
     assert by_name["First_One"].permission_revoked and not by_name["second_one"].permission_revoked
     permissions.change_revocation(path, "FIRST_ONE", False)
     assert yaml.safe_load(path.read_text()) == config
+
+
+def test_cross_platform_permission_change_requires_platform(tmp_path):
+    """Only revoke the selected platform if two accounts share a login."""
+    path = tmp_path / "channel.yaml"
+    original = YAML_TEXT.replace("second_one", "first_one")
+    path.write_text(original)
+    with pytest.raises(ValueError, match="--platform"):
+        permissions.change_revocation(path, "first_one", True)
+    assert path.read_text() == original
+    permissions.change_revocation(path, "first_one", True, platform="kick")
+    twitch, kick = load_clip_settings(yaml.safe_load(path.read_text())).streamers
+    assert not twitch.permission_revoked and kick.permission_revoked
+    permissions.change_revocation(path, "first_one", False, platform="kick")
+    assert path.read_text() == original

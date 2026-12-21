@@ -69,3 +69,7 @@ _to_delete/
 # Database and golden-clip backups, and the generated code map
 backups/
 graphify-out/
+
+# Local permission file backups and locks
+channels/*.yaml.lock
+channels/*.yaml.bak
