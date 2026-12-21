@@ -763,3 +763,11 @@ def test_pipeline_waits_while_owner_recuts_render(portal):
     jobs.enqueue_job("variety", "clip_render", {"video_id": video_id}, True, "owner-recut")
     with pytest.raises(ValueError, match="already being rendered"):
         jobs.enqueue_job("variety", "clip_pipeline", {}, True, "pipeline-later")
+
+
+def test_owner_recuts_run_at_full_speed_while_automatic_jobs_stay_quiet():
+    """Owner 2026-12-20: a re-cut is waited for, so it skips background mode; the pipeline stays quiet."""
+    from src.dashboard import worker
+    assert not worker.runs_quietly("clip_render", quiet_setting=True)
+    assert worker.runs_quietly("clip_pipeline", quiet_setting=True)
+    assert not worker.runs_quietly("clip_pipeline", quiet_setting=False)

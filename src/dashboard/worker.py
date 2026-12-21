@@ -276,6 +276,26 @@ def time_limit_reached(signum, frame):
     raise TimeoutError("This job exceeded the configured time limit. Any saved draft remains in the library.")
 
 
+# Jobs the owner sits and waits for. They run at normal priority even when
+# jobs.quiet is on (owner, 2026-12-20: a re-cut should take a minute or two,
+# not ten). Automatic work like the clips pipeline stays quiet.
+WAITED_FOR_KINDS = ("clip_render",)
+
+
+def runs_quietly(kind, quiet_setting):
+    """
+    Decide whether a job of this kind runs in quiet (background) mode.
+
+    Args:
+        kind (str): The job's kind, e.g. "clip_render".
+        quiet_setting (bool): config/dashboard.yaml jobs.quiet.
+
+    Returns:
+        bool: True when the job should lower its priority.
+    """
+    return quiet_setting and kind not in WAITED_FOR_KINDS
+
+
 def run_quietly():
     """
     Lower this job's priority so it does not make the computer loud or slow.
@@ -298,14 +318,16 @@ def main():
     Run the job whose ID was given on the command line.
 
     Also starts the heartbeat thread and an alarm that stops the job
-    after `max_job_minutes`. Jobs run at low priority (config/dashboard.yaml
-    jobs.quiet) so the computer stays quiet.
+    after `max_job_minutes`. Automatic jobs run at low priority
+    (config/dashboard.yaml jobs.quiet) so the computer stays quiet; the
+    owner's re-cuts run at normal priority (runs_quietly).
     """
     load_dotenv()
     create_tables()
-    if job_settings().quiet:
-        run_quietly()
     job_id = sys.argv[1]
+    record = job_record(job_id)
+    if record and runs_quietly(record["kind"], job_settings().quiet):
+        run_quietly()
 
     finished = threading.Event()
     threading.Thread(target=heartbeat, args=(job_id, finished), daemon=True).start()
