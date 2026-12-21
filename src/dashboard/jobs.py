@@ -17,9 +17,10 @@
 # Safety rules, all checked together inside one database lock so two
 # clicks at the same moment cannot both slip through:
 #   - the same form sent twice creates only one job
-#   - only `max_in_progress` heavy jobs at a time (this computer can
-#     comfortably render one video at once); light jobs may run beside
-#     them, one per channel and kind
+#   - automatic heavy work (the clips pipeline) waits for a free slot
+#     (`max_in_progress` heavy jobs at a time); the owner's re-cuts are
+#     never refused for capacity, only one per clip at a time; light jobs
+#     may run beside them, one per channel and kind
 #   - the job's spending allowance must fit in today's limit
 #   - only a "publish" job posts, and only an approved video
 # =============================================================
@@ -376,7 +377,11 @@ def check_capacity(active_jobs, kind, settings):
     Refuse a heavy job if too many heavy jobs are already active.
 
     Light jobs (finding clips, collecting statistics) are not limited
-    here, so they still work while a long render is running.
+    here, so they still work while a long render is running. The owner's
+    re-cuts are not limited either (owner, 2026-12-20): reviewing must never
+    wait for another render. They still count against automatic work, so the
+    pipeline waits while re-cuts run. The same clip can't be re-cut twice at
+    once (check_not_duplicate).
 
     Args:
         active_jobs (list): Rows of queued or running jobs.
@@ -386,7 +391,7 @@ def check_capacity(active_jobs, kind, settings):
     Raises:
         ValueError: If no heavy-job slot is free.
     """
-    if kind not in HEAVY_KINDS:
+    if kind not in HEAVY_KINDS or kind == "clip_render":
         return
     heavy_count = 0
     for job in active_jobs:

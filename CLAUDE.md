@@ -43,8 +43,9 @@ visibility from a successful TikTok inbox delivery.
 Auto-picked clips include five seconds of available footage before and after
 the suggested moment so the owner can trim in review.
 
-The dashboard permits two heavy jobs so a manual re-cut can run beside clip
-analysis. Keep per-video duplicate render protection in place.
+The owner must always be able to re-cut a clip, even while other renders run:
+manual re-cuts are never refused for capacity. Automatic clip analysis waits
+for a free heavy-job slot. Keep per-video duplicate render protection in place.
 
 See [owner decisions and permission dates](docs/DECISIONS.md). Preserve draft
 reservations and review versions. Block delivery of unfinished re-cuts or failed
