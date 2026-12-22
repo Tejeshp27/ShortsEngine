@@ -20,6 +20,10 @@ jobs:
     name: Run pytest
     # Use the latest Ubuntu runner (free for public repos).
     runs-on: ubuntu-latest
+    # The clipping project lives in its own folder; run every command there.
+    defaults:
+      run:
+        working-directory: clips-pipeline
 
     steps:
       # Step 1: Check out the repository code.
@@ -34,6 +38,7 @@ jobs:
           python-version: "3.12"
           # Cache pip packages so the CI run is faster on repeat runs.
           cache: "pip"
+          cache-dependency-path: clips-pipeline/requirements.txt
 
       # Step 3: Install all dependencies from requirements.txt.
       - name: Install dependencies
@@ -52,3 +57,21 @@ jobs:
           # Provide a dummy key so code that checks os.getenv("ANTHROPIC_API_KEY")
           # doesn't fail during import or initialization.
           ANTHROPIC_API_KEY: "test-key-not-real"
+
+  other-projects:
+    name: Animated shorts and tools
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out code
+        uses: actions/checkout@v4
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Install pytest
+        run: pip install pytest
+      - name: Test the animated shorts
+        run: python -m pytest -v
+        working-directory: animated-shorts
+      - name: Test the Mac move script
+        run: python -m pytest -v tools/tests
