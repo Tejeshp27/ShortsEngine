@@ -38,7 +38,8 @@ These are the standing choices after the December 2026 restart. See
 ## Permissions
 
 Dates are the owner's recorded confirmations. Update this table and the channel
-configuration together. The live configuration determines eligibility, including
+configuration together. On 2026-12-22 the owner confirmed having written permission from
+every streamer listed. The original dates and screenshots are still to be added. The live configuration determines eligibility, including
 disabled sources and revocations.
 
 | Streamer | Platform | Permission date | Enabled |

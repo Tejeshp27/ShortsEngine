@@ -53,9 +53,9 @@ A realistic target is **90% automatic: about 10 minutes of your time a day**, no
 
 ## Risks bigger than the code
 
-- **Permission proof.** The settings say consent was "confirmed in chat" with "date and method not
-  supplied". An older note says you do not know Jason and cancelled asking him to log in. Save a
-  screenshot of each streamer's written yes. Without one, pause that streamer.
+- **Permission proof.** On 22 December you confirmed that you have written permission from every
+  streamer. The settings still say "date and method not supplied". Save a screenshot of each one in
+  `permissions/` (git ignores it) and fill in the real dates, so you can answer a copyright claim.
 - **Earning money on YouTube.** YouTube's reused content rule applies **even with permission**.
   Clips need a clear difference from the original, such as commentary or a story. Captions and a new
   layout may not be enough. Plan for this before counting on income.
@@ -71,7 +71,7 @@ results that quote them, so read the pages linked at the end before relying on t
 
 Mostly your work. No new features.
 
-- [ ] Save written proof of permission for each streamer. Pause any without it.
+- [ ] Save a screenshot of each written permission and fill in its real date.
 - [ ] Check that the channel posts to the clips accounts, not the old news accounts.
 - [ ] Send one test to TikTok and confirm that it reaches your inbox.
 - [ ] Focus on 2 or 3 streamers, not 10. More data on fewer people teaches faster.
