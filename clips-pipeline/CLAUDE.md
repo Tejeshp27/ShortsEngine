@@ -9,7 +9,7 @@ the post text. The review page also provides a copyable comment. The on-screen
 credit is optional. Keep live autopilot off until the safety work in
 `docs/AUTOPILOT_PLAN.md` is complete and the owner approves enabling it.
 
-The dashboard has two projects, Clips and Animated, each with its own menu colour.
+The dashboard has two projects, Clips and Animated, chosen at the top of the menu.
 Clips groups Studio, Insights and Manage. Preserve mobile navigation. The Animated
 section only reads the files in `../animated-shorts`; never import its code.
 Review clips (/review) is the owner's main review flow: it opens the full clip

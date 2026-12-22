@@ -36,6 +36,9 @@ shortsengine.db.*
 # --- macOS system files ---
 .DS_Store
 
+# --- Other projects kept in this folder, each in its own private repo ---
+/animated-shorts/
+
 # --- Editor files ---
 .vscode/
 .idea/
