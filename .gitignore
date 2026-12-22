@@ -29,7 +29,7 @@ models/
 # --- Database (contains real video data; each environment has its own) ---
 shortsengine.db
 # The Docker setup keeps the database in data/ instead.
-data/
+/clips-pipeline/data/
 
 # --- macOS system files ---
 .DS_Store
@@ -43,21 +43,21 @@ data/
 permissions/
 
 # Creator-supplied media is private and can be very large.
-/recordings/
+/clips-pipeline/recordings/
 
 # --- Large research data (kept on this computer, too big for git) ---
-# The research reports and the small label/summary files in docs/research/ stay
+# The research reports and the small label/summary files in research/data/ stay
 # tracked. These four hold the raw per-video numbers behind them (39 MB together).
-docs/research/tiktok_videos_2026-11-21.jsonl
-docs/research/tiktok_faces_2026-11-21.jsonl.gz
-docs/research/tiktok_sound_tags_2026-11-21.jsonl.gz
-docs/research/tiktok_content_measures_2026-11-21.jsonl
+research/data/tiktok_videos_2026-11-21.jsonl
+research/data/tiktok_faces_2026-11-21.jsonl.gz
+research/data/tiktok_sound_tags_2026-11-21.jsonl.gz
+research/data/tiktok_content_measures_2026-11-21.jsonl
 
 # --- Log files (the services write theirs to output/, which is ignored above) ---
 *.log
 
 # --- Golden test sources (real stream footage; made locally by `python -m src.clips.golden sources`) ---
-tests/golden/sources/
+clips-pipeline/tests/golden/sources/
 
 # R history file an editor leaves behind (not part of this project)
 .Rhistory
@@ -71,5 +71,13 @@ backups/
 graphify-out/
 
 # Local permission file backups and locks
-channels/*.yaml.lock
-channels/*.yaml.bak
+clips-pipeline/channels/*.yaml.lock
+clips-pipeline/channels/*.yaml.bak
+
+# Node packages and rendered animated shorts (both can be made again)
+node_modules/
+/animated-shorts/renders/
+
+# Files the render script copies into each short
+/animated-shorts/shorts/*/vendor/
+.hyperframes/

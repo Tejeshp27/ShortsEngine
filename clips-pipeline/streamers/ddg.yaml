@@ -1,0 +1,22 @@
+# Layout profile for ddg — made by src/clips/facecam.py, safe to edit by hand.
+# Check the box: python -m src.clips --channel twitch_clips layout-preview ddg
+# Approve it:    python -m src.clips --channel twitch_clips layout-approve ddg
+username: ddg                     # the streamer's login (as in channels/*.yaml)
+default_layout: fit                   # split = detect per clip (facecam on top when visible); fit/full/face_crop = always that layout
+facecam: null                        # no webcam box known yet
+found_by: hand                       # border = the webcam's frame was found; head = head and shoulders (no frame); hand = typed in
+facecam_type: none                   # box = webcam with a frame; cutout = person with no frame (green screen), cropped with padding; none
+hide_facecam_in_gameplay: default   # blur = cover the small webcam in the gameplay (face not shown twice); keep = leave it; default = channel setting
+gameplay_mode: stack                    # full = the WHOLE stream (default); focus / stack = OPT-IN crops (stack: face fills the top, game fills the bottom; face never cut)
+camera_only_style: fit                # IRL / camera-only parts: fit = whole picture; face_crop = OPT-IN full-screen crop around the people; default = channel setting
+layout_reason: "Owner 2026-12-20: DDG streams a room camera with no webcam panel, so the whole picture is shown"   # why this layout was chosen (research/LAYOUT_RESEARCH.md)
+approved: true                      # true once you checked the preview; until then every clip using it is marked needs review
+approved_at: "2026-12-20"      # the day the owner approved this layout
+detected_from: "cache/clips/recordings/f50ad42ce78dc064f88078fbbdc9dcd8fa652a4b7dc082ddf76a2e164c86ad18.mp4"   # the video the box was measured on
+detected_at: "2026-12-20"      # the day it was measured
+source_size: "1920x1080"      # the picture size it was measured on
+previous_facecam:                    # the box used before the last automatic re-detection
+  x: 0.2495
+  y: 0.2512
+  width: 0.0584
+  height: 0.1131

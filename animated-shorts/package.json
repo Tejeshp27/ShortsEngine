@@ -1,0 +1,7 @@
+{
+  "name": "animated-shorts",
+  "private": true,
+  "description": "Animated vertical shorts drawn in HTML and rendered to MP4 by HyperFrames",
+  "engines": { "node": ">=22.19" },
+  "dependencies": { "gsap": "3.15.1", "hyperframes": "0.10.59" }
+}
