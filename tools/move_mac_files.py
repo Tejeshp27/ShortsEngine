@@ -9,6 +9,7 @@ Nothing is deleted except Python's own __pycache__ folders and empty folders.
 import argparse
 import os
 import plistlib
+import re
 import shutil
 import sqlite3
 import subprocess
@@ -21,6 +22,9 @@ LABELS = ["com.shortsengine.clips", "com.shortsengine.dashboard"]
 PRIVATE = [".env", ".venv", "shortsengine.db", "shortsengine.db-wal", "shortsengine.db-shm", "output", "cache",
            "data", "models", "recordings", "permissions", "backups", "_to_delete", "tests/golden/sources",
            "docs/TASTE_GUIDE.proposed.md"]
+# Matches a ShortsEngine program in a `ps` line: a number, any Python, then "-m src.<part>".
+# Quotes and shell symbols are excluded, so a terminal command that mentions one does not count.
+PROGRAM = re.compile(r"""^\s*\d+\s+[^'"&|;]*[Pp]ython[\d.]*\s(-\w+\s)*-m src\.(clips|dashboard|publishing|analytics|storage|main)\b""")
 OLD_CODE_FOLDERS = ["src", "tests", "config", "channels", "streamers", "assets", "docs/research"]
 
 
@@ -58,17 +62,21 @@ def find_blockers(root, moves):
     return problems
 
 
-def project_processes(root):
-    """Return the `ps` lines of ShortsEngine programs that are still running from root."""
-    lines = subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout.splitlines()
-    python = str(root / ".venv")
-    return [line.strip() for line in lines if " -m src." in line and python in line]
+def project_processes():
+    """
+    Return the `ps` lines of ShortsEngine programs that are still running.
+
+    Homebrew's Python on a Mac shows its own path, not the project's .venv, so
+    the module names are what identify our programs.
+    """
+    lines = subprocess.run(["ps", "-axwwo", "pid=,command="], check=True, capture_output=True, text=True).stdout.splitlines()
+    return [line.strip() for line in lines if PROGRAM.search(line)]
 
 
-def wait_until_quiet(root, minutes):
+def wait_until_quiet(minutes):
     """Wait for renders and recordings to finish on their own. Return False when the time runs out."""
     deadline = time.monotonic() + minutes * 60
-    while project_processes(root):
+    while project_processes():
         if time.monotonic() > deadline:
             return False
         time.sleep(5)
@@ -191,7 +199,8 @@ def apply(root, branch, moves, wait_minutes):
     services = loaded_services()
     for label in services:
         subprocess.run(["launchctl", "bootout", f"gui/{os.getuid()}/{label}"], check=True)
-    if not wait_until_quiet(root, wait_minutes):
+    print(f"Waiting up to {wait_minutes} minutes for running work to finish. This can look frozen.", flush=True)
+    if not wait_until_quiet(wait_minutes):
         restart_services(services)
         raise SystemExit("A recording or render is still running, so nothing was moved. Try again later.")
 
@@ -230,6 +239,7 @@ def main():
         print(f"  {old.relative_to(root)}  ->  {new.relative_to(root)}")
     if problems:
         raise SystemExit("Not started:\n  - " + "\n  - ".join(problems))
+    print("ShortsEngine programs running now:", len(project_processes()))
     if not args.apply:
         print("Nothing was changed. Add --apply to do this.")
         return

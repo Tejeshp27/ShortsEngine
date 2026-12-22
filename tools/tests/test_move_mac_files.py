@@ -51,7 +51,7 @@ def project(tmp_path, monkeypatch):
     database.commit()
     database.close()
     monkeypatch.setattr(mover, "loaded_services", lambda: [])
-    monkeypatch.setattr(mover, "project_processes", lambda root: [])
+    monkeypatch.setattr(mover, "project_processes", lambda: [])
     return root
 
 
@@ -83,7 +83,7 @@ def test_failed_move_puts_everything_back(project, monkeypatch):
 
 def test_running_work_blocks_the_move(project, monkeypatch):
     """A render in progress means nothing moves."""
-    monkeypatch.setattr(mover, "project_processes", lambda root: ["1 python -m src.clips"])
+    monkeypatch.setattr(mover, "project_processes", lambda: ["1 python -m src.clips"])
     with pytest.raises(SystemExit, match="still running"):
         mover.apply(project, "new", mover.plan_moves(project), 0)
     assert (project / ".env").is_file()
@@ -126,3 +126,13 @@ def test_root_uses_the_service_spelling(tmp_path, monkeypatch):
     settings.write_bytes(plistlib.dumps({"WorkingDirectory": str(link)}))
     monkeypatch.setattr(mover.Path, "home", lambda: home)
     assert mover.installed_root(real) == link
+
+
+def test_running_programs_are_found_whatever_python_is_called(monkeypatch):
+    """Mac Python shows its Homebrew path, so a recording must be found by its module name."""
+    listing = ("  11 /opt/homebrew/Cellar/python/Python.app/Contents/MacOS/Python -m src.clips.live_capture --x\n"
+               "  12 /Users/me/shortsengine/.venv/bin/python -m src.dashboard.app\n"
+               "  13 /usr/bin/python3 -m http.server\n"
+               "  14 /bin/zsh -c 'python -m src.clips.runtime'\n")
+    monkeypatch.setattr(mover.subprocess, "run", lambda *a, **k: subprocess.CompletedProcess(a, 0, listing, ""))
+    assert [line.split()[0] for line in mover.project_processes()] == ["11", "12"]
