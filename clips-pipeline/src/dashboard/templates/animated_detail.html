@@ -1,0 +1,20 @@
+{# One animated short: the video on the left, the script and sources on the right. #}
+{% extends 'base.html' %}{% import 'components.html' as ui %}
+{% block title %}{{ short.title }}{% endblock %}
+{% block body_class %}is-review{% endblock %}
+{% block content %}
+<nav class="review-nav" aria-label="Back"><a href="/animated">← All animated shorts</a></nav>
+<div class="clip-review no-queue">
+<div class="clip-player">
+{% if short.video %}<video class="player" controls loop playsinline preload="metadata" poster="/animated/thumbnail/{{ short.video|urlencode }}" src="/animated/video/{{ short.video|urlencode }}"></video>
+{% else %}<div class="empty"><strong>No video yet</strong>It appears here after the first render.</div>{% endif %}
+</div>
+<div class="clip-side">
+<div class="clip-heading"><h1>{{ short.title }}</h1><p>{{ short.summary }}</p>
+{{ ui.stage_track(short.steps) }}
+{% if short.next_step %}<p class="next-step"><b>Next:</b> {{ short.next_step }}</p>{% endif %}</div>
+{% if short.script %}<section class="panel"><h2>Script</h2><div class="narration">{% for part in short.script %}<p>{{ part }}</p>{% endfor %}</div></section>{% endif %}
+{% if short.sources %}<section class="panel"><h2>Where the story comes from</h2><ul class="source-list">{% for link in short.sources %}<li><a href="{{ link }}" target="_blank" rel="noopener noreferrer">{{ link.split('/')[2]|replace('www.', '') }}</a></li>{% endfor %}</ul></section>{% endif %}
+</div>
+</div>
+{% endblock %}

@@ -1,8 +1,8 @@
 {# templates/clip_detail.html — review ONE stream clip: watch it, decide, change it.
 
    /video/<id> shows this page when the video was made from a stream clip
-   (every other video uses video_detail.html). The player stays on the left
-   while you scroll (sized to fit the window, so its controls are always in view).
+   (every other video uses video_detail.html). The queue is on the left and the player
+   in the middle, sized to fit the window, so both stay in view.
    On the right, under the title, from top to bottom:
      1. what to check before approving (warnings from the quality gate),
      2. your decision (or the posting panel once the clip is approved),
@@ -12,7 +12,8 @@
      5. everything that is rarely needed, folded away.
    The buttons that fill in boxes (title ideas, time steps) are in static/dashboard.js.
    The autopilot judge's score is never shown here (it must not sway the review). #}
-{% extends 'base.html' %}
+{% extends 'base.html' %}{% import 'components.html' as ui %}
+{% block body_class %}is-review{% if video.status in ['drafted', 'rejected', 'discarded'] %} is-decision{% endif %}{% endblock %}
 {% block title %}{{ video.story_title[:50] }}{% endblock %}
 {% block content %}
 {% set framing = clip_decision.get('framing', {}) %}
@@ -27,16 +28,21 @@
 <a href="/videos?status={{ video.status }}">← {{ list_names.get(video.status, 'All clips') }}</a>
 {% if queue.position %}<span class="meta">Clip {{ queue.position }} of {{ queue.total }}</span>{% endif %}
 <span class="review-nav-buttons">
-{% if queue.previous_id %}<a class="btn" href="/video/{{ queue.previous_id }}">← Previous</a>{% endif %}
-{% if queue.next_id %}<a class="btn" href="/video/{{ queue.next_id }}">Next →</a>{% endif %}
+{% if queue.previous_id %}<a class="btn" href="/video/{{ queue.previous_id }}" data-key="k" title="Shortcut: K">Previous</a>{% endif %}
+{% if queue.next_id %}<a class="btn" href="/video/{{ queue.next_id }}" data-key="j" title="Shortcut: J">Next</a>{% endif %}
 </span>
 </nav>
 
 <div class="clip-review">
 
-{# ---- Left: the video (stays in view while the right side scrolls) ---- #}
+{# ---- Left: the queue (hidden on narrow windows, where Previous / Next do the same job) ---- #}
+<nav class="review-queue" aria-label="Clips in this list">
+{% for item in queue.nearby %}<a href="/video/{{ item.id }}"{% if item.id == video.id %} aria-current="true"{% endif %}>{{ ui.thumb({'relative': item.relative}) }}<span><b>{{ item.story_title }}</b><small>{{ item.streamer or item.channel }}</small></span></a>
+{% endfor %}</nav>
+
+{# ---- Middle: the video ---- #}
 <div class="clip-player">
-{% if has_video_file %}<video id="clip-player" class="player" controls preload="metadata" src="/media/video/{{ relative|urlencode }}">
+{% if has_video_file %}<video id="clip-player" class="player" controls preload="metadata" poster="/media/thumbnail/{{ relative|urlencode }}" src="/media/video/{{ relative|urlencode }}">
 </video>{% else %}<div class="panel empty">
 <strong>No video file</strong>It was cleaned up after the clip was posted or rejected.</div>{% endif %}
 </div>
@@ -78,26 +84,27 @@
 {% if edits_waiting %}<div class="notice">You changed this clip, so posting counts as <strong>approved with edits</strong>:<ul>{% for change in edits_waiting %}<li>{{ change.kind.replace('_', ' ') }}: {{ change.before or '—' }} → {{ change.after or '—' }}</li>{% endfor %}</ul></div>{% endif %}
 <form method="post" action="/video/{{ video.id }}/decide" data-decision-form>
 <input type="hidden" name="form_token" value="{{ form_token }}">
+<fieldset class="form-group reasons">
+<legend>To reject, pick every reason that fits</legend>
+{% for reason in reason_config.reasons %}<label class="checkbox"><input type="checkbox" name="reasons" value="{{ reason.code }}"> {{ reason.label }}</label>
+{% endfor %}</fieldset>
 <div class="form-group">
 <label for="review-notes">Note (optional): what was good, or what was wrong</label>
 <input id="review-notes" name="notes" maxlength="2000" autocomplete="off">
 </div>
-{% if review_post %}
-<input type="hidden" name="revision" value="{{ review_post.revision }}">
-{% if video.status == 'drafted' %}
-<input type="hidden" name="submission_id" value="{{ review_post.submission_id }}">
-<input type="hidden" name="next_clip" value="true">
-<div class="decision-row"><button type="submit" class="btn btn-primary btn-large" formaction="/review/{{ video.id }}/post" name="confirmed" value="true" data-post-targets="{{ review_post.targets }}">Post</button>
-<span class="note">To {{ review_post.targets }}. Counts as accepted once delivered, then the next waiting clip opens.</span></div>
-{% else %}<p><button class="btn" name="decision" value="approved">Restore approval</button></p>{% endif %}
-{% elif review_checks.state == 'failed' %}<p class="note">This clip can't be posted until the problem above is fixed. Re-cut it below, or reject it.</p>
-{% else %}<p class="note">Posting needs a rendered file and a destination.</p>{% endif %}
-<fieldset class="form-group reasons">
-<legend>Or reject it: tick every reason that fits</legend>
-{% for reason in reason_config.reasons %}<label class="checkbox"><input type="checkbox" name="reasons" value="{{ reason.code }}"> {{ reason.label }}</label>
-{% endfor %}</fieldset>
 <p class="form-error" data-reason-error hidden>Tick at least one reason first.</p>
+{% if review_post %}<input type="hidden" name="revision" value="{{ review_post.revision }}">{% endif %}
+{% if review_post and video.status == 'drafted' %}<input type="hidden" name="submission_id" value="{{ review_post.submission_id }}">
+<input type="hidden" name="next_clip" value="true">{% endif %}
+{# On phones this row stays at the bottom of the screen. #}
+<div class="decision-row">
 <button class="btn btn-red btn-large" name="decision" value="rejected">Reject</button>
+{% if review_post and video.status == 'drafted' %}<button type="submit" class="btn btn-primary btn-large" formaction="/review/{{ video.id }}/post" name="confirmed" value="true" data-post-targets="{{ review_post.targets }}">Post</button>
+{% elif review_post %}<button class="btn btn-large" name="decision" value="approved">Restore approval</button>{% endif %}
+</div>
+{% if review_post and video.status == 'drafted' %}<p class="note">Posts to {{ review_post.targets }}. Counts as accepted once delivered, then the next waiting clip opens.</p>
+{% elif review_checks.state == 'failed' %}<p class="note">This clip can't be posted until the problem above is fixed. Re-cut it below, or reject it.</p>
+{% elif not review_post %}<p class="note">Posting needs a rendered file and a destination.</p>{% endif %}
 <details class="fold">
 <summary>I changed this clip outside the app first (CapCut, TikTok's editor…)</summary>
 <fieldset class="form-group reasons">

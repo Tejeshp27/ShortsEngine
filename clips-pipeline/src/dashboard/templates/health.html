@@ -11,7 +11,7 @@
 <thead><tr><th>Check</th><th>Status</th><th>Now</th><th>What it means</th></tr></thead>
 <tbody>{% for check in report.checks %}<tr>
 <td><strong>{{ check.name }}</strong></td>
-<td>{{ {'ok': '✓ OK', 'warn': '! Look', 'bad': '✗ Problem'}[check.status] }}</td>
+<td class="nowrap">{{ {'ok': '✓ OK', 'warn': '! Look', 'bad': '✗ Problem'}[check.status] }}</td>
 <td>{{ check.summary }}</td>
 <td>{% if not check.accounts %}{{ check.detail }}{% endif %}{% if check.accounts %}<ul>{% for account in check.accounts %}<li>{{ account.text }}</li>{% endfor %}</ul>{% endif %}</td>
 </tr>{% endfor %}</tbody>

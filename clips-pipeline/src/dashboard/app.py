@@ -8,6 +8,7 @@
 #   /videos       → review queue (approve / reject in browser)
 #   /video/<id>   → detail view for one video
 #   /analytics    → views, likes, comments and shares
+#   /animated     → the animated shorts project (animated_routes.py)
 # The control-center pages (money, library, jobs,
 # channel accounts) live in routes.py and are added in create_app().
 #
@@ -45,6 +46,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from src.analytics.collector import get_metrics_summary
 from src.generation.llm import read_out_of_credits
 from src.dashboard.accounts import account_platforms_for
+from src.dashboard.animated import list_shorts
 from src.dashboard.auth import (
     check_form_token,
     get_logged_in_user,
@@ -161,6 +163,18 @@ templates.env.filters["code_spans"] = code_spans
 templates.env.globals["health_alerts"] = health_banner_alerts
 templates.env.globals["review_reason_config"] = review_reason_config
 templates.env.globals["pending_review_edits"] = pending_review_edits
+
+# The animated section lists its shorts in the menu.
+templates.env.globals["animated_shorts"] = list_shorts
+
+
+def waiting_clip_count():
+    """Return how many clips wait for review (the number beside "Review clips" in the menu)."""
+    from src.dashboard.data import waiting_clips
+    return waiting_clips()
+
+
+templates.env.globals["waiting_clips"] = waiting_clip_count
 
 # A router collects the page functions below. create_app() attaches
 # them to the app.
@@ -474,7 +488,8 @@ def logout(request: Request, form_token: str = Form(default="")):
 def dashboard_home(request: Request):
     """Show the overview page for all channels together.
 
-    The page shows pending clips, active recordings and recent background jobs.
+    The page shows pending clips, active recordings, recent background jobs
+    and the animated shorts that are still being made.
 
     Inputs:
         request: the incoming browser request.
@@ -489,6 +504,8 @@ def dashboard_home(request: Request):
     recover_stale_jobs()
     context = studio_overview()
     context["jobs"] = recent_jobs(4)
+    # Finished shorts need nothing from the owner, so the overview leaves them out.
+    context["shorts"] = [short for short in list_shorts() if short["stage"] != "finished"]
     return render_page(request, "home.html", context)
 
 
@@ -519,7 +536,8 @@ def videos_page(request: Request, status: str = "drafted", channel: str = ""):
     Returns:
         The rendered review queue page.
     """
-    videos = get_videos_by_status(status, channel)
+    from src.dashboard.data import clip_list
+    videos = clip_list(status, channel)
     return render_page(request, "videos.html", {
         "videos": videos,
         "channel": channel,
@@ -610,21 +628,24 @@ def review_queue_position(video):
         video (dict): The video row.
 
     Returns:
-        dict: {"position": 3, "total": 50, "previous_id": 181 or None, "next_id": 179 or None};
+        dict: {"position": 3, "total": 50, "previous_id": 181 or None, "next_id": 179 or None,
+               "nearby": the rows shown beside the player};
               position is 0 when the video is not in that list.
 
     Example:
         Drafts 180, 179, 178 (newest first): for 179 → position 2 of 3,
         previous_id 180, next_id 178.
     """
-    ids = []
-    for row in get_videos_by_status(video["status"], video["channel"]):
-        ids.append(row["id"])
-    place = {"position": 0, "total": len(ids), "previous_id": None, "next_id": None}
+    from src.dashboard.data import clip_list
+    rows = clip_list(video["status"], video["channel"])
+    ids = [row["id"] for row in rows]
+    place = {"position": 0, "total": len(ids), "previous_id": None, "next_id": None, "nearby": []}
     if video["id"] not in ids:
         return place
     index = ids.index(video["id"])
     place["position"] = index + 1
+    # A long list (say, every posted clip) is cut to the clips around this one.
+    place["nearby"] = rows[max(index - 10, 0):index + 40]
     if index > 0:
         place["previous_id"] = ids[index - 1]
     if index < len(ids) - 1:
@@ -1226,6 +1247,8 @@ def create_app():
     app.include_router(health_router)
     from src.dashboard.review_routes import router as review_router
     app.include_router(review_router)
+    from src.dashboard.animated_routes import router as animated_router
+    app.include_router(animated_router)
     from starlette.exceptions import HTTPException as HTTPError
     app.add_exception_handler(HTTPError, page_error)
     app.add_exception_handler(ValueError, input_error_page)

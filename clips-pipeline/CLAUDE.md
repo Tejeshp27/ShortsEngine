@@ -9,7 +9,9 @@ the post text. The review page also provides a copyable comment. The on-screen
 credit is optional. Keep live autopilot off until the safety work in
 `docs/AUTOPILOT_PLAN.md` is complete and the owner approves enabling it.
 
-The dashboard groups Studio, Insights and Manage. Preserve mobile navigation.
+The dashboard has two projects, Clips and Animated, each with its own menu colour.
+Clips groups Studio, Insights and Manage. Preserve mobile navigation. The Animated
+section only reads the files in `../animated-shorts`; never import its code.
 Review clips (/review) is the owner's main review flow: it opens the full clip
 page and moves to the next waiting clip after each Post or Reject. The review
 queue list is for browsing the queue. Keep Twitch listing discovery

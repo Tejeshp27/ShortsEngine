@@ -10,6 +10,7 @@
 # video/account is used.
 # =============================================================
 
+import json
 from datetime import datetime, timedelta, timezone
 
 from src.analytics.collector import LATEST_METRICS_JOIN, _ensure_metrics_table
@@ -61,6 +62,69 @@ def video_rows(channel=None):
         for row in connection.execute(query, parameters):
             rows.append(dict(row))
         return rows
+    finally:
+        connection.close()
+
+
+def clip_length(row):
+    """
+    Work out how long a clip's video is.
+
+    Args:
+        row (dict): Has "decision_json", "start_seconds" and "end_seconds" (None without a clip).
+
+    Returns:
+        float or None: The finished video's seconds, else the chosen moment's, else None.
+    """
+    decision = json.loads(row["decision_json"] or "{}")
+    finished = (decision.get("edit") or {}).get("final_seconds")
+    if finished:
+        return finished
+    if row["start_seconds"] is None or row["end_seconds"] is None:
+        return None
+    return row["end_seconds"] - row["start_seconds"]
+
+
+def clip_list(status, channel=None):
+    """
+    List the videos with one status, with what a list row shows, newest first.
+
+    Args:
+        status (str): For example "drafted".
+        channel (str or None): Only this channel, or None for all.
+
+    Returns:
+        list[dict]: The rows of video_rows() plus "streamer", "duration" (seconds or None)
+                    and "relative" (the MP4 path inside output/, or None).
+    """
+    from src.dashboard.media import relative_video
+
+    connection = get_connection()
+    try:
+        clips = {}
+        for row in connection.execute(
+                "SELECT video_id, streamer, start_seconds, end_seconds, decision_json FROM clips"):
+            clips[row["video_id"]] = row
+    finally:
+        connection.close()
+
+    videos = []
+    for video in video_rows(channel):
+        if video["status"] != status:
+            continue
+        clip = clips.get(video["id"])
+        video["streamer"] = clip["streamer"] if clip else None
+        video["duration"] = clip_length(clip) if clip else None
+        video["relative"] = relative_video(video["video_path"])
+        videos.append(video)
+    return videos
+
+
+def waiting_clips():
+    """Return how many clips wait for review, for the number in the menu."""
+    connection = get_connection()
+    try:
+        return connection.execute("SELECT COUNT(*) FROM videos WHERE status='drafted'").fetchone()[0]
     finally:
         connection.close()
 
@@ -408,8 +472,17 @@ def history_chart(metric, channel=None, days=30):
             "has_data": bool(coordinates)}
 
 
+def review_queue_full(channel):
+    """Return True when a channel has its maximum number of waiting clips, which stops new recordings."""
+    from src.clips.capacity import queue_full
+    from src.clips.settings import load_clip_settings
+    from src.dashboard.settings import channel_config
+
+    return queue_full(channel, load_clip_settings(channel_config(channel)))
+
+
 def studio_overview():
-    """Return draft counts, the next five reviews and active sessions without loading analytics."""
+    """Return draft counts, the next six reviews, active sessions and whether the queue is full, without analytics."""
     from src.dashboard.settings import channel_config
 
     channels = sorted(clip_channel_keys())
@@ -423,16 +496,13 @@ def studio_overview():
     connection = get_connection()
     try:
         counts = dict(connection.execute("SELECT status, COUNT(*) FROM videos GROUP BY status"))
-        drafts = connection.execute("""
-            SELECT v.id, v.story_title, v.channel, c.streamer, c.end_seconds-c.start_seconds AS duration
-            FROM videos v LEFT JOIN clips c ON c.video_id=v.id
-            WHERE v.status='drafted' ORDER BY v.created_at DESC, v.id DESC LIMIT 5
-        """).fetchall()
         sessions = connection.execute("""
             SELECT streamer, platform, channel, started_at FROM live_sessions
             WHERE status='recording' ORDER BY streamer COLLATE NOCASE
         """).fetchall()
     finally:
         connection.close()
-    return {"counts": counts, "drafts": drafts, "sessions": sessions,
+    # New recordings stop when any channel reaches its waiting limit (automation.max_waiting_drafts).
+    return {"counts": counts, "drafts": clip_list("drafted")[:6], "sessions": sessions,
+            "queue_full": any(review_queue_full(channel) for channel in channels),
             "recordings_url": recordings_url, "chunk_minutes": chunk_minutes}

@@ -6,49 +6,61 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>{% block title %}Overview{% endblock %} — ShortsEngine</title>
-  <link rel="icon" href="/static/mark.svg?v=quiet-2">
-  <link rel="stylesheet" href="/static/style.css?v=quiet-2">
+  <link rel="icon" href="/static/mark.svg?v=studio-1">
+  <link rel="stylesheet" href="/static/style.css?v=studio-1">
   {% block head %}{% endblock %}
 </head>
-<body>
+{% set in_animated = request.url.path.startswith('/animated') %}
+{# One small line drawing per menu item (16x16, drawn with the text colour). #}
+{% set icons = {
+  '/': 'M2.500 7 8 2.500 13.500 7v6.500h-4V9.500h-3v4h-4z', '/review': 'M3 2.500h10v11H3zM6.500 5.800v4.400L10 8z',
+  '/videos': 'M2.500 4h11M2.500 8h11M2.500 12h7', '/clips': 'M8 5.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM3.800 3.800a6 6 0 0 0 0 8.400M12.200 3.800a6 6 0 0 1 0 8.400',
+  '/library': 'M2.500 2.500h4v4h-4zM9.500 2.500h4v4h-4zM2.500 9.500h4v4h-4zM9.500 9.500h4v4h-4z', '/analytics': 'M3 13.500V8M8 13.500v-11M13 13.500V6',
+  '/acceptance': 'M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM5.500 8.200l1.800 1.800 3.400-3.700', '/money': 'M2 4h12v8H2zM8 6.300a1.700 1.700 0 1 0 0 3.400 1.700 1.700 0 0 0 0-3.400z',
+  '/channels': 'M8 2.500a2.500 2.500 0 1 0 0 5 2.500 2.500 0 0 0 0-5zM3 13.500c0-2.500 2-4 5-4s5 1.500 5 4', '/jobs': 'M8 2a6 6 0 1 0 0 12A6 6 0 0 0 8 2zM8 4.800V8l2.200 1.500',
+  '/health': 'M1.500 8.500h3l2-5 3 9 2-4h3', '/animated': 'M2.500 3h11v10h-11zM5.500 3v10M10.500 3v10M2.500 8h11'} %}
+<body class="{% block body_class %}{% endblock %}">
 {% if username %}
 <aside class="sidebar">
   <div class="brand-row">
     <a class="brand" href="/"><span class="brand-mark" aria-hidden="true">
       <svg width="24" height="24" viewBox="0 0 24 24" fill="currentColor"><path d="M3 4v16l12-8zM15 4h5v16h-5l3-8z"/></svg>
     </span>ShortsEngine</a>
+    <a class="quick-review" href="/review">Review</a>
     <button class="menu-toggle" aria-expanded="false" aria-controls="navigation">Menu</button>
   </div>
   <nav class="nav-links" id="navigation" aria-label="Main navigation">
-    {# A clip page (/video/<id>) is part of Review clips, so that link stays highlighted there. #}
-    {% for section, links in [
+    <div class="project-switch">
+      <a href="/" {% if not in_animated %}aria-current="true"{% endif %}>Clips</a>
+      <a href="/animated" {% if in_animated %}aria-current="true"{% endif %}>Animated</a>
+    </div>
+    {% if in_animated %}{% set sections = [('Shorts', [('/animated', 'All shorts')])] %}
+    {% else %}{% set sections = [
       ('Studio', [('/', 'Overview'), ('/review', 'Review clips'), ('/videos', 'Review queue'),
                   ('/clips', 'Stream clips'), ('/library', 'Video library')]),
       ('Insights', [('/analytics', 'Analytics'), ('/acceptance', 'Acceptance'), ('/money', 'Money')]),
       ('Manage', [('/channels', 'Channels'), ('/jobs', 'Activity'), ('/health', 'Health')])
-    ] %}
+    ] %}{% endif %}
+    {# A clip page (/video/<id>) is part of Review clips, so that link stays highlighted there. #}
+    {% for section, links in sections %}
       <div class="nav-label">{{ section }}</div>
       {% for path, label in links %}
-      <a href="{{ recordings_url if path == '/clips' and recordings_url else path }}" {% if request.url.path == path or (path != '/' and request.url.path.startswith(path + '/')) or (path == '/review' and request.url.path.startswith('/video/')) %}aria-current="page"{% endif %}>{{ label }}</a>
+      <a href="{{ recordings_url if path == '/clips' and recordings_url else path }}" {% if request.url.path == path or (path not in ['/', '/animated'] and request.url.path.startswith(path + '/')) or (path == '/review' and request.url.path.startswith('/video/')) %}aria-current="page"{% endif %}><svg viewBox="0 0 16 16" aria-hidden="true"><path d="{{ icons[path] }}"/></svg>{{ label }}{% if path == '/review' and waiting_clips() %}<span class="count">{{ waiting_clips() }}<span class="sr-only"> waiting</span></span>{% endif %}</a>
       {% endfor %}
     {% endfor %}
+    {% if in_animated %}{% for short in animated_shorts() %}
+      <a href="/animated/{{ short.key }}" {% if request.url.path == '/animated/' ~ short.key %}aria-current="page"{% endif %}>{{ short.title }}</a>
+    {% endfor %}{% endif %}
   </nav>
   <div class="nav-user">
-<div class="meta">Signed in as {{ username }}</div>
+<span class="meta">{{ username }}</span>
 <form class="inline" method="post" action="/logout">
 <input type="hidden" name="form_token" value="{{ form_token }}">
-<button class="btn btn-plain" type="submit">Log out</button>
+<button class="btn btn-plain btn-small" type="submit">Log out</button>
 </form>
 </div>
 </aside>
 <div class="workspace">
-  <header class="topbar">
-<a class="quick-review" href="/review">Review clips</a>
-    <form class="inline" method="post" action="/logout">
-<input type="hidden" name="form_token" value="{{ form_token }}">
-<button class="btn btn-plain" type="submit">Log out</button>
-</form>
-  </header>
   <main class="container" id="main">
   {% set out_of_credits = credit_alert() %}
   {% set autopilot_notices = autopilot_alerts() %}
@@ -67,7 +79,7 @@
 {% else %}
 <main class="login-container">{% block login_content %}{% endblock %}{% if self.login_content()|trim == '' %}{{ self.content() }}{% endif %}</main>
 {% endif %}
-<script src="/static/dashboard.js?v=quiet-2" defer>
+<script src="/static/dashboard.js?v=studio-1" defer>
 </script>
 </body>
 </html>

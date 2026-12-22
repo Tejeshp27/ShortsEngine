@@ -47,10 +47,22 @@ if (decisionForm) {
     const tickedReason = decisionForm.querySelector('input[name=reasons]:checked');
     if (rejecting && !tickedReason) {
       event.preventDefault();
-      decisionForm.querySelector('[data-reason-error]').hidden = false;
+      const reasonError = decisionForm.querySelector('[data-reason-error]');
+      reasonError.hidden = false;
+      // On a phone the Reject button is far from the reasons, so bring them into view.
+      decisionForm.querySelector('.reasons').scrollIntoView({block: 'center'});
     }
   });
 }
+
+// Clip page shortcuts: J opens the next clip, K the previous one (not while typing).
+document.addEventListener('keydown', event => {
+  if (event.target.closest('input, textarea, select') || event.metaKey || event.ctrlKey || event.altKey) return;
+  const link = document.querySelector(`[data-key="${CSS.escape(event.key.toLowerCase())}"]`);
+  if (link) link.click();
+});
+// Keep the open clip visible in the queue beside the player.
+document.querySelector('.review-queue [aria-current]')?.scrollIntoView({block: 'nearest'});
 
 // Timing: "earlier / later" buttons, "where the video is paused" buttons and the new length.
 const recutForm = document.querySelector('[data-recut-form]');
@@ -123,7 +135,7 @@ if (recordingTimers.length) {
   showRecordingTime();
   setInterval(showRecordingTime, 30000);
 }
-for (const time of document.querySelectorAll('.work-row time')) {
+for (const time of document.querySelectorAll('.row time')) {
   const date = new Date(time.dateTime);
   if (Number.isFinite(date.getTime())) {
     time.textContent = date.toLocaleString(undefined, {month:'short', day:'numeric', hour:'numeric', minute:'2-digit'});
