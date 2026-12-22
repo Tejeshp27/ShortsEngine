@@ -9,6 +9,21 @@
 {% macro stage_track(steps) %}
 <ol class="stage-track" aria-label="Progress">{% for step in steps %}<li class="is-{{ step.state }}"{% if step.state == 'current' %} aria-current="step"{% endif %}>{{ step.label }}{% if step.state == 'done' %}<span class="sr-only"> (done)</span>{% endif %}</li>{% endfor %}</ol>
 {% endmacro %}
+{# An upright picture of a video, with its length when known. #}
+{% macro thumb(video) %}
+<span class="thumb">{% if video.relative %}<img loading="lazy" src="/media/thumbnail/{{ video.relative|urlencode }}" alt="">{% endif %}{% if video.duration %}<span class="length">{{ '%d:%02d'|format(video.duration|round|int // 60, video.duration|round|int % 60) }}</span>{% endif %}</span>
+{% endmacro %}
+{% macro short_row(short, large=false) %}
+<article class="short-row{% if large %} is-large{% endif %}">
+  <a class="thumb" href="/animated/{{ short.key }}" aria-label="Open {{ short.title }}">{% if short.video %}<img loading="lazy" src="/animated/thumbnail/{{ short.video|urlencode }}" alt="">{% else %}<span>No video</span>{% endif %}</a>
+  <div>
+    <h3><a href="/animated/{{ short.key }}">{{ short.title }}</a></h3>
+    {% if large %}<p>{{ short.summary }}</p>{% endif %}
+    {{ stage_track(short.steps) }}
+    {% if short.next_step %}<p class="next-step"><b>Next:</b> {{ short.next_step }}</p>{% endif %}
+  </div>
+</article>
+{% endmacro %}
 {% macro totals(values) %}
 <div class="cards">
 {{ metric('Followers', values.followers, 'Latest connected-account counts') }}

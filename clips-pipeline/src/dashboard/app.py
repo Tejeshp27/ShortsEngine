@@ -167,6 +167,15 @@ templates.env.globals["pending_review_edits"] = pending_review_edits
 # The animated section lists its shorts in the menu.
 templates.env.globals["animated_shorts"] = list_shorts
 
+
+def waiting_clip_count():
+    """Return how many clips wait for review (the number beside "Review clips" in the menu)."""
+    from src.dashboard.data import waiting_clips
+    return waiting_clips()
+
+
+templates.env.globals["waiting_clips"] = waiting_clip_count
+
 # A router collects the page functions below. create_app() attaches
 # them to the app.
 router = APIRouter()
@@ -527,7 +536,8 @@ def videos_page(request: Request, status: str = "drafted", channel: str = ""):
     Returns:
         The rendered review queue page.
     """
-    videos = get_videos_by_status(status, channel)
+    from src.dashboard.data import clip_list
+    videos = clip_list(status, channel)
     return render_page(request, "videos.html", {
         "videos": videos,
         "channel": channel,
@@ -618,21 +628,24 @@ def review_queue_position(video):
         video (dict): The video row.
 
     Returns:
-        dict: {"position": 3, "total": 50, "previous_id": 181 or None, "next_id": 179 or None};
+        dict: {"position": 3, "total": 50, "previous_id": 181 or None, "next_id": 179 or None,
+               "nearby": the rows shown beside the player};
               position is 0 when the video is not in that list.
 
     Example:
         Drafts 180, 179, 178 (newest first): for 179 → position 2 of 3,
         previous_id 180, next_id 178.
     """
-    ids = []
-    for row in get_videos_by_status(video["status"], video["channel"]):
-        ids.append(row["id"])
-    place = {"position": 0, "total": len(ids), "previous_id": None, "next_id": None}
+    from src.dashboard.data import clip_list
+    rows = clip_list(video["status"], video["channel"])
+    ids = [row["id"] for row in rows]
+    place = {"position": 0, "total": len(ids), "previous_id": None, "next_id": None, "nearby": []}
     if video["id"] not in ids:
         return place
     index = ids.index(video["id"])
     place["position"] = index + 1
+    # A long list (say, every posted clip) is cut to the clips around this one.
+    place["nearby"] = rows[max(index - 10, 0):index + 40]
     if index > 0:
         place["previous_id"] = ids[index - 1]
     if index < len(ids) - 1:

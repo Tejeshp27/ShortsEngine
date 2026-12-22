@@ -1,62 +1,51 @@
-{# The overview: what is waiting, what is running, and how the animated shorts are going.
+{# The overview: what is waiting, what is recording, and how the animated shorts are going.
    Everything comes from the local database and the animated project's folder. #}
 {% extends 'base.html' %}{% import 'components.html' as ui %}
 {% block title %}Overview{% endblock %}
 {% block content %}
 {% set waiting = counts.get('drafted', 0) %}
-<div class="overview-title">
+<div class="page-heading">
   <div>
     <h1>{% if waiting %}{{ waiting }} clip{{ '' if waiting == 1 else 's' }} to review{% else %}Nothing to review yet{% endif %}</h1>
     <p>{% if queue_full %}The queue is full, so recording has stopped. It can start again once you review a few.
-    {% elif sessions %}Recording {{ sessions|map(attribute='streamer')|join(', ') }} now.{% if chunk_minutes %} Clips are picked from each {{ chunk_minutes }}-minute segment once it finishes.{% endif %}
-    {% elif waiting %}Nobody is being recorded right now.
+    {% elif waiting %}Newest first.
     {% else %}New clips appear here after a recording is processed.{% endif %}</p>
   </div>
-  <a class="btn btn-primary btn-large" href="{{ '/review' if waiting else recordings_url }}">{{ 'Start reviewing' if waiting else 'Manage recordings' }}</a>
+  <a class="btn btn-primary" href="{{ '/review' if waiting else recordings_url }}">{{ 'Start reviewing' if waiting else 'Manage recordings' }}</a>
 </div>
 
-{% if drafts %}
-<div class="film-strip">
-  {% for draft in drafts %}
-  <a href="/video/{{ draft.id }}">
-    <span class="frame">{% if draft.relative %}<img loading="lazy" src="/media/thumbnail/{{ draft.relative|urlencode }}" alt="">{% else %}No preview{% endif %}{% if draft.duration %}<span class="length">{{ draft.duration|round|int }}s</span>{% endif %}</span>
-    <b>{{ draft.story_title }}</b><small>{{ draft.streamer or draft.channel }}</small>
-  </a>
-  {% endfor %}
+<div class="overview">
+<div>
+  {% if drafts %}<div class="film-strip">
+    {% for draft in drafts %}
+    <a href="/video/{{ draft.id }}">{{ ui.thumb(draft) }}<b>{{ draft.story_title }}</b><small>{{ draft.streamer or draft.channel }}</small></a>
+    {% endfor %}
+  </div>{% endif %}
+  {% if shorts %}<section class="overview-shorts">
+    <header class="list-heading"><h2>Animated shorts</h2><a href="/animated">See all</a></header>
+    {% for short in shorts %}{{ ui.short_row(short) }}{% endfor %}
+  </section>{% endif %}
 </div>
-{% endif %}
-<p class="tally"><a href="/videos">See the whole queue</a> <a href="/videos?status=posted">{{ counts.get('posted', 0) }} posted</a> <a href="/videos?status=rejected">{{ counts.get('rejected', 0) }} rejected</a></p>
 
-{% if shorts %}
-<section class="animated-band" aria-labelledby="animated-heading">
-  <header><h2 id="animated-heading">Animated shorts</h2><a href="/animated">See all</a></header>
-  {% for short in shorts %}
-  <div class="band-row">
-    <a class="short-poster" href="/animated/{{ short.key }}" aria-label="Open {{ short.title }}">{% if short.video %}<img loading="lazy" src="/animated/thumbnail/{{ short.video|urlencode }}" alt="">{% else %}<span>No video yet</span>{% endif %}</a>
-    <div><h3><a href="/animated/{{ short.key }}">{{ short.title }}</a></h3>{{ ui.stage_track(short.steps) }}{% if short.next_step %}<p class="next-step"><b>Next:</b> {{ short.next_step }}</p>{% endif %}</div>
-  </div>
-  {% endfor %}
-</section>
-{% endif %}
-
-<div class="studio-layout">
-  <section class="work-list" id="live-sessions">
-    <header><h2>Recording now</h2><a href="{{ recordings_url }}">Manage</a></header>
+<aside>
+  <section id="live-sessions">
+    <header class="list-heading"><h2>Recording now</h2><a href="{{ recordings_url }}">Manage</a></header>
     {% for session in sessions %}
-    <a class="work-row" href="/clips/{{ session.channel }}#streamer-{{ session.platform }}-{{ session.streamer|lower }}">
+    <a class="row" href="/clips/{{ session.channel }}#streamer-{{ session.platform }}-{{ session.streamer|lower }}">
       <span><b>{{ session.streamer }}</b><small>{{ session.platform|title }}</small></span>
-      <span class="elapsed" data-start="{{ session.started_at }}">Recording</span>
+      <span class="elapsed"><i class="elapsed-dot"></i><span data-start="{{ session.started_at }}">Recording</span></span>
     </a>
-    {% else %}<p class="quiet">Nobody. <a href="{{ recordings_url }}#recordings">Check recordings</a></p>{% endfor %}
+    {% else %}<p class="quiet">Nobody right now.</p>{% endfor %}
   </section>
-  <section class="work-list">
-    <header><h2>Recent activity</h2><a href="/jobs">All activity</a></header>
+  <section>
+    <header class="list-heading"><h2>Recent activity</h2><a href="/jobs">See all</a></header>
     {% for job in jobs %}
-    <a class="work-row" href="/jobs/{{ job.id }}">
-      <span><b>{{ job.kind|replace('_',' ')|capitalize }}</b><small>{{ job.stage }} · <time datetime="{{ job.created_at }}">{{ job.created_at[:16] }}</time></small></span>
+    <a class="row" href="/jobs/{{ job.id }}">
+      <span><b>{{ job.kind|replace('_',' ')|capitalize }}</b><small><time datetime="{{ job.created_at }}">{{ job.created_at[:16] }}</time></small></span>
       <span class="badge badge-{{ job.status }}">{{ job.status }}</span>
     </a>
-    {% else %}<p class="quiet">No activity yet</p>{% endfor %}
+    {% else %}<p class="quiet">No activity yet.</p>{% endfor %}
   </section>
+</aside>
 </div>
 {% endblock %}

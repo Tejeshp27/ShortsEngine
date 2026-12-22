@@ -1,6 +1,6 @@
 {# templates/videos.html — the review queue: videos with one status.
    Review clips (/review) is the main way to review; this list is for looking at the queue. #}
-{% extends "base.html" %}
+{% extends "base.html" %}{% import "components.html" as ui %}
 {% set status_names = {"drafted":"In review","approved":"Pending delivery","posted":"Posted","rejected":"Rejected","failed":"Failed"} %}
 {% block title %}Review queue{% endblock %}
 {% block content %}
@@ -21,31 +21,32 @@
   <thead>
 <tr>
 <th>Clip</th>
-<th class="hide-narrow">Channel</th>
+<th class="hide-narrow">Streamer</th>
 <th class="hide-narrow">Status</th>
-<th class="hide-narrow numeric">Cost</th>
+<th class="hide-narrow">Made</th>
+<th class="hide-narrow numeric">Views</th>
 <th><span class="sr-only">Actions</span></th>
 </tr>
 </thead>
   <tbody>
     {% for video in videos %}
     <tr>
-      <td><a class="cell-title" href="/video/{{ video.id }}" title="{{ video.story_title }}">{{ video.story_title }}</a></td>
-      <td class="hide-narrow">{{ video.channel }}</td>
+      <td><div class="clip-cell">{{ ui.thumb(video) }}<a href="/video/{{ video.id }}" title="{{ video.story_title }}">{{ video.story_title }}</a></div></td>
+      <td class="hide-narrow">{{ video.streamer or video.channel }}</td>
       <td class="hide-narrow"><span class="badge badge-{{ video.status }}">{{ status_names.get(video.status, video.status) }}</span></td>
-      <td class="hide-narrow numeric">${{ "%.2f"|format(video.total_cost_usd or 0) }}</td>
+      <td class="hide-narrow nowrap">{{ video.created_at[:10] }}</td>
+      <td class="hide-narrow numeric">{{ "{:,}".format(video.views) if video.views is not none else "—" }}</td>
       <td>
         {% if video.status == "drafted" %}
         <div class="row-actions">
         <a class="btn btn-small" href="/video/{{ video.id }}">Review</a>
-        <a class="btn btn-small btn-red" href="/video/{{ video.id }}#review">Reject</a>
         </div>
         {% endif %}
       </td>
     </tr>
     {% else %}
     <tr>
-<td colspan="5" class="empty">No clips here: nothing is {{ status_names.get(status, status)|lower }}.</td>
+<td colspan="6" class="empty">No clips here: nothing is {{ status_names.get(status, status)|lower }}.</td>
 </tr>
     {% endfor %}
   </tbody>

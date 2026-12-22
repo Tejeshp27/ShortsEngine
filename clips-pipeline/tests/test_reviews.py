@@ -315,9 +315,13 @@ def test_clip_page_links_to_the_previous_and_next_clip_in_the_queue(clip_portal)
     older = add_drafted_clip(root, "older", "2020-01-01T00:00:00+00:00")
     page = client.get(f"/video/{video_id}").text
     assert "Clip 2 of 3" in page and "Review queue" in page
-    assert f'href="/video/{newer}">← Previous' in page and f'href="/video/{older}">Next →' in page
+    assert f'href="/video/{newer}" data-key="k"' in page and f'href="/video/{older}" data-key="j"' in page
+    # The queue beside the player lists all three clips and marks the open one.
+    queue = page[page.index('class="review-queue"'):page.index('class="clip-player"')]
+    assert queue.index(f"/video/{newer}") < queue.index(f"/video/{video_id}") < queue.index(f"/video/{older}")
+    assert f'href="/video/{video_id}" aria-current="true"' in queue
     first = client.get(f"/video/{newer}").text
-    assert "Clip 1 of 3" in first and "← Previous" not in first
+    assert "Clip 1 of 3" in first and 'data-key="k"' not in first
 
 
 def test_a_decision_opens_the_next_waiting_clip(clip_portal):
@@ -415,3 +419,23 @@ def checked_revision(clip_portal):
     _, root, video_id = clip_portal
     give_video_file(root, video_id)
     return post_options(get_video_by_id(video_id))["revision"]
+
+
+def test_clip_length_prefers_the_finished_video():
+    """The list shows the finished length, then the chosen moment's length, then nothing."""
+    from src.dashboard.data import clip_length
+    row = {"decision_json": '{"edit": {"final_seconds": 21.5}}', "start_seconds": 5, "end_seconds": 45}
+    assert clip_length(row) == 21.5
+    assert clip_length(dict(row, decision_json=None)) == 40
+    assert clip_length({"decision_json": "", "start_seconds": None, "end_seconds": None}) is None
+
+
+def test_clip_list_shows_only_one_status_with_its_streamer(clip_portal):
+    """The queue list and the menu number count waiting clips only."""
+    from src.dashboard.data import clip_list, waiting_clips
+    _, root, video_id = clip_portal
+    other = add_drafted_clip(root, "other", "2099-01-01T00:00:00+00:00")
+    execute("UPDATE videos SET status='rejected' WHERE id=?", (other,))
+    rows = clip_list("drafted")
+    assert [row["id"] for row in rows] == [video_id] and waiting_clips() == 1
+    assert rows[0]["streamer"] and rows[0]["relative"] is None
