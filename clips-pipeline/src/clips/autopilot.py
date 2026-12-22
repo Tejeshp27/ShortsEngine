@@ -23,6 +23,7 @@
 import hashlib
 import json
 import re
+from contextlib import closing
 from datetime import datetime, timedelta, timezone
 
 from src.clips import reviews
@@ -319,9 +320,50 @@ def approvals_today(channel, mode):
     return row[0]
 
 
+def owner_rejected(connection, video_id):
+    """
+    Check whether the owner's last word on a video was "rejected".
+
+    A re-cut puts a rejected clip back in the queue as a draft, so the video's
+    status alone does not show this.
+
+    Args:
+        connection: An open SQLite connection.
+        video_id (int): The video.
+
+    Returns:
+        bool: True when autopilot must leave the clip alone.
+    """
+    video = connection.execute("SELECT status FROM videos WHERE id=?", (video_id,)).fetchone()
+    if video is not None and video["status"] == "rejected":
+        return True
+    decision = connection.execute("SELECT decision FROM review_decisions WHERE video_id=? ORDER BY id DESC LIMIT 1",
+                                  (video_id,)).fetchone()
+    return decision is not None and decision["decision"] == "rejected"
+
+
+def save_action(connection, video_id, channel, mode, action, probability, reason, veto_until=""):
+    """
+    Add one row to autopilot_actions. The caller commits.
+
+    Args:
+        connection: An open SQLite connection.
+        video_id, channel, mode, action, probability, reason: What was decided, and why.
+        veto_until (str): When an approved clip may be posted ("" for everything else).
+    """
+    connection.execute("""INSERT INTO autopilot_actions (video_id, channel, mode, action, probability, reason,
+        veto_until, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+        (video_id, channel, mode, action, probability, reason[:500], veto_until, as_text(now_utc())))
+
+
 def apply_action(video_id, channel, mode, action, probability, reason, settings):
     """
     Record the action and, ONLY in "on" mode, carry it out.
+
+    The clip's new status and the saved action (with its veto window) are one
+    transaction: both are saved or neither is. So an approved clip can never be
+    seen by the scheduler without its veto window. A clip the owner rejected is
+    never changed.
 
     Args:
         video_id (int): The video.
@@ -338,25 +380,19 @@ def apply_action(video_id, channel, mode, action, probability, reason, settings)
     from src.storage.queries import approve_video
 
     veto_until = ""
-    if mode == "on" and action == "approve":
-        veto_until = as_text(now_utc() + timedelta(hours=float(settings["veto_hours"])))
-        if not approve_video(video_id, notes=f"Auto-approved by autopilot ({reason}); posts after {veto_until}."):
-            action, reason, veto_until = "queue", "could not approve (status changed)", ""
-    if mode == "on" and action == "discard":
-        connection = get_connection()
-        try:
+    with closing(get_connection()) as connection, connection:
+        connection.execute("BEGIN IMMEDIATE")
+        changes_clip = mode == "on" and action in ("approve", "discard")
+        if changes_clip and owner_rejected(connection, video_id):
+            action, reason = "queue", "you rejected this clip, so autopilot leaves it alone"
+        elif changes_clip and action == "approve":
+            veto_until = as_text(now_utc() + timedelta(hours=float(settings["veto_hours"])))
+            notes = f"Auto-approved by autopilot ({reason}); posts after {veto_until}."
+            if not approve_video(video_id, notes=notes, connection=connection):
+                action, reason, veto_until = "queue", "could not approve (status changed)", ""
+        elif changes_clip:
             connection.execute("UPDATE videos SET status='discarded' WHERE id=? AND status='drafted'", (video_id,))
-            connection.commit()
-        finally:
-            connection.close()
-    connection = get_connection()
-    try:
-        connection.execute("""INSERT INTO autopilot_actions (video_id, channel, mode, action, probability, reason,
-            veto_until, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
-            (video_id, channel, mode, action, probability, reason[:500], veto_until, as_text(now_utc())))
-        connection.commit()
-    finally:
-        connection.close()
+        save_action(connection, video_id, channel, mode, action, probability, reason, veto_until)
     return {"video_id": video_id, "mode": mode, "action": action, "probability": probability, "reason": reason,
             "veto_until": veto_until}
 
@@ -593,7 +629,7 @@ def latest_approval(video_id):
     return dict(row) if row else None
 
 
-def posting_block_reason(video_id, config):
+def posting_block_reason(video_id, config, connection=None):
     """
     Refuse to post an auto-approved clip during its veto window, or when a hard rule fails.
 
@@ -603,6 +639,9 @@ def posting_block_reason(video_id, config):
     Args:
         video_id (int): The video.
         config (dict): The channel YAML.
+        connection: The scheduler's open transaction. When given, a failed hard rule is saved
+                    in it (the caller commits). A second connection could not write, because
+                    the scheduler already holds the database.
 
     Returns:
         str: The reason it may not be posted yet, or "".
@@ -614,14 +653,8 @@ def posting_block_reason(video_id, config):
         return f"autopilot veto window: it may be posted after {approval['veto_until']} (cancel it in the digest)"
     failures = hard_rule_failures(video_id, config)
     if failures:
-        connection = get_connection()
-        try:
-            connection.execute("""INSERT INTO autopilot_actions (video_id, channel, mode, action, reason, created_at)
-                VALUES (?, ?, 'on', 'hard_rule_violation', ?, ?)""",
-                (video_id, approval["channel"], "; ".join(failures)[:500], as_text(now_utc())))
-            connection.commit()
-        finally:
-            connection.close()
+        if connection is not None:
+            save_action(connection, video_id, approval["channel"], "on", "hard_rule_violation", None, "; ".join(failures))
         return "autopilot hard rule failed: " + "; ".join(failures)
     return ""
 

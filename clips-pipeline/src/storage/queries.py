@@ -66,48 +66,57 @@ def set_video_path(video_id, video_path):
     conn.close()
 
 
-def review_video(video_id, decision, notes="", reasons=(), edit_kinds=(), revision=None, record=True):
-    """Save a checked decision and its reasons together. Return False if the video is locked or stale."""
+def review_video(video_id, decision, notes="", reasons=(), edit_kinds=(), revision=None, record=True, connection=None):
+    """
+    Save a checked decision and its reasons together.
+
+    Pass connection to join a transaction the caller already started (BEGIN IMMEDIATE) and will commit.
+    Returns False if the video is locked or stale.
+    """
     from contextlib import closing
     from src.clips.eligibility import review_checks
     from src.clips.reviews import record_decision
     from src.dashboard.review_post import post_options
 
+    if connection is None:
+        with closing(get_connection()) as own_connection, own_connection:
+            own_connection.execute("BEGIN IMMEDIATE")
+            return review_video(video_id, decision, notes, reasons, edit_kinds, revision, record, own_connection)
+
+    conn = connection
     rejected = decision == "rejected"
-    with closing(get_connection()) as conn, conn:
-        conn.execute("BEGIN IMMEDIATE")
-        video = conn.execute("SELECT * FROM videos WHERE id=?", (video_id,)).fetchone()
-        if not video or video["status"] not in ("drafted", "approved", "rejected", "discarded"):
+    video = conn.execute("SELECT * FROM videos WHERE id=?", (video_id,)).fetchone()
+    if not video or video["status"] not in ("drafted", "approved", "rejected", "discarded"):
+        return False
+    if conn.execute("""SELECT 1 FROM jobs WHERE video_id=? AND status IN ('queued','running')
+                       UNION ALL SELECT 1 FROM platform_posts WHERE video_id=?
+                       UNION ALL SELECT 1 FROM publishing_deliveries WHERE video_id=?""",
+                    (video_id, video_id, video_id)).fetchone():
+        return False
+    clip = conn.execute("SELECT * FROM clips WHERE video_id=?", (video_id,)).fetchone()
+    approved_revision = ""
+    if clip and not rejected:
+        state = review_checks(clip)["state"]
+        if state == "failed":
             return False
-        if conn.execute("""SELECT 1 FROM jobs WHERE video_id=? AND status IN ('queued','running')
-                           UNION ALL SELECT 1 FROM platform_posts WHERE video_id=?
-                           UNION ALL SELECT 1 FROM publishing_deliveries WHERE video_id=?""",
-                        (video_id, video_id, video_id)).fetchone():
-            return False
-        clip = conn.execute("SELECT * FROM clips WHERE video_id=?", (video_id,)).fetchone()
-        approved_revision = ""
-        if clip and not rejected:
-            state = review_checks(clip)["state"]
-            if state == "failed":
+        options = post_options(dict(video), dict(clip))
+        if record or state == "flagged":
+            if not options or revision != options["revision"]:
                 return False
-            options = post_options(dict(video), dict(clip))
-            if record or state == "flagged":
-                if not options or revision != options["revision"]:
-                    return False
-            if options:
-                approved_revision = options["revision"]
-        status = "rejected" if rejected else "approved"
-        conn.execute("""UPDATE videos SET status=?, reviewer_notes=?, approved_at=?, approved_revision=?
-                        WHERE id=?""", (status, notes, datetime.now(timezone.utc).isoformat(timespec="seconds"),
-                                        approved_revision, video_id))
-        if record:
-            record_decision(video_id, decision, reasons, notes, edit_kinds, connection=conn)
-        return True
+        if options:
+            approved_revision = options["revision"]
+    status = "rejected" if rejected else "approved"
+    conn.execute("""UPDATE videos SET status=?, reviewer_notes=?, approved_at=?, approved_revision=?
+                    WHERE id=?""", (status, notes, datetime.now(timezone.utc).isoformat(timespec="seconds"),
+                                    approved_revision, video_id))
+    if record:
+        record_decision(video_id, decision, reasons, notes, edit_kinds, connection=conn)
+    return True
 
 
-def approve_video(video_id, notes=""):
+def approve_video(video_id, notes="", connection=None):
     """Approve a clean video without recording an owner decision. Return whether it changed."""
-    return review_video(video_id, "approved", notes, record=False)
+    return review_video(video_id, "approved", notes, record=False, connection=connection)
 
 
 def reject_video(video_id, notes=""):

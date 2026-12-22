@@ -169,7 +169,49 @@ def test_after_the_veto_window_hard_rules_are_checked_again(clip_portal):
     assert autopilot.posting_block_reason(video_id, config) == ""
     execute("UPDATE clips SET credit_text='' WHERE video_id=?", (video_id,))
     assert "does not credit" in autopilot.posting_block_reason(video_id, config)
+
+
+def test_a_failed_hard_rule_is_saved_while_the_scheduler_holds_the_database(clip_portal, monkeypatch):
+    """The scheduler's own transaction saves the violation, so posting is refused at once and nothing locks up."""
+    import sqlite3
+    from src.publishing.scheduler import claim_delivery
+    _, root, video_id = clip_portal
+    config = ready_config()
+    save_config(root, config)
+    make_clip_ready(video_id, root)
+    autopilot.apply_action(video_id, "twitch_clips", "on", "approve", 0.92, "judge 0.92", SETTINGS)
+    execute("UPDATE autopilot_actions SET veto_until='2020-01-01T00:00:00+00:00'")
+    execute("UPDATE clips SET credit_text='' WHERE video_id=?", (video_id,))
+    # Wait half a second for a lock instead of 30, so a mistake fails quickly.
+    real_connect = sqlite3.connect
+    monkeypatch.setattr(sqlite3, "connect", lambda path, **options: real_connect(path, timeout=0.5))
+    assert claim_delivery(video_id, "tiktok") is False
     assert autopilot.bar_status("twitch_clips", config)["violations"] == 1
+
+
+def test_an_approval_is_never_saved_without_its_cancel_window(clip_portal, monkeypatch):
+    """If saving the window fails, the approval is undone too, so the clip cannot be posted early."""
+    _, root, video_id = clip_portal
+    make_clip_ready(video_id, root)
+    execute("""CREATE TRIGGER broken_window BEFORE INSERT ON autopilot_actions
+        BEGIN SELECT RAISE(ABORT, 'disk full'); END""")
+    with pytest.raises(Exception, match="disk full"):
+        autopilot.apply_action(video_id, "twitch_clips", "on", "approve", 0.92, "judge 0.92", SETTINGS)
+    assert execute("SELECT status FROM videos WHERE id=?", (video_id,))[0]["status"] == "drafted"
+
+
+@pytest.mark.parametrize("status", ["rejected", "drafted"])
+@pytest.mark.parametrize("action", ["approve", "discard"])
+def test_autopilot_never_changes_a_clip_the_owner_rejected(clip_portal, status, action):
+    """A rejected clip stays as it is, even after a re-cut put it back in the queue ("drafted")."""
+    _, root, video_id = clip_portal
+    make_clip_ready(video_id, root)
+    reviews.record_decision(video_id, "rejected", ["boring"])
+    execute("UPDATE videos SET status=? WHERE id=?", (status, video_id))
+    result = autopilot.apply_action(video_id, "twitch_clips", "on", action, 0.92, "judge", SETTINGS)
+    assert result["action"] == "queue" and "you rejected" in result["reason"]
+    assert execute("SELECT status FROM videos WHERE id=?", (video_id,))[0]["status"] == status
+    assert autopilot.latest_approval(video_id) is None
 
 
 def test_every_hard_rule_is_checked(clip_portal):
