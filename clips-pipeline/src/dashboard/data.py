@@ -408,8 +408,18 @@ def history_chart(metric, channel=None, days=30):
             "has_data": bool(coordinates)}
 
 
+def review_queue_full(channel):
+    """Return True when a channel has its maximum number of waiting clips, which stops new recordings."""
+    from src.clips.capacity import queue_full
+    from src.clips.settings import load_clip_settings
+    from src.dashboard.settings import channel_config
+
+    return queue_full(channel, load_clip_settings(channel_config(channel)))
+
+
 def studio_overview():
-    """Return draft counts, the next five reviews and active sessions without loading analytics."""
+    """Return draft counts, the next six reviews, active sessions and whether the queue is full, without analytics."""
+    from src.dashboard.media import relative_video
     from src.dashboard.settings import channel_config
 
     channels = sorted(clip_channel_keys())
@@ -424,9 +434,9 @@ def studio_overview():
     try:
         counts = dict(connection.execute("SELECT status, COUNT(*) FROM videos GROUP BY status"))
         drafts = connection.execute("""
-            SELECT v.id, v.story_title, v.channel, c.streamer, c.end_seconds-c.start_seconds AS duration
+            SELECT v.id, v.story_title, v.channel, v.video_path, c.streamer, c.end_seconds-c.start_seconds AS duration
             FROM videos v LEFT JOIN clips c ON c.video_id=v.id
-            WHERE v.status='drafted' ORDER BY v.created_at DESC, v.id DESC LIMIT 5
+            WHERE v.status='drafted' ORDER BY v.created_at DESC, v.id DESC LIMIT 6
         """).fetchall()
         sessions = connection.execute("""
             SELECT streamer, platform, channel, started_at FROM live_sessions
@@ -434,5 +444,11 @@ def studio_overview():
         """).fetchall()
     finally:
         connection.close()
-    return {"counts": counts, "drafts": drafts, "sessions": sessions,
+    # Each preview picture is found by the video's path inside output/.
+    previews = []
+    for draft in drafts:
+        previews.append({**dict(draft), "relative": relative_video(draft["video_path"])})
+    # New recordings stop when any channel reaches its waiting limit (automation.max_waiting_drafts).
+    return {"counts": counts, "drafts": previews, "sessions": sessions,
+            "queue_full": any(review_queue_full(channel) for channel in channels),
             "recordings_url": recordings_url, "chunk_minutes": chunk_minutes}

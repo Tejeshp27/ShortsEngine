@@ -6,11 +6,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <title>{% block title %}Overview{% endblock %} — ShortsEngine</title>
-  <link rel="icon" href="/static/mark.svg?v=quiet-2">
-  <link rel="stylesheet" href="/static/style.css?v=quiet-2">
+  <link rel="icon" href="/static/mark.svg?v=desk-1">
+  <link rel="stylesheet" href="/static/style.css?v=desk-1">
   {% block head %}{% endblock %}
 </head>
-<body>
+{# Each project has its own colour: yellow for clips, blue for animated shorts. #}
+{% set in_animated = request.url.path.startswith('/animated') %}
+<body{% if in_animated %} class="is-animated"{% endif %}>
 {% if username %}
 <aside class="sidebar">
   <div class="brand-row">
@@ -20,18 +22,27 @@
     <button class="menu-toggle" aria-expanded="false" aria-controls="navigation">Menu</button>
   </div>
   <nav class="nav-links" id="navigation" aria-label="Main navigation">
-    {# A clip page (/video/<id>) is part of Review clips, so that link stays highlighted there. #}
-    {% for section, links in [
+    <div class="project-switch">
+      <a href="/" {% if not in_animated %}aria-current="true"{% endif %}>Clips</a>
+      <a href="/animated" {% if in_animated %}aria-current="true"{% endif %}>Animated</a>
+    </div>
+    {% if in_animated %}{% set sections = [('Shorts', [('/animated', 'All shorts')])] %}
+    {% else %}{% set sections = [
       ('Studio', [('/', 'Overview'), ('/review', 'Review clips'), ('/videos', 'Review queue'),
                   ('/clips', 'Stream clips'), ('/library', 'Video library')]),
       ('Insights', [('/analytics', 'Analytics'), ('/acceptance', 'Acceptance'), ('/money', 'Money')]),
       ('Manage', [('/channels', 'Channels'), ('/jobs', 'Activity'), ('/health', 'Health')])
-    ] %}
+    ] %}{% endif %}
+    {# A clip page (/video/<id>) is part of Review clips, so that link stays highlighted there. #}
+    {% for section, links in sections %}
       <div class="nav-label">{{ section }}</div>
       {% for path, label in links %}
-      <a href="{{ recordings_url if path == '/clips' and recordings_url else path }}" {% if request.url.path == path or (path != '/' and request.url.path.startswith(path + '/')) or (path == '/review' and request.url.path.startswith('/video/')) %}aria-current="page"{% endif %}>{{ label }}</a>
+      <a href="{{ recordings_url if path == '/clips' and recordings_url else path }}" {% if request.url.path == path or (path not in ['/', '/animated'] and request.url.path.startswith(path + '/')) or (path == '/review' and request.url.path.startswith('/video/')) %}aria-current="page"{% endif %}>{{ label }}</a>
       {% endfor %}
     {% endfor %}
+    {% if in_animated %}{% for short in animated_shorts() %}
+      <a href="/animated/{{ short.key }}" {% if request.url.path == '/animated/' ~ short.key %}aria-current="page"{% endif %}>{{ short.title }}</a>
+    {% endfor %}{% endif %}
   </nav>
   <div class="nav-user">
 <div class="meta">Signed in as {{ username }}</div>
@@ -67,7 +78,7 @@
 {% else %}
 <main class="login-container">{% block login_content %}{% endblock %}{% if self.login_content()|trim == '' %}{{ self.content() }}{% endif %}</main>
 {% endif %}
-<script src="/static/dashboard.js?v=quiet-2" defer>
+<script src="/static/dashboard.js?v=desk-1" defer>
 </script>
 </body>
 </html>

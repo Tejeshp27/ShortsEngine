@@ -1,0 +1,22 @@
+{# Every animated short with its preview, progress and next step (src/dashboard/animated.py). #}
+{% extends 'base.html' %}{% import 'components.html' as ui %}
+{% block title %}Animated shorts{% endblock %}
+{% block content %}
+<div class="page-heading"><div>
+<h1>Animated shorts</h1>
+<p>True stories from the news, retold as short cartoons. Nothing here is posted anywhere.</p>
+</div></div>
+{% for short in shorts %}
+<article class="short-row">
+  <a class="short-poster" href="/animated/{{ short.key }}" aria-label="Open {{ short.title }}">{% if short.video %}<img src="/animated/thumbnail/{{ short.video|urlencode }}" alt="">{% else %}<span>No video yet</span>{% endif %}</a>
+  <div>
+    <h2><a href="/animated/{{ short.key }}">{{ short.title }}</a></h2>
+    <p>{{ short.summary }}</p>
+    {{ ui.stage_track(short.steps) }}
+    {% if short.next_step %}<p class="next-step"><b>Next:</b> {{ short.next_step }}</p>{% endif %}
+  </div>
+</article>
+{% else %}
+<div class="empty"><strong>No animated shorts found</strong>Check <code>animated_shorts: folder</code> in config/dashboard.yaml. Each short needs a short.json file.</div>
+{% endfor %}
+{% endblock %}

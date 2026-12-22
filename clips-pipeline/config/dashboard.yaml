@@ -28,3 +28,7 @@ jobs:
   max_job_minutes: 60        # stop an unresponsive job after this many minutes
   stale_after_seconds: 90    # mark a stopped worker interrupted after its heartbeat disappears
   quiet: true                # automatic jobs run at low priority on the efficiency cores (fan stays quiet); your re-cuts always run at full speed
+
+# The Animated section reads its shorts from this folder (relative to clips-pipeline/).
+animated_shorts:
+  folder: ../animated-shorts

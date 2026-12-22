@@ -511,6 +511,10 @@ through drafts one after another, and Review queue to see the whole queue. On a 
 navigation. Insights groups analytics, acceptance and costs. Manage contains
 channel accounts, activity and health.
 
+Switch between **Clips** and **Animated** at the top of the menu. Animated shows each
+short's video, script, progress and news sources. It only reads the files in the
+folder set by `animated_shorts: folder` in `config/dashboard.yaml`.
+
 The one-time offline reset in `src/storage/reset.py` is specific to the
 December 2026 database. Its recovery journal, original SQLite snapshot and
 post identifiers are private files under `backups/restart-v2/`. The snapshot

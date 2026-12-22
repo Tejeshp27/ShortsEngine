@@ -8,6 +8,7 @@
 #   /videos       → review queue (approve / reject in browser)
 #   /video/<id>   → detail view for one video
 #   /analytics    → views, likes, comments and shares
+#   /animated     → the animated shorts project (animated_routes.py)
 # The control-center pages (money, library, jobs,
 # channel accounts) live in routes.py and are added in create_app().
 #
@@ -45,6 +46,7 @@ from starlette.middleware.sessions import SessionMiddleware
 from src.analytics.collector import get_metrics_summary
 from src.generation.llm import read_out_of_credits
 from src.dashboard.accounts import account_platforms_for
+from src.dashboard.animated import list_shorts
 from src.dashboard.auth import (
     check_form_token,
     get_logged_in_user,
@@ -161,6 +163,9 @@ templates.env.filters["code_spans"] = code_spans
 templates.env.globals["health_alerts"] = health_banner_alerts
 templates.env.globals["review_reason_config"] = review_reason_config
 templates.env.globals["pending_review_edits"] = pending_review_edits
+
+# The animated section lists its shorts in the menu.
+templates.env.globals["animated_shorts"] = list_shorts
 
 # A router collects the page functions below. create_app() attaches
 # them to the app.
@@ -474,7 +479,8 @@ def logout(request: Request, form_token: str = Form(default="")):
 def dashboard_home(request: Request):
     """Show the overview page for all channels together.
 
-    The page shows pending clips, active recordings and recent background jobs.
+    The page shows pending clips, active recordings, recent background jobs
+    and the animated shorts that are still being made.
 
     Inputs:
         request: the incoming browser request.
@@ -489,6 +495,8 @@ def dashboard_home(request: Request):
     recover_stale_jobs()
     context = studio_overview()
     context["jobs"] = recent_jobs(4)
+    # Finished shorts need nothing from the owner, so the overview leaves them out.
+    context["shorts"] = [short for short in list_shorts() if short["stage"] != "finished"]
     return render_page(request, "home.html", context)
 
 
@@ -1226,6 +1234,8 @@ def create_app():
     app.include_router(health_router)
     from src.dashboard.review_routes import router as review_router
     app.include_router(review_router)
+    from src.dashboard.animated_routes import router as animated_router
+    app.include_router(animated_router)
     from starlette.exceptions import HTTPException as HTTPError
     app.add_exception_handler(HTTPError, page_error)
     app.add_exception_handler(ValueError, input_error_page)

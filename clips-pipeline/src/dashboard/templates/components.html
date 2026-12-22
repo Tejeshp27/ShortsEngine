@@ -6,6 +6,9 @@
 <div class="card-detail">{{ detail }}</div>
 </div>
 {% endmacro %}
+{% macro stage_track(steps) %}
+<ol class="stage-track" aria-label="Progress">{% for step in steps %}<li class="is-{{ step.state }}"{% if step.state == 'current' %} aria-current="step"{% endif %}>{{ step.label }}{% if step.state == 'done' %}<span class="sr-only"> (done)</span>{% endif %}</li>{% endfor %}</ol>
+{% endmacro %}
 {% macro totals(values) %}
 <div class="cards">
 {{ metric('Followers', values.followers, 'Latest connected-account counts') }}

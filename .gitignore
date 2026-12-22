@@ -28,6 +28,8 @@ models/
 
 # --- Database (contains real video data; each environment has its own) ---
 shortsengine.db
+# Safety copies such as shortsengine.db.before-move hold the same private data.
+shortsengine.db.*
 # The Docker setup keeps the database in data/ instead.
 /clips-pipeline/data/
 

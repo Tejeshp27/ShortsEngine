@@ -36,7 +36,7 @@
 
 {# ---- Left: the video (stays in view while the right side scrolls) ---- #}
 <div class="clip-player">
-{% if has_video_file %}<video id="clip-player" class="player" controls preload="metadata" src="/media/video/{{ relative|urlencode }}">
+{% if has_video_file %}<video id="clip-player" class="player" controls preload="metadata" poster="/media/thumbnail/{{ relative|urlencode }}" src="/media/video/{{ relative|urlencode }}">
 </video>{% else %}<div class="panel empty">
 <strong>No video file</strong>It was cleaned up after the clip was posted or rejected.</div>{% endif %}
 </div>
