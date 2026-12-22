@@ -92,10 +92,10 @@ Mostly your work. No new features.
 
 ### Stage 3: make autopilot safe (week 5)
 
-- [ ] Save an approval and its cancel window together. Today they are saved separately, so a clip
-  could be posted before the window exists.
-- [ ] Make sure autopilot can never change a clip you rejected.
-- [ ] Stop a failed check from being written while the scheduler holds the database.
+- [x] Save an approval and its cancel window together, so a clip can never be posted before the
+  window exists.
+- [x] Make sure autopilot can never change a clip you rejected.
+- [x] Stop a failed check from being written while the scheduler holds the database.
 - [ ] Build a new taste test from your new reviews. Compare it with always answering "reject".
 - [ ] Turn on shadow mode, where the judge guesses but you still decide.
 

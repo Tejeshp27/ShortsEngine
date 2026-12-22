@@ -169,7 +169,8 @@ def claim_delivery(video_id, platform):
             if not clip_value_added(dict(clip)):
                 return False   # nothing added to the raw stream (reused-content rules)
             from src.clips.autopilot import posting_block_reason
-            if posting_block_reason(video_id, config):
+            if posting_block_reason(video_id, config, conn):
+                conn.commit()  # keep the hard-rule violation it may have saved
                 return False   # an auto-approved clip in its veto window, or a hard rule failed
             from src.clips.duplicates import find_posted_duplicate
             if find_posted_duplicate(video_id, platform):
