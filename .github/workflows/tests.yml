@@ -59,7 +59,7 @@ jobs:
           ANTHROPIC_API_KEY: "test-key-not-real"
 
   other-projects:
-    name: Animated shorts and tools
+    name: Tools
     runs-on: ubuntu-latest
     steps:
       - name: Check out code
@@ -70,8 +70,5 @@ jobs:
           python-version: "3.12"
       - name: Install pytest
         run: pip install pytest
-      - name: Test the animated shorts
-        run: python -m pytest -v
-        working-directory: animated-shorts
       - name: Test the Mac move script
         run: python -m pytest -v tools/tests

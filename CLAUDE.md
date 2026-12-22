@@ -23,6 +23,6 @@ Protect the project
 ## Folders
 - `research/` holds findings any project can use. `tools/` holds shared setup scripts.
 - `clips-pipeline/` is the streamer clips app. Its rules are in `clips-pipeline/CLAUDE.md`.
-- `animated-shorts/` is the animated video project.
+- `animated-shorts/` is the animated video project. It has its own private repo and rules, and git ignores it here.
 - `docs/` holds only the public web pages that platform logins depend on. Do not move them.
 - Projects may read `research/`. They must not import code from each other.
