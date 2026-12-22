@@ -2,7 +2,7 @@
 # .github/workflows/tests.yml — run the test suite on every push
 #
 # GitHub Actions runs this automatically whenever you push code
-# or open a pull request. It installs dependencies and runs pytest.
+# or open a pull request. It tests the shared tools. Each project tests itself in its own repo.
 #
 # Green checkmark = all tests passed.
 # Red X = something broke; check the "Actions" tab on GitHub.
@@ -16,48 +16,6 @@ on:
   pull_request:
 
 jobs:
-  test:
-    name: Run pytest
-    # Use the latest Ubuntu runner (free for public repos).
-    runs-on: ubuntu-latest
-    # The clipping project lives in its own folder; run every command there.
-    defaults:
-      run:
-        working-directory: clips-pipeline
-
-    steps:
-      # Step 1: Check out the repository code.
-      - name: Check out code
-        uses: actions/checkout@v4
-
-      # Step 2: Set up Python 3.12. PyAV 19 (av>=19.0.2 in requirements.txt) needs
-      # Python 3.12+, so on 3.11 the install step failed and every CI run was red.
-      - name: Set up Python 3.12
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-          # Cache pip packages so the CI run is faster on repeat runs.
-          cache: "pip"
-          cache-dependency-path: clips-pipeline/requirements.txt
-
-      # Step 3: Install all dependencies from requirements.txt.
-      - name: Install dependencies
-        run: pip install -r requirements.txt
-
-      # Exercise real clipping/quality tests instead of skipping them in CI.
-      - name: Install FFmpeg
-        run: sudo apt-get update && sudo apt-get install -y ffmpeg
-
-      # Step 4: Run all tests.
-      # The ANTHROPIC_API_KEY is not needed here because tests use mocks
-      # and --dry-run mode — no real API calls are made in CI.
-      - name: Run tests
-        run: pytest -v
-        env:
-          # Provide a dummy key so code that checks os.getenv("ANTHROPIC_API_KEY")
-          # doesn't fail during import or initialization.
-          ANTHROPIC_API_KEY: "test-key-not-real"
-
   other-projects:
     name: Tools
     runs-on: ubuntu-latest

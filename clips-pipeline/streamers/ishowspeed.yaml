@@ -1,8 +1,0 @@
-# In-car streams have passengers, not a separate webcam. Keep everyone in view.
-username: ishowspeed
-default_layout: fit
-camera_only_style: fit
-facecam: null
-facecam_type: none
-gameplay_mode: stack
-approved: false

@@ -38,6 +38,7 @@ shortsengine.db.*
 
 # --- Other projects kept in this folder, each in its own private repo ---
 /animated-shorts/
+/clips-pipeline/
 
 # --- Editor files ---
 .vscode/
